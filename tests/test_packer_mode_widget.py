@@ -8,8 +8,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QDialogButtonBox, QInputDialog, QLineEdit
 
-import gui.packer_mode_widget as packer_mode_widget
-
+from gui import packer_mode_widget
 from gui.main_window import _session_seconds
 from gui.packer_bridge import order_label
 from gui.packer_mode_widget import OtherReasonDialog, PackerModeWidget
