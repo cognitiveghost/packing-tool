@@ -36,7 +36,7 @@ def _load(path):
 
 
 def _app_keys():
-    keys = c.python_keys(APP_PY)
+    keys = c.python_keys(APP_PY + [ROOT / "packing_tool" / "skip_reasons.py"])
     keys.update(c.html_keys(APP_HTML))
     keys.update(c.js_keys(APP_JS))
     return keys

@@ -144,11 +144,36 @@ def test_a_completed_order_is_published(window, monkeypatch):
 def test_a_skipped_order_is_published(window):
     logic = StubLogic("SKU_OK")
     logic.session_packing_state = {"completed_orders": [], "skipped_orders": []}
-    logic.skip_order = lambda: logic.session_packing_state["skipped_orders"].append("1001")
+    logic.skip_order = lambda code, text="": logic.session_packing_state["skipped_orders"].append("1001")
     window.logic = logic
     window._progress_publisher = RecordingPublisher()
-    window._on_skip_order()
+    window._on_skip_order("cancelled", "")
     assert window._progress_publisher.published == [([], 1)]
+
+
+def test_a_skip_passes_its_reason(window):
+    logic = StubLogic("SKU_OK")
+    logic.session_packing_state = {"completed_orders": [], "skipped_orders": []}
+    calls = []
+    logic.skip_order = lambda code, text="": calls.append((code, text))
+    window.logic = logic
+    window._progress_publisher = RecordingPublisher()
+    window._on_skip_order("cancelled", "")
+    assert calls == [("cancelled", "")]
+
+
+def test_a_refused_skip_skips_nothing(window):
+    logic = StubLogic("SKU_OK")
+    logic.session_packing_state = {"completed_orders": [], "skipped_orders": []}
+
+    def refuse(code, text=""):
+        raise ValueError("unknown skip reason")
+
+    logic.skip_order = refuse
+    window.logic = logic
+    window._progress_publisher = RecordingPublisher()
+    window._on_skip_order("x", "")
+    assert window._progress_publisher.published == []
 
 
 def test_a_finished_orders_reset_does_not_close_the_order_opened_after_it(

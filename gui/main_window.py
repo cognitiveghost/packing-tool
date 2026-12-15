@@ -2000,12 +2000,18 @@ class MainWindow(QMainWindow):
             self._progress_publisher.close()
             self._progress_publisher = None
 
-    def _on_skip_order(self):
-        """Skip the currently active order (preserves packing progress for later)."""
+    def _on_skip_order(self, code: str, text: str = ""):
+        """Skip the currently active order with its reason (preserves packing progress for later)."""
         if not self.logic or not self.logic.current_order_number:
             return
         skipped = self.logic.current_order_number
-        self.logic.skip_order()
+        try:
+            self.logic.skip_order(code, text)
+        except ValueError:
+            self.packer_mode_widget.show_notification(
+                _("Pick a reason to skip this order."), "status_error"
+            )
+            return
         self._publish_progress()
         self.packer_mode_widget.add_order_to_history(skipped, "[SKIPPED]")
         self.packer_mode_widget.clear_screen()

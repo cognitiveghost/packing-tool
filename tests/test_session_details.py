@@ -108,7 +108,8 @@ def test_a_partial_summary_has_timing_when_the_orders_were_timed():
     assert summary["metrics"]["orders_per_hour"] == 2.0
     assert summary["duration_seconds"] == 3600
     assert summary["skipped_orders"] == [
-        {"order_number": "3", "skipped_at": "2026-09-29T08:30:00", "status": "skipped"}
+        {"order_number": "3", "skipped_at": "2026-09-29T08:30:00", "status": "skipped",
+         "reason": None}
     ]
 
 
@@ -121,6 +122,27 @@ def test_a_partial_summary_without_durations_has_no_metrics():
 
 def test_nothing_completed_means_no_partial_summary():
     assert partial_summary({"completed": [], "skipped_orders": ["3"]}, {}) == {}
+
+
+@pytest.mark.parametrize("completed", [
+    [{"order_number": "1", "duration_seconds": 60}],  # timed: the metrics branch
+    [{"order_number": "1"}],  # untimed: the no-metrics branch
+])
+def test_a_partial_summary_carries_skip_reasons(completed):
+    state = {
+        "completed": completed,
+        "skipped_orders": ["A", "B"],
+        "skipped_orders_reasons": {"A": {"code": "cancelled", "text": ""}},
+    }
+    summary = partial_summary(state, {})
+    assert [skip["reason"] for skip in summary["skipped_orders"]] == [
+        {"code": "cancelled", "text": ""}, None]
+
+
+def test_a_partial_summary_of_a_legacy_state_has_no_reasons():
+    state = {"completed": [{"order_number": "1", "duration_seconds": 60}],
+             "skipped_orders": ["A"]}
+    assert partial_summary(state, {})["skipped_orders"][0]["reason"] is None
 
 
 def test_an_unreadable_summary_names_the_file_and_the_cause(work_dir):

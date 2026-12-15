@@ -4,9 +4,14 @@ The document itself is covered by tests/test_packer_bridge.py.
 """
 
 import pytest
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QDialogButtonBox, QInputDialog, QLineEdit
 
+from gui import packer_mode_widget
 from gui.main_window import _session_seconds
-from gui.packer_mode_widget import PackerModeWidget
+from gui.packer_bridge import order_label
+from gui.packer_mode_widget import OtherReasonDialog, PackerModeWidget
 
 
 @pytest.fixture
@@ -262,6 +267,124 @@ def test_a_takeover_turns_everything_off_until_a_new_session(widget):
     assert widget.taken_over is False
     assert widget.bridge.takeover == {}
     assert widget.scanner_input.isEnabled()
+
+
+def _skipped(widget):
+    """The (code, text) pairs skip_order_requested has carried."""
+    emitted = []
+    widget.skip_order_requested.connect(lambda *args: emitted.append(args))
+    return emitted
+
+
+def test_skip_asks_for_a_reason_and_turns_the_scanner_off(widget):
+    widget.display_order(ORDER, [])
+    emitted = _skipped(widget)
+
+    widget.skip_order_button.click()
+
+    assert emitted == []
+    assert widget.bridge.skip["order"] == order_label("10407")
+    assert len(widget.bridge.skip["reasons"]) == 6
+    assert _off(widget)
+
+
+def test_a_fixed_reason_skips_and_gives_the_scanner_back(widget):
+    widget.display_order(ORDER, [])
+    emitted = _skipped(widget)
+    widget.skip_order_button.click()
+
+    widget.bridge.answerSkip("cancelled", "")
+
+    assert emitted == [("cancelled", "")]
+    assert widget.bridge.skip == {}
+    assert widget.scanner_input.isEnabled()
+    assert widget.skip_order_button.isEnabled()
+
+
+def test_other_asks_for_its_text_in_a_dialog_and_skips_with_it(widget, monkeypatch):
+    widget.display_order(ORDER, [])
+    emitted = _skipped(widget)
+    widget.skip_order_button.click()
+    asked = []
+
+    def fake_ask(parent):
+        asked.append(parent)
+        return "  Box crushed ", True
+
+    monkeypatch.setattr(packer_mode_widget, "ask_other_reason", fake_ask)
+
+    widget.bridge.answerSkip("other", "")
+
+    assert asked == [widget]
+    assert emitted == [("other", "Box crushed")]
+    assert widget.bridge.skip == {}
+    assert widget.scanner_input.isEnabled()
+
+
+@pytest.mark.parametrize("answer", [("", False), ("  ", True)])
+def test_other_cancelled_or_blank_leaves_the_skip_open(widget, monkeypatch, answer):
+    widget.display_order(ORDER, [])
+    emitted = _skipped(widget)
+    widget.skip_order_button.click()
+    monkeypatch.setattr(packer_mode_widget, "ask_other_reason", lambda parent: answer)
+
+    widget.bridge.answerSkip("other", "")
+
+    assert emitted == []
+    assert widget.bridge.skip["order"] == order_label("10407")
+    assert _off(widget)
+
+
+def test_a_scan_into_the_other_dialog_does_not_accept_it(qtbot):
+    # A keyboard-wedge scan ends in Enter: it must not submit the reason.
+    dialog = OtherReasonDialog()
+    qtbot.addWidget(dialog)
+    dialog.show()
+    field = dialog.findChild(QLineEdit)
+
+    QTest.keyClicks(field, "4006381333931")
+    QTest.keyClick(field, Qt.Key.Key_Return)
+    QTest.keyClick(field, Qt.Key.Key_Enter)
+
+    assert dialog.isVisible()
+    assert dialog.windowTitle() == "Other reason"
+    assert field.maxLength() == 200
+
+    dialog.findChild(QDialogButtonBox).button(QDialogButtonBox.StandardButton.Ok).click()
+    assert dialog.result() == QInputDialog.DialogCode.Accepted
+    assert dialog.textValue() == "4006381333931"
+
+
+def test_cancelling_the_skip_sends_nothing(widget):
+    widget.display_order(ORDER, [])
+    emitted = _skipped(widget)
+    widget.skip_order_button.click()
+
+    widget.bridge.cancelSkip()
+
+    assert emitted == []
+    assert widget.bridge.skip == {}
+    assert widget.scanner_input.isEnabled()
+
+
+@pytest.mark.parametrize(
+    "end",
+    [
+        lambda w: w.show_takeover("PC-2", "DHL_Orders"),
+        lambda w: w.show_session_complete({"title": "t", "body": "b"}),
+    ],
+    ids=["takeover", "session_complete"],
+)
+def test_a_takeover_or_session_end_drops_the_skip_dialog(widget, end):
+    widget.display_order(ORDER, [])
+    emitted = _skipped(widget)
+    widget.skip_order_button.click()
+
+    end(widget)
+    widget.bridge.answerSkip("cancelled", "")  # a late answer
+
+    assert emitted == []
+    assert widget.bridge.skip == {}
 
 
 def test_a_takeover_closes_an_open_question(widget):

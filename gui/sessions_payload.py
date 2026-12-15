@@ -12,6 +12,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 from gui.packer_bridge import order_label
+from packing_tool.skip_reasons import reason_label
 from shared.i18n import N_, _, _n, month_abbr
 from shared.metadata_utils import parse_timestamp
 
@@ -645,6 +646,9 @@ def _open_order(number: str, entries: list) -> dict:
 
 def _skipped_order(skip: dict, now: datetime) -> dict:
     number = str(skip.get("order_number", "Unknown"))
+    flags = [_flag(_("Skipped"), "warning")]
+    if label := reason_label(skip.get("reason")):
+        flags.append(_flag(label, "neutral"))
     return {
         "number": number,
         "label": order_label(number),
@@ -653,7 +657,7 @@ def _skipped_order(skip: dict, now: datetime) -> dict:
         "count": NOTHING,
         "started": _hms(skip.get("skipped_at"), now),
         "completed": NOTHING,
-        "flags": [_flag(_("Skipped"), "warning")],
+        "flags": flags,
         "items": [],
     }
 
@@ -678,8 +682,10 @@ def _order_rows(details: dict, now: datetime) -> list[dict]:
     skipped = summary.get("skipped_orders")
     if skipped is None:
         timing = state.get("skipped_orders_timing") or {}
+        reasons = state.get("skipped_orders_reasons") or {}
         skipped = [
-            {"order_number": number, "skipped_at": timing.get(number)}
+            {"order_number": number, "skipped_at": timing.get(number),
+             "reason": reasons.get(number)}
             for number in state.get("skipped_orders") or []
         ]
     skipped = [skip for skip in skipped if isinstance(skip, dict)]

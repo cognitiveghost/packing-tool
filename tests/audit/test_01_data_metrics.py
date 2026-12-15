@@ -87,7 +87,7 @@ def test_returning_to_a_skipped_order_keeps_its_own_scan_records(session_factory
     logic.start_order_packing("ORDER-001")
     started_001 = logic.current_order_start_time
     logic.process_sku_scan("SKU-AAA")
-    logic.skip_order()
+    logic.skip_order("cancelled")
 
     logic.start_order_packing("ORDER-002")
     logic.process_sku_scan("SKU-CCC")  # ORDER-002 complete
@@ -110,7 +110,7 @@ def test_cancel_on_a_returned_order_does_not_edit_a_finished_order(session_facto
     logic, _, _ = _loaded(session_factory, packer_logic_factory, orders)
     logic.start_order_packing("#A")
     logic.process_sku_scan("SKU-A")
-    logic.skip_order()
+    logic.skip_order("cancelled")
     logic.start_order_packing("#B")
     logic.force_confirm_item(0)  # one record, quantity 3; #B complete
     logic.clear_current_order()

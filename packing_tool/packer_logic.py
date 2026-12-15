@@ -22,6 +22,7 @@ from PySide6.QtCore import QObject, Signal
 from packing_tool.async_state_writer import AsyncStateWriter
 from packing_tool.exceptions import PackingListInvalidError, PackingStateUnreadableError
 from packing_tool.json_cache import invalidate_json_cache
+from packing_tool.skip_reasons import clean_reason
 from shared.atomic_write import atomic_write_json
 
 # Initialize module-level logger
@@ -229,6 +230,7 @@ class PackerLogic(QObject):
             'completed_orders': [],
             'skipped_orders': [],
             'skipped_orders_timing': {},  # order_num -> ISO timestamp of skip
+            'skipped_orders_reasons': {},  # order_num -> {"code", "text"}
             # Packed, but no longer on the (rewritten) list: kept so Shopify
             # still hears they were packed, left out of every count.
             'completed_off_list': [],
@@ -389,7 +391,7 @@ class PackerLogic(QObject):
 
         if not os.path.exists(state_file):
             logger.debug("No existing session state found, starting fresh")
-            self.session_packing_state = {'in_progress': {}, 'completed_orders': [], 'skipped_orders': [], 'skipped_orders_timing': {}}
+            self.session_packing_state = {'in_progress': {}, 'completed_orders': [], 'skipped_orders': [], 'skipped_orders_timing': {}, 'skipped_orders_reasons': {}}
             return
 
         data = self._read_state_file(state_file)
@@ -525,6 +527,8 @@ class PackerLogic(QObject):
             self.stats_recorded_orders = list(state_data.get('stats_recorded_orders', []))
             # Load skipped orders timing (maps order_num -> ISO skip timestamp)
             self.session_packing_state['skipped_orders_timing'] = state_data.get('skipped_orders_timing', {})
+            # Reasons for skips (absent in sessions written before reasons existed: legacy skips)
+            self.session_packing_state['skipped_orders_reasons'] = state_data.get('skipped_orders_reasons', {})
 
             # Load metadata if present (new format)
             if 'session_id' in state_data:
@@ -557,7 +561,7 @@ class PackerLogic(QObject):
 
         except (OSError, json.JSONDecodeError):
             logger.exception("Error loading session state, starting fresh")
-            self.session_packing_state = {'in_progress': {}, 'completed_orders': [], 'skipped_orders': [], 'skipped_orders_timing': {}}
+            self.session_packing_state = {'in_progress': {}, 'completed_orders': [], 'skipped_orders': [], 'skipped_orders_timing': {}, 'skipped_orders_reasons': {}}
 
     def _timing_snapshot(self) -> dict[str, Any]:
         """The open order's timing, scan records and extras, detached from the live objects."""
@@ -646,6 +650,7 @@ class PackerLogic(QObject):
             ),
             "skipped_orders": list(self.session_packing_state.get('skipped_orders', [])),
             "skipped_orders_timing": dict(self.session_packing_state.get('skipped_orders_timing', {})),
+            "skipped_orders_reasons": dict(self.session_packing_state.get('skipped_orders_reasons', {})),
             "completed_off_list": list(self.session_packing_state.get('completed_off_list', [])),
             "stats_recorded_orders": list(self.stats_recorded_orders),
         })
@@ -1244,8 +1249,12 @@ class PackerLogic(QObject):
         self._apply_timing(None)
         self.unknown_scans = []
 
-    def skip_order(self) -> None:
-        """Mark the current order as skipped, then check for overall session completion."""
+    def skip_order(self, reason: str, text: str = "") -> None:
+        """Mark the current order as skipped with a reason, then check for overall session completion.
+
+        Raises ValueError, before any change, if the reason is not valid.
+        """
+        cleaned = clean_reason(reason, text)
         if not self.current_order_number:
             return
         from shared.metadata_utils import get_current_timestamp
@@ -1255,6 +1264,7 @@ class PackerLogic(QObject):
             skipped.append(order_num)
         # Record the skip timestamp for metrics
         self.session_packing_state.setdefault('skipped_orders_timing', {})[order_num] = get_current_timestamp()
+        self.session_packing_state.setdefault('skipped_orders_reasons', {})[order_num] = cleaned
         self.clear_current_order()
         self._check_all_complete()
         self._save_session_state_async()
@@ -1264,6 +1274,7 @@ class PackerLogic(QObject):
         skipped = self.session_packing_state['skipped_orders']
         if self.current_order_number in skipped:
             skipped.remove(self.current_order_number)
+        self.session_packing_state.get('skipped_orders_reasons', {}).pop(self.current_order_number, None)
 
     def cancel_item_scan(self, row: int) -> tuple[dict, str]:
         """
@@ -1678,6 +1689,9 @@ class PackerLogic(QObject):
         state['completed_orders'] = [o for o in state['completed_orders'] if o in on_list]
         off_list.extend(dropped)
         state['skipped_orders'] = [o for o in state.get('skipped_orders', []) if o in on_list]
+        state['skipped_orders_reasons'] = {
+            o: r for o, r in state.get('skipped_orders_reasons', {}).items() if o in state['skipped_orders']
+        }
         gone = [o for o in state['in_progress'] if o not in on_list]
         for order in gone:
             del state['in_progress'][order]
@@ -1822,8 +1836,10 @@ class PackerLogic(QObject):
 
         # --- Skipped orders list for the summary ---
         skipped_timing = self.session_packing_state.get('skipped_orders_timing', {})
+        skipped_reasons = self.session_packing_state.get('skipped_orders_reasons', {})
         skipped_orders_list = [
-            {"order_number": num, "skipped_at": skipped_timing.get(num), "status": "skipped"}
+            {"order_number": num, "skipped_at": skipped_timing.get(num), "status": "skipped",
+             "reason": skipped_reasons.get(num)}
             for num in self.session_packing_state.get('skipped_orders', [])
         ]
 

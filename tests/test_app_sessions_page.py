@@ -582,6 +582,24 @@ def test_a_skipped_order_does_not_open(detailed, qtbot):
     assert _count(view, qtbot, "#d-rows div.app-dorder") == 1
 
 
+def test_a_long_other_reason_ends_in_an_ellipsis(page, qtbot):
+    view, bridge = page
+    text = "Customer rang to change the address, " * 5
+    bridge.set_details(detail(files=dp.details(session_summary={
+        "orders": [], "skipped_orders": [
+            {"order_number": "#10409", "skipped_at": None, "status": "skipped",
+             "reason": {"code": "other", "text": text.strip()}}]})))
+    bridge.set_page("details")
+    _settle(qtbot, bridge)
+    flags = "document.querySelectorAll('#d-rows div.app-dorder .app-flag-text')"
+    assert _eval(qtbot, view, f"{flags}[1].title") == "Other: " + text.strip()
+    # The reason is cut, the "Skipped" badge is not, and the row keeps its height.
+    assert _eval(qtbot, view, f"{flags}[1].scrollWidth > {flags}[1].clientWidth") is True
+    assert _eval(qtbot, view, f"{flags}[0].scrollWidth <= {flags}[0].clientWidth") is True
+    assert _eval(qtbot, view,
+                 "document.querySelector('#d-rows div.app-dorder').offsetHeight") == 44
+
+
 def test_expand_all_and_collapse_all(detailed, qtbot):
     view, _bridge = detailed
     _js(qtbot, view, "document.querySelector('[data-action=\"expandAll\"]').click()")

@@ -321,6 +321,7 @@ class PackerBridge(PageBridge):
     sessionEndChanged = Signal()
     unsavedChanged = Signal()
     questionChanged = Signal()
+    skipChanged = Signal()
     takeoverChanged = Signal()
     # JS-facing: the scan cue (S4). The page draws it; Qt has no element left
     # on this screen to flash.
@@ -337,6 +338,8 @@ class PackerBridge(PageBridge):
     exitPackingRequested = Signal()
     mapBarcodeRequested = Signal(str)
     questionAnswered = Signal(bool)
+    skipAnswered = Signal(str, str)
+    skipCancelled = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -350,6 +353,7 @@ class PackerBridge(PageBridge):
         self._session_end: dict = {}
         self._unsaved = False
         self._question: dict = {}
+        self._skip: dict = {}
         self._takeover: dict = {}
 
     # --- out: Python -> JS -------------------------------------------------
@@ -409,6 +413,13 @@ class PackerBridge(PageBridge):
     # The open Force confirm question, force_question()'s payload; {} for none.
     question = Property("QVariantMap", _get_question, notify=questionChanged)
 
+    def _get_skip(self) -> dict:
+        return self._skip
+
+    # The open Skip order dialog: {"order", "reasons": [{"code", "label"}]};
+    # {} when closed.
+    skip = Property("QVariantMap", _get_skip, notify=skipChanged)
+
     def _get_takeover(self) -> dict:
         return self._takeover
 
@@ -457,6 +468,14 @@ class PackerBridge(PageBridge):
     def answerQuestion(self, confirmed) -> None:
         self.questionAnswered.emit(bool(confirmed))
 
+    @Slot(str, str)
+    def answerSkip(self, code, text) -> None:
+        self.skipAnswered.emit(str(code), str(text))
+
+    @Slot()
+    def cancelSkip(self) -> None:
+        self.skipCancelled.emit()
+
     # --- Python-facing API -------------------------------------------------
 
     def set_banner(self, payload: dict) -> None:
@@ -501,6 +520,10 @@ class PackerBridge(PageBridge):
     def set_question(self, payload: dict) -> None:
         self._question = dict(payload or {})
         self.questionChanged.emit()
+
+    def set_skip(self, payload: dict) -> None:
+        self._skip = dict(payload or {})
+        self.skipChanged.emit()
 
     def set_takeover(self, payload: dict) -> None:
         self._takeover = dict(payload or {})
