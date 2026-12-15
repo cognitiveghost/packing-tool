@@ -6,6 +6,7 @@ from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import (
     QHBoxLayout,
+    QInputDialog,
     QLabel,
     QLineEdit,
     QPushButton,
@@ -25,6 +26,7 @@ from gui.packer_bridge import (
     unknown_rows,
 )
 from gui.theme import current_tokens
+from packing_tool.skip_reasons import OTHER, clean_reason, reason_options
 from shared.i18n import _
 from shared.theme import font_css, on_theme_changed
 
@@ -48,7 +50,8 @@ class PackerModeWidget(QWidget):
     Attributes:
         barcode_scanned (Signal): Emitted when a barcode is scanned.
         exit_packing_mode (Signal): Emitted when the user clicks the exit button.
-        skip_order_requested (Signal): Emitted when the skip order button is clicked.
+        skip_order_requested (Signal[str, str]): Emitted with (code, text) once a skip
+            reason is picked and confirmed. Nothing is emitted for a click alone.
         cancel_item_requested (Signal[int]): Emitted with row index on -1 button press.
         force_confirm_requested (Signal[int]): Emitted with row index on Force Confirm.
         map_sku_requested (Signal[str]): Emitted with original SKU on Map SKU press.
@@ -65,7 +68,7 @@ class PackerModeWidget(QWidget):
 
     barcode_scanned = Signal(str)
     exit_packing_mode = Signal()
-    skip_order_requested = Signal()
+    skip_order_requested = Signal(str, str)  # (reason code, text)
     cancel_item_requested = Signal(int)  # row index
     force_confirm_requested = Signal(int)  # row index
     map_sku_requested = Signal(str)  # original SKU string
@@ -104,6 +107,9 @@ class PackerModeWidget(QWidget):
         self._taken_over = False
         self._paused = False
         self._question: dict = {}
+        # The Skip order reason dialog, open while non-empty (see _on_skip_clicked).
+        self._skip: dict = {}
+        self._order_number = ""
         # The reset that follows a finished order. Here, not in MainWindow:
         # showing an order and clearing the screen are what it races with.
         self._clear_timer = QTimer(self)
@@ -125,6 +131,8 @@ class PackerModeWidget(QWidget):
         self.bridge.endSessionRequested.connect(self.end_session_requested.emit)
         self.bridge.exitPackingRequested.connect(self.exit_packing_mode.emit)
         self.bridge.questionAnswered.connect(self._on_question_answered)
+        self.bridge.skipAnswered.connect(self._on_skip_answered)
+        self.bridge.skipCancelled.connect(self._on_skip_cancelled)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -172,7 +180,7 @@ class PackerModeWidget(QWidget):
         self.skip_order_button = QPushButton(_("Skip order"))
         self.skip_order_button.setFocusPolicy(Qt.NoFocus)
         self.skip_order_button.setEnabled(False)
-        self.skip_order_button.clicked.connect(self.skip_order_requested.emit)
+        self.skip_order_button.clicked.connect(self._on_skip_clicked)
         bar.addWidget(self.skip_order_button)
 
         self.exit_button = QPushButton(_("Exit packing"))
@@ -256,11 +264,15 @@ class PackerModeWidget(QWidget):
 
         Off when the session is over, another PC took the list, a question is
         open, or the widget is paused (a finished order held on screen, or the
-        window about to leave Packer Mode). Skip order follows it, and needs
-        an order.
+        window about to leave Packer Mode), or a skip reason is being asked.
+        Skip order follows it, and needs an order.
         """
         off = (
-            self._session_over or self._taken_over or bool(self._question) or self._paused
+            self._session_over
+            or self._taken_over
+            or bool(self._question)
+            or bool(self._skip)
+            or self._paused
         )
         self.scanner_input.setEnabled(not off)
         self._scanner_state.setText(_("Scanner disabled") if off else _("Ready to scan"))
@@ -351,6 +363,43 @@ class PackerModeWidget(QWidget):
         if confirmed and question:
             self.force_confirm_requested.emit(question["row"])
 
+    def _drop_skip(self):
+        """Close the skip reason dialog without skipping anything."""
+        self._skip = {}
+        self.bridge.set_skip({})
+
+    def _on_skip_clicked(self):
+        """Open the skip reason dialog in the page. Nothing is skipped yet."""
+        if not self._order_open:
+            return
+        self._skip = {"order": order_label(self._order_number), "reasons": reason_options()}
+        self.bridge.set_skip(self._skip)
+        self._sync_scanner()
+
+    def _on_skip_answered(self, code: str, text: str):
+        """Skip with the picked reason. The scanner stays off while we ask for "Other" text."""
+        if not self._skip:
+            return
+        if code == OTHER and not text.strip():
+            # The page has no text field for "Other": ask here. The dialog is
+            # still open, so a takeover or session end can drop it meanwhile.
+            text, ok = QInputDialog.getText(self, _("Other reason"), _("What happened?"))
+            if not ok or not self._skip:
+                return
+        try:
+            cleaned = clean_reason(code, text)
+        except ValueError:
+            return  # blank or unknown: the dialog stays open
+        self._drop_skip()
+        self._sync_scanner()
+        self.skip_order_requested.emit(cleaned["code"], cleaned["text"])
+
+    def _on_skip_cancelled(self):
+        if not self._skip:
+            return
+        self._drop_skip()
+        self._sync_scanner()
+
     def _on_map_sku_requested(self, sku: str):
         """Emit map_sku_requested with the original SKU string."""
         self.map_sku_requested.emit(sku)
@@ -396,6 +445,7 @@ class PackerModeWidget(QWidget):
         # A question is about a row of the order it was asked on.
         self._question = {}
         self.bridge.set_question({})
+        self._drop_skip()
         self._order_open = True
         self._items = list(items)
         self._unknown = []
@@ -406,6 +456,7 @@ class PackerModeWidget(QWidget):
             if items
             else ""
         )
+        self._order_number = order_number
         self.bridge.set_banner(banner_payload(order_number, metadata))
         self._order_label.setText(order_label(order_number))
         self._push_rows()
@@ -501,6 +552,7 @@ class PackerModeWidget(QWidget):
         the only way to end the session from this screen.
         """
         self._clear_timer.stop()
+        self._drop_skip()
         if self._session_over:
             return
         self._items = []
@@ -508,6 +560,7 @@ class PackerModeWidget(QWidget):
         self._unknown = []
         self._sku_map = {}
         self._order_open = False
+        self._order_number = ""
         self._paused = False
         self._question = {}
         self.bridge.set_question({})
@@ -528,6 +581,7 @@ class PackerModeWidget(QWidget):
             payload: gui.packer_bridge.session_end_payload()'s title and body.
         """
         self._session_over = True
+        self._drop_skip()
         self.bridge.set_session_end(payload)
         self._order_label.setText(_("Session complete"))
         self._sync_scanner()
@@ -560,6 +614,7 @@ class PackerModeWidget(QWidget):
         self._taken_over = True
         self._question = {}
         self.bridge.set_question({})
+        self._drop_skip()
         self.bridge.set_takeover({"holder": str(holder), "list": str(list_name)})
         self._sync_scanner()
 

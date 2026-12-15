@@ -290,7 +290,7 @@ def test_an_opened_order_is_not_shown_as_complete(main_window_with_list):
 def test_a_skipped_order_appears_once_in_history(main_window_with_list):
     window = main_window_with_list
     window.on_scanner_input("#10429")
-    window._on_skip_order()
+    window._on_skip_order("cancelled", "")
     orders = [h["order"] for h in window.packer_mode_widget._history]
     assert orders.count("#10429") == 1
 
