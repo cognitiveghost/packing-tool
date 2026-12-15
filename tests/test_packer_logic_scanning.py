@@ -285,7 +285,7 @@ def test_remove_extra_item_decrements_before_clearing(loaded_logic):
 def test_skip_order_preserves_progress_for_resume(loaded_logic):
     loaded_logic.start_order_packing("ORDER-001")
     loaded_logic.process_sku_scan("SKU-AAA")  # 1/2 packed
-    loaded_logic.skip_order()
+    loaded_logic.skip_order("cancelled")
 
     assert loaded_logic.current_order_number is None
     assert "ORDER-001" in loaded_logic.session_packing_state["skipped_orders"]
@@ -303,7 +303,7 @@ def test_skip_order_preserves_progress_for_resume(loaded_logic):
 # as a grey '[SKIPPED]' row even while it was being actively re-packed.
 def test_resuming_a_skipped_order_should_clear_it_from_the_skipped_list(loaded_logic):
     loaded_logic.start_order_packing("ORDER-001")
-    loaded_logic.skip_order()
+    loaded_logic.skip_order("cancelled")
 
     loaded_logic.start_order_packing("ORDER-001")  # worker comes back and resumes it
     assert "ORDER-001" not in loaded_logic.session_packing_state["skipped_orders"]
@@ -311,7 +311,7 @@ def test_resuming_a_skipped_order_should_clear_it_from_the_skipped_list(loaded_l
 
 def test_completing_a_previously_skipped_order_unskips_it(loaded_logic):
     loaded_logic.start_order_packing("ORDER-002")
-    loaded_logic.skip_order()
+    loaded_logic.skip_order("cancelled")
     assert "ORDER-002" in loaded_logic.session_packing_state["skipped_orders"]
 
     loaded_logic.start_order_packing("ORDER-002")
@@ -321,7 +321,7 @@ def test_completing_a_previously_skipped_order_unskips_it(loaded_logic):
 
 
 def test_skip_order_without_active_order_is_a_noop(loaded_logic):
-    loaded_logic.skip_order()  # must not raise
+    loaded_logic.skip_order("cancelled")  # must not raise
     assert loaded_logic.session_packing_state["skipped_orders"] == []
 
 
@@ -349,7 +349,7 @@ def test_all_orders_complete_counts_skipped_orders_as_done(loaded_logic, qapp):
     loaded_logic.all_orders_complete.connect(lambda: received.append(True))
 
     loaded_logic.start_order_packing("ORDER-001")
-    loaded_logic.skip_order()
+    loaded_logic.skip_order("cancelled")
     assert received == []
 
     loaded_logic.start_order_packing("ORDER-002")
@@ -411,7 +411,7 @@ def test_all_orders_packed_is_true_once_every_order_is_packed(loaded_logic):
 def test_a_skipped_order_is_not_packed(loaded_logic):
     _pack(loaded_logic, "ORDER-002", ["SKU-CCC"])
     loaded_logic.start_order_packing("ORDER-001")
-    loaded_logic.skip_order()
+    loaded_logic.skip_order("cancelled")
     assert loaded_logic.all_orders_packed() is False
 
 

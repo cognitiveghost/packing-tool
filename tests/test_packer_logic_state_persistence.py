@@ -125,7 +125,8 @@ def test_missing_state_file_starts_fresh(packer_logic_factory, session_factory):
 
     logic = packer_logic_factory("M", work_dir)
     assert logic.session_packing_state == {
-        "in_progress": {}, "completed_orders": [], "skipped_orders": [], "skipped_orders_timing": {}
+        "in_progress": {}, "completed_orders": [], "skipped_orders": [], "skipped_orders_timing": {},
+        "skipped_orders_reasons": {},
     }
 
 
