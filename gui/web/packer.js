@@ -6,7 +6,7 @@
 "use strict";
 
 const els = {};
-const state = { bridge: null, skipOrder: "", skipCode: "", skipText: "" };
+const state = { bridge: null, skipOrder: "", skipCode: "" };
 
 function onTheme() {
   els.themeVars.textContent = state.bridge.themeCss;
@@ -257,14 +257,10 @@ function renderQuestion() {
     : "";
 }
 
-// The Skip order dialog. A new order resets the picks and the text; a closed
-// dialog forgets its order, so reopening the same one starts empty.
-function skipValid() {
-  return !!state.skipCode && (state.skipCode !== "other" || state.skipText.trim() !== "");
-}
-
+// The Skip order dialog. A new order resets the pick; a closed dialog forgets
+// its order, so reopening the same one starts empty. The page never sends text.
 function renderSkipYes() {
-  els.skipYes.disabled = !skipValid();
+  els.skipYes.disabled = !state.skipCode;
 }
 
 function pickSkipReason(code) {
@@ -272,8 +268,6 @@ function pickSkipReason(code) {
   Array.from(els.skipReasons.children).forEach(function (card) {
     card.setAttribute("aria-checked", String(card.dataset.code === code));
   });
-  els.skipText.hidden = code !== "other";
-  if (code === "other") els.skipText.focus();
   renderSkipYes();
 }
 
@@ -287,10 +281,7 @@ function renderSkip() {
   if (s.order !== state.skipOrder) {
     state.skipOrder = s.order;
     state.skipCode = "";
-    state.skipText = "";
     els.skipTitle.textContent = t("Skip order {order}?", { order: s.order });
-    els.skipText.value = "";
-    els.skipText.hidden = true;
     els.skipReasons.replaceChildren(...(s.reasons || []).map(function (r) {
       const card = el("button", "radio-card");
       card.type = "button";
@@ -329,8 +320,7 @@ const ACTIONS = {
   answerNo: function (btn, bridge) { bridge.answerQuestion(false); },
   skipReason: function (btn) { pickSkipReason(btn.dataset.code); },
   skipYes: function (btn, bridge) {
-    if (!skipValid()) return;
-    bridge.answerSkip(state.skipCode, state.skipCode === "other" ? state.skipText : "");
+    if (state.skipCode) bridge.answerSkip(state.skipCode, "");
   },
   skipCancel: function (btn, bridge) { bridge.cancelSkip(); },
 };
@@ -356,8 +346,7 @@ const IDS = {
   stateTitle: "state-title", stateBody: "state-body", unsaved: "unsaved",
   question: "question", questionSku: "question-sku",
   questionRemaining: "question-remaining", questionRest: "question-rest",
-  skip: "skip", skipTitle: "skip-title", skipReasons: "skip-reasons",
-  skipText: "skip-text", skipYes: "skip-yes",
+  skip: "skip", skipTitle: "skip-title", skipReasons: "skip-reasons", skipYes: "skip-yes",
   takeover: "takeover", takeoverHolder: "takeover-holder", takeoverList: "takeover-list",
 };
 
@@ -401,12 +390,7 @@ new QWebChannel(qt.webChannelTransport, function (channel) {
   // One listener at the root: the row buttons, the panel's buttons and the
   // two taking-over panels are all under it.
   els.root.addEventListener("click", onActionClick);
-  // Escape closes the Skip dialog only while it is open. Enter is not bound:
-  // a scanner's trailing Enter must not submit a skip.
-  els.skipText.addEventListener("input", function () {
-    state.skipText = els.skipText.value;
-    renderSkipYes();
-  });
+  // Escape closes the Skip dialog only while it is open.
   document.addEventListener("keydown", function (event) {
     if (event.key === "Escape" && !els.skip.hidden) state.bridge.cancelSkip();
   });
