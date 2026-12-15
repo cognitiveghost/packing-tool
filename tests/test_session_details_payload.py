@@ -293,6 +293,43 @@ def test_a_skipped_order_has_no_items():
     assert order["items"] == []
 
 
+def test_a_skipped_order_shows_its_reason():
+    made = details_payload(
+        entry(),
+        details(session_summary={"orders": [], "skipped_orders": [
+            {"order_number": "#10410", "skipped_at": None, "status": "skipped",
+             "reason": {"code": "other", "text": "Box crushed"}}]}),
+        now=NOW,
+    )
+    flags = made["orders"][0]["flags"]
+    assert [flag["label"] for flag in flags] == ["Skipped", "Other: Box crushed"]
+    assert [flag["tone"] for flag in flags] == ["warning", "neutral"]
+
+
+def test_a_legacy_skip_shows_only_skipped():
+    made = details_payload(
+        entry(),
+        details(session_summary={"orders": [], "skipped_orders": [
+            {"order_number": "#10410", "skipped_at": None, "status": "skipped"}]}),
+        now=NOW,
+    )
+    assert [flag["label"] for flag in made["orders"][0]["flags"]] == ["Skipped"]
+
+
+def test_the_state_fallback_carries_the_reason():
+    made = details_payload(
+        entry(status="paused"),
+        details(session_summary={"orders": []},
+                packing_state={"completed": [], "skipped_orders": ["#10410"],
+                               "skipped_orders_reasons": {
+                                   "#10410": {"code": "other", "text": "Box crushed"}},
+                               "in_progress": {}}),
+        now=NOW,
+    )
+    assert [flag["label"] for flag in made["orders"][0]["flags"]] == [
+        "Skipped", "Other: Box crushed"]
+
+
 def test_an_order_in_progress_and_skipped_is_listed_once_as_skipped():
     made = details_payload(
         entry(),

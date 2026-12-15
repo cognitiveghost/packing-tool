@@ -71,6 +71,7 @@ def partial_summary(packing_state: dict, session_info: dict) -> dict:
     ]
     completed_dicts = [o for o in completed_orders if isinstance(o, dict)]
     skipped = packing_state.get("skipped_orders", [])
+    skip_reasons = packing_state.get("skipped_orders_reasons", {})
     total_orders = packing_state.get("progress", {}).get("total_orders", 0)
     started_at = session_info.get("started_at") or packing_state.get("started_at")
 
@@ -79,7 +80,9 @@ def partial_summary(packing_state: dict, session_info: dict) -> dict:
             "metrics": {},
             "orders": completed_dicts,
             "skipped_orders": [
-                {"order_number": n, "skipped_at": None, "status": "skipped"} for n in skipped
+                {"order_number": n, "skipped_at": None, "status": "skipped",
+                 "reason": skip_reasons.get(n)}
+                for n in skipped
             ],
             "skipped_orders_count": len(skipped),
             "completed_orders": len(completed_dicts),
@@ -128,7 +131,8 @@ def partial_summary(packing_state: dict, session_info: dict) -> dict:
         },
         "orders": completed_dicts,
         "skipped_orders": [
-            {"order_number": n, "skipped_at": skipped_timing.get(n), "status": "skipped"}
+            {"order_number": n, "skipped_at": skipped_timing.get(n), "status": "skipped",
+             "reason": skip_reasons.get(n)}
             for n in skipped
         ],
     }
