@@ -26,7 +26,7 @@ from gui.packer_bridge import (
     unknown_rows,
 )
 from gui.theme import current_tokens
-from packing_tool.skip_reasons import OTHER, clean_reason, reason_options
+from packing_tool.skip_reasons import MAX_TEXT, OTHER, clean_reason, reason_options
 from shared.i18n import _
 from shared.theme import font_css, on_theme_changed
 
@@ -36,6 +36,33 @@ SCANNER_WIDTH = 280
 SIM_INPUT_WIDTH = 160
 # Mockup frame 6b. The type scale has no rung between 17 and 28pt.
 ORDER_NUMBER_PT = 24
+
+
+class OtherReasonDialog(QInputDialog):
+    """The free text for an "Other" skip reason. Only the OK button accepts it.
+
+    The real scanner is a keyboard wedge: a stray scan here types a barcode and
+    presses Enter, which would accept a plain QInputDialog and skip the order
+    with the barcode as its reason (ADR 0004).
+    """
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(_("Other reason"))
+        self.setLabelText(_("What happened?"))
+        self.setInputMode(QInputDialog.InputMode.TextInput)  # builds the line edit
+        self.findChild(QLineEdit).setMaxLength(MAX_TEXT)
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            return
+        super().keyPressEvent(event)
+
+
+def ask_other_reason(parent) -> tuple[str, bool]:
+    dialog = OtherReasonDialog(parent)
+    ok = dialog.exec() == QInputDialog.DialogCode.Accepted
+    return dialog.textValue(), ok
 
 
 class PackerModeWidget(QWidget):
@@ -383,7 +410,7 @@ class PackerModeWidget(QWidget):
         if code == OTHER and not text.strip():
             # The page has no text field for "Other": ask here. The dialog is
             # still open, so a takeover or session end can drop it meanwhile.
-            text, ok = QInputDialog.getText(self, _("Other reason"), _("What happened?"))
+            text, ok = ask_other_reason(self)
             if not ok or not self._skip:
                 return
         try:

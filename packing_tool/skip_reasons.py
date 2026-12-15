@@ -43,7 +43,8 @@ def reason_label(reason: object) -> str:
         return ""
     code = reason["code"]
     if code == OTHER:
+        # .format, not _(..., text=): _ takes its message as "text" too.
         return _("Other: {text}").format(text=reason.get("text", ""))
-    if code in _LABELS:
+    if isinstance(code, str) and code in _LABELS:  # a hand-edited file may hold anything
         return _(_LABELS[code])
     return str(code)

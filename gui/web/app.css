@@ -654,5 +654,7 @@ button.app-dorder { cursor: pointer; }
   border-radius: 12px;
   font-size: var(--type-caption-size);
 }
+.app-flag:last-child { flex: 0 1 auto; min-width: 0; }
+.app-flag-text { padding-right: 0; }
 .app-d-no-match { padding: 48px 24px; }
 .app-d-none { padding: 24px; text-align: center; color: var(--text-secondary); }

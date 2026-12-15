@@ -62,8 +62,8 @@ shown.
 | `damaged` | Damaged item | Повреден артикул | proposed extra |
 | `other` | Other | Друго | proposed extra; free text required |
 
-"Other" requires text. The text is stripped, must be non-empty, and is capped at 200 characters: the page sets
-`maxlength`, and the logic truncates after stripping.
+"Other" requires text. The text is stripped, must be non-empty, and is capped at 200 characters: the text prompt sets
+`maxLength`, and the logic truncates after stripping.
 
 These live in one new module, **`packing_tool/skip_reasons.py`** (its users are the logic, the widget and
 `gui/sessions_payload.py`, which must not import `packer_logic` and its pandas). Its contents:
@@ -149,6 +149,14 @@ Reused: the `.scrim` and `.dialog` frame of `#question` (`packer.html:91-100`, `
 and kit `.btn.secondary` / `.btn.primary`. The only new CSS is a gap-8 vertical stack for the reasons
 (`.skip-reasons`), written with existing tokens only.
 
+**Built differently from this section (owner decision, run 144).** An `<input id="skip-text">` on the page broke
+the scanner invariant guard (ADR 0001: the Packer view never takes the keyboard). The page dialog has no text
+field. Picking Other and pressing Skip order opens `OtherReasonDialog` (`gui/packer_mode_widget.py`), a Qt
+`QInputDialog` with `maxLength` 200 where only the OK button accepts: Return and Enter do nothing, so a stray
+wedge scan types into the field but never submits (ADR 0004's hazard). Cancel, or OK with blank text, leaves the
+page dialog open. Because the view never has the keyboard, the page's Escape listener and first-reason focus only
+matter if that changes; Cancel is a click.
+
 ```
 ┌ Skip order #1234? ─────────────────────────────┐
 │ Pick a reason. The order stays open to finish   │
@@ -208,7 +216,7 @@ finds them.
 
 ## Tests (the pinned seams)
 
-- **Logic** (`tests/test_skip_reason.py`, new): `skip_order` without a valid reason raises, and the order stays
+- **Logic** (`tests/test_skip_order_reason.py`, new): `skip_order` without a valid reason raises, and the order stays
   current, is not in `skipped_orders`, and nothing changes on disk. This covers an unknown code, `other` with blank
   text, and a missing argument. With a reason, the skip persists to `packing_state.json`
   (`skipped_orders_reasons`), survives a reload into a new `PackerLogic`, and appears in

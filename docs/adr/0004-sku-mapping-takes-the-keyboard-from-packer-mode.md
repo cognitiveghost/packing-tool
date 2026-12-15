@@ -54,6 +54,9 @@ takes up to 150 ms on the way back.
   band when Packer Mode returns.
 - *Map barcode…* still cannot map to a SKU outside the open order, as before. Doing that is the sidebar's
   SKU mapping.
+- A Qt text prompt over Packer Mode is still allowed when nothing else fits, provided Return and Enter cannot
+  accept it, so a stray scan only types text the packer can see. The skip reason's "Other" text
+  (`OtherReasonDialog`) is one.
 - The owner checks all of this on Windows with a real scanner before a release: the wedge's timing cannot
   be reproduced offscreen.
 

@@ -605,7 +605,10 @@ function noTiming() {
 function flagBadges(flags) {
   const holder = el("span", "app-flags");
   (flags || []).forEach(function (flag) {
-    holder.appendChild(el("span", "badge app-flag " + flag.tone, flag.label));
+    // The last flag may be a skip's free-text reason: it shrinks to an ellipsis.
+    const badge = el("span", "badge app-flag " + flag.tone);
+    badge.appendChild(cut("app-flag-text", flag.label));
+    holder.appendChild(badge);
   });
   return holder;
 }
