@@ -1009,3 +1009,114 @@ def test_the_side_column_is_248_pixels_and_lists_skus_with_a_dot(page, qtbot):
         qtbot, view,
         "Array.from(document.querySelectorAll('.rollup-row__qty')).map(e => e.textContent)",
     ) == ["1 / 3", "2 / 2"]
+
+
+SKIP_REASONS = [
+    {"code": "missing_sku", "label": "Missing SKU"},
+    {"code": "cancelled", "label": "Cancelled order"},
+    {"code": "reprioritised", "label": "Reprioritised"},
+    {"code": "out_of_stock", "label": "Out of stock"},
+    {"code": "damaged", "label": "Damaged item"},
+    {"code": "other", "label": "Other"},
+]
+SKIP_OPEN = "document.getElementById('skip').hidden === false"
+
+
+def _open_skip(qtbot, view, bridge):
+    bridge.set_skip({"order": "#1234", "reasons": SKIP_REASONS})
+    _until_js(qtbot, view, SKIP_OPEN)
+
+
+def _type_skip_text(view, text):
+    # A block scope, so each snippet's const stays out of the page's globals.
+    view.page().runJavaScript(
+        "(() => { const f = document.getElementById('skip-text');"
+        f" f.value = {json.dumps(text)}; f.dispatchEvent(new Event('input')); }})()"
+    )
+
+
+def test_skip_dialog_shows_the_order_and_every_reason(page, qtbot):
+    view, bridge = page
+    assert _eval(qtbot, view, "document.getElementById('skip').hidden") is True
+    _open_skip(qtbot, view, bridge)
+    assert _eval(qtbot, view, "document.querySelector('#skip .dialog-title').textContent") == (
+        "Skip order #1234?"
+    )
+    assert _eval(
+        qtbot, view,
+        "Array.from(document.querySelectorAll('#skip .radio-card-title')).map(e => e.textContent)",
+    ) == [r["label"] for r in SKIP_REASONS]
+    assert _eval(qtbot, view, "document.getElementById('skip-yes').disabled") is True
+
+
+def test_picking_a_reason_enables_skip_and_answers(page, qtbot):
+    view, bridge = page
+    _open_skip(qtbot, view, bridge)
+    view.page().runJavaScript("document.querySelector('[data-code=\"cancelled\"]').click()")
+    _until_js(
+        qtbot, view,
+        "document.querySelector('[data-code=\"cancelled\"]').getAttribute('aria-checked') === 'true'",
+    )
+    assert _eval(qtbot, view, "document.getElementById('skip-yes').disabled") is False
+    with qtbot.waitSignal(bridge.skipAnswered, timeout=5000) as caught:
+        view.page().runJavaScript("document.getElementById('skip-yes').click()")
+    assert caught.args == ["cancelled", ""]
+
+
+def test_other_needs_text(page, qtbot):
+    view, bridge = page
+    _open_skip(qtbot, view, bridge)
+    view.page().runJavaScript("document.querySelector('[data-code=\"other\"]').click()")
+    _until_js(qtbot, view, "document.getElementById('skip-text').hidden === false")
+    assert _eval(qtbot, view, "document.getElementById('skip-yes').disabled") is True
+    _type_skip_text(view, "  ")
+    assert _eval(qtbot, view, "document.getElementById('skip-yes').disabled") is True
+    _type_skip_text(view, "Box crushed")
+    _until_js(qtbot, view, "document.getElementById('skip-yes').disabled === false")
+    with qtbot.waitSignal(bridge.skipAnswered, timeout=5000) as caught:
+        view.page().runJavaScript("document.getElementById('skip-yes').click()")
+    assert caught.args == ["other", "Box crushed"]
+
+
+def test_enter_in_the_text_does_not_answer(page, qtbot):
+    view, bridge = page
+    _open_skip(qtbot, view, bridge)
+    view.page().runJavaScript("document.querySelector('[data-code=\"other\"]').click()")
+    _until_js(qtbot, view, "document.getElementById('skip-text').hidden === false")
+    _type_skip_text(view, "Box crushed")
+    _until_js(qtbot, view, "document.getElementById('skip-yes').disabled === false")
+    with qtbot.assertNotEmitted(bridge.skipAnswered, wait=300):
+        view.page().runJavaScript(
+            "document.getElementById('skip-text').dispatchEvent("
+            "new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}))"
+        )
+        _eval(qtbot, view, "true")
+
+
+def test_cancel_and_escape_cancel(page, qtbot):
+    view, bridge = page
+    _open_skip(qtbot, view, bridge)
+    with qtbot.waitSignal(bridge.skipCancelled, timeout=5000):
+        view.page().runJavaScript("document.querySelector('[data-action=\"skipCancel\"]').click()")
+    _open_skip(qtbot, view, bridge)
+    with qtbot.waitSignal(bridge.skipCancelled, timeout=5000):
+        view.page().runJavaScript(
+            "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}))"
+        )
+    bridge.set_skip({})
+    _until_js(qtbot, view, "document.getElementById('skip').hidden === true")
+
+
+def test_reopening_starts_empty(page, qtbot):
+    view, bridge = page
+    _open_skip(qtbot, view, bridge)
+    view.page().runJavaScript("document.querySelector('[data-code=\"other\"]').click()")
+    _until_js(qtbot, view, "document.getElementById('skip-text').hidden === false")
+    _type_skip_text(view, "Box crushed")
+    bridge.set_skip({})
+    _until_js(qtbot, view, "document.getElementById('skip').hidden === true")
+    _open_skip(qtbot, view, bridge)
+    assert _eval(qtbot, view, "document.querySelectorAll('[aria-checked=\"true\"]').length") == 0
+    assert _eval(qtbot, view, "document.getElementById('skip-text').hidden") is True
+    assert _eval(qtbot, view, "document.getElementById('skip-text').value") == ""
+    assert _eval(qtbot, view, "document.getElementById('skip-yes').disabled") is True

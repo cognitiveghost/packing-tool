@@ -80,6 +80,7 @@
 .dialog.danger .dialog-title { color: var(--status-danger); }
 
 .dialog-text { margin: 0; }
+.skip-reasons { display: flex; flex-direction: column; gap: 8px; }
 .dialog.danger .dialog-text { font-size: var(--type-heading-size); }
 
 .dialog-actions {

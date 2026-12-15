@@ -6,7 +6,7 @@
 "use strict";
 
 const els = {};
-const state = { bridge: null };
+const state = { bridge: null, skipOrder: "", skipCode: "", skipText: "" };
 
 function onTheme() {
   els.themeVars.textContent = state.bridge.themeCss;
@@ -257,6 +257,56 @@ function renderQuestion() {
     : "";
 }
 
+// The Skip order dialog. A new order resets the picks and the text; a closed
+// dialog forgets its order, so reopening the same one starts empty.
+function skipValid() {
+  return !!state.skipCode && (state.skipCode !== "other" || state.skipText.trim() !== "");
+}
+
+function renderSkipYes() {
+  els.skipYes.disabled = !skipValid();
+}
+
+function pickSkipReason(code) {
+  state.skipCode = code;
+  Array.from(els.skipReasons.children).forEach(function (card) {
+    card.setAttribute("aria-checked", String(card.dataset.code === code));
+  });
+  els.skipText.hidden = code !== "other";
+  if (code === "other") els.skipText.focus();
+  renderSkipYes();
+}
+
+function renderSkip() {
+  const s = state.bridge.skip || {};
+  els.skip.hidden = !s.order;
+  if (!s.order) {
+    state.skipOrder = "";
+    return;
+  }
+  if (s.order !== state.skipOrder) {
+    state.skipOrder = s.order;
+    state.skipCode = "";
+    state.skipText = "";
+    els.skipTitle.textContent = t("Skip order {order}?", { order: s.order });
+    els.skipText.value = "";
+    els.skipText.hidden = true;
+    els.skipReasons.replaceChildren(...(s.reasons || []).map(function (r) {
+      const card = el("button", "radio-card");
+      card.type = "button";
+      card.setAttribute("role", "radio");
+      card.setAttribute("aria-checked", "false");
+      card.dataset.action = "skipReason";
+      card.dataset.code = r.code;
+      card.append(el("span", "radio-mark"), el("span", "radio-card-title", r.label));
+      return card;
+    }));
+    const first = els.skipReasons.firstElementChild;
+    if (first) first.focus();
+  }
+  renderSkipYes();
+}
+
 function renderTakeover() {
   const t = state.bridge.takeover || {};
   els.takeover.hidden = !t.holder;
@@ -277,6 +327,12 @@ const ACTIONS = {
   exitPacking: function (btn, bridge) { bridge.exitPacking(); },
   answerYes: function (btn, bridge) { bridge.answerQuestion(true); },
   answerNo: function (btn, bridge) { bridge.answerQuestion(false); },
+  skipReason: function (btn) { pickSkipReason(btn.dataset.code); },
+  skipYes: function (btn, bridge) {
+    if (!skipValid()) return;
+    bridge.answerSkip(state.skipCode, state.skipCode === "other" ? state.skipText : "");
+  },
+  skipCancel: function (btn, bridge) { bridge.cancelSkip(); },
 };
 
 function onActionClick(event) {
@@ -300,6 +356,8 @@ const IDS = {
   stateTitle: "state-title", stateBody: "state-body", unsaved: "unsaved",
   question: "question", questionSku: "question-sku",
   questionRemaining: "question-remaining", questionRest: "question-rest",
+  skip: "skip", skipTitle: "skip-title", skipReasons: "skip-reasons",
+  skipText: "skip-text", skipYes: "skip-yes",
   takeover: "takeover", takeoverHolder: "takeover-holder", takeoverList: "takeover-list",
 };
 
@@ -325,6 +383,7 @@ new QWebChannel(qt.webChannelTransport, function (channel) {
     [bridge.sessionEndChanged, renderSessionEnd],
     [bridge.unsavedChanged, renderUnsaved],
     [bridge.questionChanged, renderQuestion],
+    [bridge.skipChanged, renderSkip],
     [bridge.takeoverChanged, renderTakeover],
   ];
 
@@ -342,6 +401,15 @@ new QWebChannel(qt.webChannelTransport, function (channel) {
   // One listener at the root: the row buttons, the panel's buttons and the
   // two taking-over panels are all under it.
   els.root.addEventListener("click", onActionClick);
+  // Escape closes the Skip dialog only while it is open. Enter is not bound:
+  // a scanner's trailing Enter must not submit a skip.
+  els.skipText.addEventListener("input", function () {
+    state.skipText = els.skipText.value;
+    renderSkipYes();
+  });
+  document.addEventListener("keydown", function (event) {
+    if (event.key === "Escape" && !els.skip.hidden) state.bridge.cancelSkip();
+  });
 
   // After the first renders, so the first report is of a drawn page.
   reportPaints(bridge);
