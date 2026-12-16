@@ -9,7 +9,7 @@ from shared.i18n import language
 NBSP = " "
 
 
-def fmt_number(value: float | int, decimals: int = 0) -> str:
+def fmt_number(value: float, decimals: int = 0) -> str:
     if language() != "bg":
         return f"{value:,.{decimals}f}"
     sign = "-" if value < 0 else ""

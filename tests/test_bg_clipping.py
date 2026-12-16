@@ -6,24 +6,25 @@ probe finds nothing cut. The probe's result goes in the assertion message.
 
 import pytest
 from clip_probe import cut_text
-from gui.theme import PACKING_DENSITY, THEME_DARK, THEME_LIGHT, apply_theme
-from main import APP_ROOT
 from setup_web import mounted
-from shared import i18n
-from shared.theme import get_density, set_density
 from test_app_sessions_page import (  # `page` and `detailed` are fixtures
     ENTRIES,
     STALE,
     _eval,
     _select,
     _settle,
-    detailed,
+    detailed,  # noqa: F401
     entry,
-    page,
+    page,  # noqa: F401
     payload,
 )
 from test_packer_scanner_focus import ITEMS, STATE, _showing
 from test_setup_page_web import show_mapping, show_workers
+
+from gui.theme import PACKING_DENSITY, THEME_DARK, THEME_LIGHT, apply_theme
+from main import APP_ROOT
+from shared import i18n
+from shared.theme import get_density, set_density
 
 WIDTH, HEIGHT = 1366, 697
 
@@ -45,7 +46,7 @@ def _assert_nothing_cut(qtbot, view):
 
 
 @pytest.fixture
-def sessions_with_pane(bg, page, qtbot):
+def sessions_with_pane(bg, page, qtbot):  # noqa: F811 (page is a fixture)
     """The Sessions list with a long `why` line and a warning note open in the pane."""
     view, bridge = page
     long_pc = "WH-PC-02 east loading bay, north rack"
@@ -67,7 +68,7 @@ def test_bg_sessions_list_with_pane_open(sessions_with_pane, qtbot):
     assert fits is True
 
 
-def test_bg_session_details(bg, detailed, qtbot):
+def test_bg_session_details(bg, detailed, qtbot):  # noqa: F811 (detailed is a fixture)
     view, bridge = detailed
     _resize(qtbot, view, bridge)
     _assert_nothing_cut(qtbot, view)

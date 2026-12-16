@@ -16,7 +16,6 @@ temp-file-first crash-safety applied to its own locked-write step instead.
 """
 import json
 import os
-from pathlib import Path
 
 import pytest
 

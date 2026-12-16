@@ -36,9 +36,8 @@ def test_block_under_over_ms_logs_at_debug(caplog):
 def test_logs_even_when_block_raises_and_does_not_swallow(caplog):
     caplog.set_level(logging.DEBUG, logger=LOGGER)
 
-    with pytest.raises(ValueError):
-        with timed("z"):
-            raise ValueError("boom")
+    with pytest.raises(ValueError), timed("z"):
+        raise ValueError("boom")
 
     records = [r for r in caplog.records if r.name == LOGGER]
     assert len(records) == 1
