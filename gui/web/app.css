@@ -170,6 +170,7 @@
 .app-courier-name { flex: 1; min-width: 0; font-size: var(--type-heading-size); font-weight: 700; }
 .app-courier-of { color: var(--text-secondary); }
 .app-courier-left { font-size: var(--type-caption-size); color: var(--text-secondary); }
+.app-empty-line { padding: var(--spacing-md) 0; font-size: var(--type-caption-size); color: var(--text-secondary); }
 
 .app-skus {
   --tbl-cols: 130px minmax(0, 1fr) 84px 84px 84px 120px;

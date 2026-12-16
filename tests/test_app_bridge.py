@@ -572,3 +572,17 @@ def test_statistics_keeps_nothing_of_an_ended_session(page, qtbot):
     _settle(qtbot, bridge)
     assert _eval(qtbot, view, "document.querySelectorAll('.app-sku, .app-courier').length") == 0
     assert _shown(view, qtbot, "stats-empty")
+
+
+def test_u6_an_open_session_with_no_couriers_or_skus_says_so(page, qtbot):
+    view, bridge = page
+    _open_statistics(bridge, qtbot, {**STATS, "couriers": [], "skus": []})
+    assert _text(view, qtbot, "couriers") == "No couriers yet"
+    assert _text(view, qtbot, "sku-rows") == "No SKUs yet"
+
+
+def test_u6_the_empty_line_goes_once_there_is_a_courier(page, qtbot):
+    view, bridge = page
+    _open_statistics(bridge, qtbot, {**STATS, "couriers": STATS["couriers"][:1], "skus": []})
+    assert _all(view, qtbot, "#couriers .app-courier-name") == ["DHL"]
+    assert _all(view, qtbot, ".app-empty-line") == ["No SKUs yet"]

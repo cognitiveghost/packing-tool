@@ -340,6 +340,11 @@ function skuRow(sku) {
   return row;
 }
 
+// An empty list says so in one line rather than going blank.
+function emptyLine(text) {
+  return el("div", "app-empty-line", text);
+}
+
 function renderStatistics() {
   syncSession();
   const stats = view.bridge.statistics || {};
@@ -363,7 +368,8 @@ function renderStatistics() {
   els.kpiPctNote.textContent = t("{done} of {total} orders complete",
     {done: num(stats.completed || 0), total: num(stats.orders || 0)});
 
-  els.couriers.replaceChildren.apply(els.couriers, couriers.map(courierBlock));
+  els.couriers.replaceChildren.apply(els.couriers,
+    couriers.length ? couriers.map(courierBlock) : [emptyLine(t("No couriers yet"))]);
 
   const key = view.sort.key;
   const dir = view.sort.dir;
@@ -379,7 +385,8 @@ function renderStatistics() {
     const button = head.firstElementChild;
     button.textContent = sortLabel(head.dataset.col) + (on ? (dir === 1 ? " ↑" : " ↓") : "");
   });
-  els.skuRows.replaceChildren.apply(els.skuRows, sortedSkus(skus).map(skuRow));
+  els.skuRows.replaceChildren.apply(els.skuRows,
+    skus.length ? sortedSkus(skus).map(skuRow) : [emptyLine(t("No SKUs yet"))]);
 }
 
 function sortBy(key) {
