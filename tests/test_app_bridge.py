@@ -436,6 +436,17 @@ def test_a_toggled_row_keeps_the_keyboard(page, qtbot):
     assert _eval(qtbot, view, "document.activeElement.dataset.order") == "#11"
 
 
+def test_a_push_keeps_focus_on_the_same_order_row(page, qtbot):
+    # Review focus 3: a push rebuilds every row; the focus must come back to
+    # the row with the same number, not fall to the page.
+    view, bridge = page
+    _open_packing(bridge, qtbot)
+    _eval(qtbot, view, "(document.querySelector('.app-order[data-order=\"#11\"]').focus(), true)")
+    bridge.set_packing(packing_payload(ORDERS, dict(STATE, skipped_orders=[]), ""))
+    _settle(qtbot, bridge)
+    assert _eval(qtbot, view, "document.activeElement.dataset.order") == "#11"
+
+
 def test_a_new_session_drops_what_the_packer_toggled(page, qtbot):
     view, bridge = page
     _open_packing(bridge, qtbot)

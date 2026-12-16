@@ -420,6 +420,17 @@ def test_7c_the_take_over_question_and_both_answers(listed, qtbot):
     assert not _shown(view, qtbot, "confirm")
 
 
+def test_closing_the_take_over_question_returns_focus(listed, qtbot):
+    view, bridge = listed
+    _js(qtbot, view, f"{_row_js(ACTIVE)}.focus()")
+    bridge.set_confirm(takeover_payload(ENTRIES[0], {"locked_by": "WH-PC-02"}, now=NOW))
+    _settle(qtbot, bridge)
+    assert _eval(qtbot, view, "document.activeElement.id") == "confirm-cancel"
+    bridge.set_confirm({})
+    _settle(qtbot, bridge)
+    assert _eval(qtbot, view, f"document.activeElement === {_row_js(ACTIVE)}") is True
+
+
 def test_escape_answers_the_question_then_closes_the_pane(listed, qtbot):
     view, bridge = listed
     answers = []
@@ -494,6 +505,16 @@ def _count(view, qtbot, selector):
 def _order_js(number):
     return ("Array.from(document.querySelectorAll('[data-dorder]'))"
             f".find(function (n) {{ return n.dataset.dorder === {json.dumps(number)}; }})")
+
+
+def test_a_push_keeps_focus_on_the_same_details_order_row(detailed, qtbot):
+    """Review focus 3."""
+    view, bridge = detailed
+    _js(qtbot, view, "document.querySelector('[data-dorder]').focus()")
+    number = _eval(qtbot, view, "document.activeElement.dataset.dorder")
+    bridge.set_details(detail(stamp="14:07:00"))
+    _settle(qtbot, bridge)
+    assert _eval(qtbot, view, "document.activeElement.dataset.dorder") == number
 
 
 def test_8a_a_finished_session(detailed, qtbot):

@@ -21,6 +21,7 @@ const view = {
   exportOpen: false,
   detailsKey: "",
   dOpen: Object.create(null),  // order numbers open in Session details
+  confirmReturn: null,         // what had the focus when the question opened
 };
 
 function el(tag, cls, text) {
@@ -32,6 +33,18 @@ function el(tag, cls, text) {
 
 function show(node, on) {
   node.hidden = !on;
+}
+
+// A rebuild drops the focus with the nodes it replaces: give it back to the
+// node that has the same dataset key, if the rebuild kept one.
+function rebuild(container, fragment, selector, key) {
+  const held = container.contains(document.activeElement)
+    ? document.activeElement.dataset[key] : undefined;
+  container.replaceChildren(fragment);
+  if (held === undefined) return;
+  const again = Array.from(container.querySelectorAll(selector))
+    .find(function (node) { return node.dataset[key] === held; });
+  if (again) again.focus();
 }
 
 // Locale grouping and decimals for on-screen numbers (exports never use this).
@@ -245,7 +258,7 @@ function renderPacking() {
       if (isOpen(order)) order.items.forEach(function (item) { rows.appendChild(itemRow(item)); });
     });
   });
-  els.rows.replaceChildren(rows);
+  rebuild(els.rows, rows, ".app-order", "order");
 }
 
 function toggleOrder(number) {
@@ -557,7 +570,14 @@ function renderConfirm() {
   els.confirmId.textContent = confirm.id || "";
   els.confirmBody.textContent = confirm.body || "";
   els.confirmCarry.textContent = confirm.carry || "";
-  if (open && !was) els.confirmCancel.focus();
+  if (open && !was) {
+    view.confirmReturn = document.activeElement;
+    els.confirmCancel.focus();
+  } else if (!open && was) {
+    // Back to what the question interrupted, if the page still has it.
+    const back = view.confirmReturn;
+    if (back && back.isConnected) back.focus();
+  }
 }
 
 function onDoubleClick(event) {
@@ -674,7 +694,7 @@ function renderDetailRows() {
       order.items.forEach(function (item) { built.appendChild(detailItemRow(item)); });
     }
   });
-  els.dRows.replaceChildren(built);
+  rebuild(els.dRows, built, "[data-dorder]", "dorder");
   show(els.dNoMatch, !!d.noMatch);
   els.dNoMatchQuery.textContent = d.needle || "";
   slotted(els.dNoMatchText, t("No order number in this session contains “{query}”."), els.dNoMatchQuery);
