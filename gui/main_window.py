@@ -118,13 +118,20 @@ def list_changes_text(changes: dict) -> str:
     """The toast for a packing list Shopify rewrote after packing started (AUDIT-01-3)."""
     parts = []
     if changes.get("packed_dropped"):
-        parts.append(_("{n} packed order(s) no longer on it", n=changes["packed_dropped"]))
+        parts.append(_n(
+            "{n} packed order no longer on it", "{n} packed orders no longer on it",
+            changes["packed_dropped"],
+        ))
     if changes.get("open_dropped"):
-        parts.append(_("{n} started order(s) removed", n=changes["open_dropped"]))
+        parts.append(_n(
+            "{n} started order removed", "{n} started orders removed",
+            changes["open_dropped"],
+        ))
     if changes.get("quantities_changed"):
-        parts.append(
-            _("{n} started order(s) with new quantities", n=changes["quantities_changed"])
-        )
+        parts.append(_n(
+            "{n} started order with new quantities", "{n} started orders with new quantities",
+            changes["quantities_changed"],
+        ))
     return _(
         "The packing list changed since packing started: {changes}.",
         changes=", ".join(parts),

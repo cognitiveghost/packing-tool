@@ -14,6 +14,7 @@
   "All orders packed": "Всички поръчки са опаковани",
   "All packed": "Всички опаковани",
   "Another PC": "Друг компютър",
+  "Another PC opened this session a moment ago. Try again in a moment.": "Друг компютър отвори тази сесия преди малко. Опитайте отново след малко.",
   "Auto-refresh (2 min)": "Автообновяване (2 мин.)",
   "Average per item": "Средно на артикул",
   "Average per order": "Средно на поръчка",
@@ -28,6 +29,7 @@
   "Cancel": "Отказ",
   "Cancel (Esc)": "Отказ (Esc)",
   "Cancelled order": "Отказана поръчка",
+  "Cannot connect to file server at {path}\n\nPlease check:\n1. Network connection\n2. File server is online\n3. Path is correct in config.ini": "Няма връзка с файловия сървър на {path}\n\nМоля, проверете:\n1. Мрежовата връзка\n2. Дали файловият сървър е включен\n3. Дали пътят в config.ini е верен",
   "Check for updates…": "Провери за актуализации…",
   "Choose a client": "Изберете клиент",
   "Choose a client to begin": "Избери клиент, за да започнеш",
@@ -80,6 +82,7 @@
   "Enter a barcode.": "Въведете баркод.",
   "Enter a name.": "Въведете име.",
   "Error": "Грешка",
+  "Error generating barcodes from packing list: {error}": "Баркодовете от списъка за опаковане не можаха да се генерират: {error}",
   "Every number below is so far and refreshes with the list.": "Всички числа по-долу са до момента и се обновяват заедно със списъка.",
   "Every order is packed": "Всички поръчки са опаковани",
   "Everything saved so far comes with you: {done} of {total} orders packed.": "Всичко, запазено до момента, се прехвърля при вас: {done} от {total} поръчки са опаковани.",
@@ -301,6 +304,8 @@
   "Session could not be opened": "Сесията не можа да се отвори",
   "Session end failed": "Приключването на сесията не успя",
   "Session ended. Report saved to {path}": "Сесията приключи. Отчетът е запазен в {path}",
+  "Session has a stale lock (no heartbeat for {minutes} minutes):\n{user} on {pc}\nThe application may have crashed.\nYou can force-release the lock.": "Сесията има застояла блокировка (без сигнал от {minutes} минути):\n{user} на {pc}\nПриложението може да се е срутило.\nМожете да освободите блокировката принудително.",
+  "Session is currently active on another PC:\n{user} on {pc}\nPlease wait or choose another session.": "Сесията в момента е активна на друг компютър:\n{user} на {pc}\nМоля, изчакайте или изберете друга сесия.",
   "Session progress": "Напредък на сесията",
   "Sessions": "Сесии",
   "Sessions  Ctrl+3": "Сесии  Ctrl+3",
@@ -348,6 +353,7 @@
   "The list could not be read from the file server.": "Списъкът не можа да се прочете от файловия сървър.",
   "The packing list changed since packing started: {changes}.": "Списъкът за опаковане се промени след началото на опаковането: {changes}.",
   "The saved progress for {list_name} could not be read, so the list was not opened. Nothing was changed. Check the connection to the server and open it again.": "Запазеният напредък за {list_name} не можа да се прочете, затова списъкът не беше отворен. Нищо не беше променено. Проверете връзката със сървъра и опитайте отново.",
+  "The session lock could not be read. Try again in a moment.": "Блокировката на сесията не можа да се прочете. Опитайте отново след малко.",
   "The session's files could not be read": "Файловете на сесията не можаха да се прочетат",
   "The work folder for {list_name} could not be made: {detail}.": "Работната папка за {list_name} не можа да се създаде: {detail}.",
   "There’s already a worker called {name}. Pick that card, or add a surname.": "Вече има работник на име {name}. Изберете тази карта или добавете фамилно име.",
@@ -403,6 +409,10 @@
   "every order packed": "всички поръчки опаковани",
   "has taken over": "е поел",
   "it could not be read": "не можа да се прочете",
+  "it has no work folder": "в сесията няма работна папка",
+  "it holds no session files": "в папката няма файлове на сесията",
+  "it is not valid JSON (line {line})": "не е валиден JSON (ред {line})",
+  "its files are not in the shape this version reads": "файловете ѝ не са във формата, който тази версия чете",
   "no orders packed yet": "още няма опаковани поръчки",
   "none": "няма",
   "none in progress": "няма в ход",
@@ -517,14 +527,23 @@
     "{n} поръчки остават · {inProgress} в ход"
   ],
   "{n} packed": "{n} опаковани",
-  "{n} packed order(s) no longer on it": "{n} опаковани поръчки вече не са в него",
+  "{n} packed order no longer on it": [
+    "{n} опакована поръчка вече не е в него",
+    "{n} опаковани поръчки вече не са в него"
+  ],
   "{n} session": [
     "{n} сесия",
     "{n} сесии"
   ],
   "{n} skipped": "{n} пропуснати",
-  "{n} started order(s) removed": "{n} започнати поръчки са премахнати",
-  "{n} started order(s) with new quantities": "{n} започнати поръчки с нови количества",
+  "{n} started order removed": [
+    "{n} започната поръчка е премахната",
+    "{n} започнати поръчки са премахнати"
+  ],
+  "{n} started order with new quantities": [
+    "{n} започната поръчка с нови количества",
+    "{n} започнати поръчки с нови количества"
+  ],
   "{n} unknown": "{n} непознати",
   "{n} unknown scan · barcode not recognised": [
     "{n} непознато сканиране · баркодът не е разпознат",

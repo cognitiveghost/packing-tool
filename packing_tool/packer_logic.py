@@ -24,6 +24,7 @@ from packing_tool.exceptions import PackingListInvalidError, PackingStateUnreada
 from packing_tool.json_cache import invalidate_json_cache
 from packing_tool.skip_reasons import clean_reason
 from shared.atomic_write import atomic_write_json
+from shared.i18n import _
 
 # Initialize module-level logger
 logger = logging.getLogger(__name__)
@@ -1644,7 +1645,7 @@ class PackerLogic(QObject):
         except Exception as e:
             error_msg = f"Error generating barcodes from packing list: {e}"
             logger.exception(error_msg)
-            raise RuntimeError(error_msg)
+            raise RuntimeError(_("Error generating barcodes from packing list: {error}", error=e))
 
     def _on_list_metadata(self) -> list[dict]:
         """completed_orders_metadata without the orders the list dropped: what counts."""

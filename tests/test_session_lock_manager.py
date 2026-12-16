@@ -305,3 +305,13 @@ def test_force_releasing_an_invalid_lock_removes_it(lock_manager, tmp_path):
 def test_stale_minutes_of_an_unreadable_heartbeat_is_zero(lock_manager):
     assert lock_manager._get_stale_minutes({}) == 0
     assert lock_manager._get_stale_minutes({"heartbeat": "not a time"}) == 0
+
+
+def test_active_lock_message_in_bulgarian(lock_manager):
+    from main import APP_ROOT
+    from shared import i18n
+
+    i18n.set_language("bg", i18n.catalogue_files(APP_ROOT, "bg"))
+    message = lock_manager._format_active_lock_message({"locked_by": "PC-1", "user_name": "Ivan"})
+    assert "PC-1" in message and "Ivan" in message
+    assert "Session is currently active" not in message

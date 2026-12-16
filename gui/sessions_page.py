@@ -429,7 +429,7 @@ class SessionsPage(QObject):
             self._details = None
             self._detail_error = {
                 "path": str(self._detail_entry.get("work_dir", "")),
-                "cause": UNREADABLE_SHAPE,
+                "cause": _(UNREADABLE_SHAPE),
             }
             payload = build()
         self._bridge.set_details(payload)

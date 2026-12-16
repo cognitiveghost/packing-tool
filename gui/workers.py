@@ -11,6 +11,7 @@ from packing_tool.session_details import (
     error_cause,
     load_session_details,
 )
+from shared.i18n import _
 
 logger = logging.getLogger(__name__)
 
@@ -154,6 +155,6 @@ class SessionDetailsWorker(QThread):
             self.failed.emit(self._key, error.path, error.cause)
         except Exception:
             logger.exception("SessionDetailsWorker failed")
-            self.failed.emit(self._key, str(self._entry.get("work_dir", "")), UNREADABLE_SHAPE)
+            self.failed.emit(self._key, str(self._entry.get("work_dir", "")), _(UNREADABLE_SHAPE))
         else:
             self.loaded.emit(self._key, details)
