@@ -33,9 +33,9 @@ def test_initials(name, expected):
     assert initials(name) == expected
 
 
-def test_it_starts_expanded_at_200(sidebar):
+def test_it_starts_expanded_at_sidebar_width(sidebar):
     assert sidebar.is_expanded()
-    assert sidebar.width() == SIDEBAR_WIDTH == 200
+    assert sidebar.width() == SIDEBAR_WIDTH
     assert not sidebar.title.isHidden()
     assert not sidebar.worker_card.isHidden()
     assert not sidebar.theme_segment.isHidden()

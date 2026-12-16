@@ -15,11 +15,12 @@ from pathlib import Path
 
 from packing_tool import __version__
 from shared.atomic_write import atomic_write_json
+from shared.i18n import N_, _
 
 LOCK_READ_ATTEMPTS = 3
 LOCK_READ_RETRY_SECONDS = 0.2
-LOCK_UNREADABLE_MSG = "The session lock could not be read. Try again in a moment."
-LOCK_RACE_MSG = "Another PC opened this session a moment ago. Try again in a moment."
+LOCK_UNREADABLE_MSG = N_("The session lock could not be read. Try again in a moment.")
+LOCK_RACE_MSG = N_("Another PC opened this session a moment ago. Try again in a moment.")
 
 
 class SessionLockManager:
@@ -97,7 +98,7 @@ class SessionLockManager:
 
             if is_locked:
                 if lock_info.get("unreadable") and not self.is_lock_stale(lock_info):
-                    return False, LOCK_UNREADABLE_MSG, None
+                    return False, _(LOCK_UNREADABLE_MSG), None
 
                 # Check if it's our own lock (same PC and process)
                 if (lock_info.get('locked_by') == self.hostname and
@@ -170,7 +171,7 @@ class SessionLockManager:
 
         except FileExistsError:
             self.logger.warning("Lost the lock-creation race", extra={"session_dir": str(session_dir)})
-            return False, LOCK_RACE_MSG, None
+            return False, _(LOCK_RACE_MSG), None
 
         except Exception as e:
             self.logger.exception(
@@ -494,10 +495,9 @@ class SessionLockManager:
         locked_by = lock_info.get('locked_by', 'Unknown PC')
         user_name = lock_info.get('user_name', 'Unknown user')
 
-        return (
-            f"Session is currently active on another PC:\n"
-            f"{user_name} on {locked_by}\n"
-            f"Please wait or choose another session."
+        return _(
+            "Session is currently active on another PC:\n{user} on {pc}\nPlease wait or choose another session.",
+            user=user_name, pc=locked_by,
         )
 
     def _format_stale_lock_message(self, lock_info: dict) -> str:
@@ -506,10 +506,9 @@ class SessionLockManager:
         user_name = lock_info.get('user_name', 'Unknown user')
         stale_minutes = self._get_stale_minutes(lock_info)
 
-        return (
-            f"Session has a stale lock (no heartbeat for {stale_minutes} minutes):\n"
-            f"{user_name} on {locked_by}\n"
-            f"The application may have crashed.\n"
-            f"You can force-release the lock."
+        return _(
+            "Session has a stale lock (no heartbeat for {minutes} minutes):\n{user} on {pc}\n"
+            "The application may have crashed.\nYou can force-release the lock.",
+            minutes=stale_minutes, user=user_name, pc=locked_by,
         )
 

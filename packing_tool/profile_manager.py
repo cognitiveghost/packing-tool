@@ -17,6 +17,7 @@ from pathlib import Path
 
 from shared.atomic_write import atomic_write_json
 from shared.file_lock import FileLockError, locked_file
+from shared.i18n import _
 from shared.logger import setup_logging
 from shared.server_connection import resolve_server_path, test_path_reachable
 
@@ -129,13 +130,14 @@ class ProfileManager:
 
         if not self.is_network_available:
             logger.error(f"File server not accessible: {self.base_path}")
-            raise NetworkError(
-                f"Cannot connect to file server at {self.base_path}\n\n"
-                f"Please check:\n"
-                f"1. Network connection\n"
-                f"2. File server is online\n"
-                f"3. Path is correct in config.ini"
-            )
+            raise NetworkError(_(
+                "Cannot connect to file server at {path}\n\n"
+                "Please check:\n"
+                "1. Network connection\n"
+                "2. File server is online\n"
+                "3. Path is correct in config.ini",
+                path=self.base_path,
+            ))
 
         # Ensure directory structure exists
         self._ensure_directories()

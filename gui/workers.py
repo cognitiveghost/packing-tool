@@ -11,6 +11,8 @@ from packing_tool.session_details import (
     error_cause,
     load_session_details,
 )
+from packing_tool.timing import timed
+from shared.i18n import _
 
 logger = logging.getLogger(__name__)
 
@@ -126,9 +128,11 @@ class RegistryRefreshWorker(QThread):
             # registry. Listing the server's root first lets the real error
             # out, so the page can say the refresh failed (frame 7f).
             os.listdir(self._registry.profile_manager.base_path)
-            self._registry.ensure_registry(self._client_id)
-            self._registry.refresh_available_lists(self._client_id)
-            entries = self._registry.get_all_entries(self._client_id)
+            with timed("sessions refresh"):
+                self._registry.ensure_registry(self._client_id)
+                self._registry.refresh_available_lists(self._client_id)
+                entries = self._registry.get_all_entries(self._client_id)
+            logger.info("sessions refresh: %d entries", len(entries))
         except Exception as error:
             logger.exception("RegistryRefreshWorker failed")
             self.refresh_failed.emit(self._client_id, error_cause(error))
@@ -154,6 +158,6 @@ class SessionDetailsWorker(QThread):
             self.failed.emit(self._key, error.path, error.cause)
         except Exception:
             logger.exception("SessionDetailsWorker failed")
-            self.failed.emit(self._key, str(self._entry.get("work_dir", "")), UNREADABLE_SHAPE)
+            self.failed.emit(self._key, str(self._entry.get("work_dir", "")), _(UNREADABLE_SHAPE))
         else:
             self.loaded.emit(self._key, details)

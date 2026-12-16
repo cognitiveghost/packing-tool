@@ -241,6 +241,39 @@ def test_escape_and_cancel_close_the_form(page, qtbot):
     assert not shown(view, qtbot, "w-form")
 
 
+def test_closing_the_form_puts_the_focus_on_new_worker(page, qtbot):
+    view, _bridge = page
+    show_workers(page, qtbot)
+    click(view, qtbot, "w-new")
+    press(view, qtbot, "w-name", "Escape")
+    assert shown(view, qtbot, "w-new") and not shown(view, qtbot, "w-form")
+    assert eval_js(qtbot, view, "document.activeElement.id") == "w-new"
+
+
+def test_a_push_keeps_focus_on_the_same_worker_card(page, qtbot):
+    # Review focus 3: a push rebuilds every card; the focus goes back to the same worker.
+    view, bridge = page
+    show_workers(page, qtbot)
+    run_js(qtbot, view, "document.querySelector('[data-worker=\"w2\"]').focus()")
+    changed = [worker("w1", "Ivan", 32, 2900, 0)] + SIX[1:]
+    bridge.set_workers(workers_payload(changed, now=NOW, startup=True))
+    settle(qtbot, bridge)
+    assert eval_js(qtbot, view, "document.activeElement.dataset.worker") == "w2"
+
+
+def test_a_push_keeps_focus_on_the_same_mapping_edit_button(page, qtbot):
+    view, bridge = page
+    editor = show_mapping(page, qtbot)
+    target = editor.rows[4]
+    button = f"document.querySelector('[data-row-action=\"edit\"][data-id=\"{target['id']}\"]')"
+    run_js(qtbot, view, f"{button}.focus()")
+    editor.add("7001", "NEW-1")
+    bridge.set_mapping(mapping_payload(editor, client="ACME"))
+    settle(qtbot, bridge)
+    assert eval_js(qtbot, view, "document.activeElement.dataset.rowAction") == "edit"
+    assert eval_js(qtbot, view, "document.activeElement.dataset.id") == str(target["id"])
+
+
 def test_a_failed_load_is_the_banner_with_retry_and_no_grid(page, qtbot):
     view, bridge = page
     failure = {"cause": "permission denied", "path": r"\\fs01\fulfilment\Workers"}
@@ -304,6 +337,22 @@ def test_the_search_narrows_the_rows_and_the_count(page, qtbot):
     set_value(view, qtbot, "m-search", "nothing-like-this")
     assert shown(view, qtbot, "m-nohits")
     assert text(view, qtbot, "m-nohits") == "No mappings match “nothing-like-this”."
+
+
+@pytest.fixture
+def bg():
+    from main import APP_ROOT
+    from shared import i18n
+
+    i18n.set_language("bg", i18n.catalogue_files(APP_ROOT, "bg"))
+
+
+def test_bg_no_mappings_sentence_is_whole(bg, page, qtbot):
+    view, _bridge = page
+    show_mapping(page, qtbot)
+    set_value(view, qtbot, "m-search", "nothing-like-this")
+    assert text(view, qtbot, "m-nohits") == (
+        "Няма съпоставяния, които да съвпадат с „nothing-like-this“.")
 
 
 def test_add_mapping_clears_the_search_and_focuses_the_barcode(page, qtbot):
@@ -494,6 +543,19 @@ def test_delete_asks_and_both_answers_work(page, qtbot):
     click(view, qtbot, "m-ask-yes")
     qtbot.waitUntil(lambda: deleted == [(target["id"],)], timeout=3000)
     assert not shown(view, qtbot, "m-ask")
+
+
+def test_the_delete_question_takes_focus_on_no_and_no_gives_it_back(page, qtbot):
+    view, _bridge = page
+    editor = show_mapping(page, qtbot)
+    target = editor.rows[4]
+    button = f"document.querySelector('[data-row-action=\"delete\"][data-id=\"{target['id']}\"]')"
+    run_js(qtbot, view, f"{button}.focus(); {button}.click()")
+    assert shown(view, qtbot, "m-ask")
+    assert eval_js(qtbot, view, "document.activeElement.id") == "m-ask-no"
+    click(view, qtbot, "m-ask-no")
+    assert not shown(view, qtbot, "m-ask")
+    assert eval_js(qtbot, view, f"document.activeElement === {button}") is True
 
 
 def test_deleting_a_row_that_was_never_saved_asks_nothing(page, qtbot):

@@ -33,7 +33,7 @@ from shared.icons import icon
 from shared.navrail import RAIL_WIDTH, NavRail
 from shared.theme import current_tokens, font_css, on_theme_changed
 
-SIDEBAR_WIDTH = 200
+SIDEBAR_WIDTH = 232
 ITEM_HEIGHT = 44
 # state -> (label, the status role whose colours it wears)
 _CONNECTION = {
@@ -41,11 +41,11 @@ _CONNECTION = {
     "checking": (N_("Reconnecting…"), "warning"),
     "down": (N_("Server unreachable"), "danger"),
 }
-# 200 - footer margins 16 - card padding 20 - dot 10 - gap 8 = 146, less a few
+# 232 - footer margins 16 - card padding 20 - dot 10 - gap 8 = 178, less a few
 # px so the ellipsis never touches the card's edge.
-_PATH_WIDTH = 140
-# 200 - footer margins 16 - card padding 16 - avatar 32 - gap 10 = 126.
-_NAME_WIDTH = 122
+_PATH_WIDTH = 172
+# 232 - footer margins 16 - card padding 16 - avatar 32 - gap 10 = 158.
+_NAME_WIDTH = 154
 
 
 class FloorNavRail(NavRail):

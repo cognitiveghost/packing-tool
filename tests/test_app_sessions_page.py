@@ -420,6 +420,17 @@ def test_7c_the_take_over_question_and_both_answers(listed, qtbot):
     assert not _shown(view, qtbot, "confirm")
 
 
+def test_closing_the_take_over_question_returns_focus(listed, qtbot):
+    view, bridge = listed
+    _js(qtbot, view, f"{_row_js(ACTIVE)}.focus()")
+    bridge.set_confirm(takeover_payload(ENTRIES[0], {"locked_by": "WH-PC-02"}, now=NOW))
+    _settle(qtbot, bridge)
+    assert _eval(qtbot, view, "document.activeElement.id") == "confirm-cancel"
+    bridge.set_confirm({})
+    _settle(qtbot, bridge)
+    assert _eval(qtbot, view, f"document.activeElement === {_row_js(ACTIVE)}") is True
+
+
 def test_escape_answers_the_question_then_closes_the_pane(listed, qtbot):
     view, bridge = listed
     answers = []
@@ -494,6 +505,16 @@ def _count(view, qtbot, selector):
 def _order_js(number):
     return ("Array.from(document.querySelectorAll('[data-dorder]'))"
             f".find(function (n) {{ return n.dataset.dorder === {json.dumps(number)}; }})")
+
+
+def test_a_push_keeps_focus_on_the_same_details_order_row(detailed, qtbot):
+    """Review focus 3."""
+    view, bridge = detailed
+    _js(qtbot, view, "document.querySelector('[data-dorder]').focus()")
+    number = _eval(qtbot, view, "document.activeElement.dataset.dorder")
+    bridge.set_details(detail(stamp="14:07:00"))
+    _settle(qtbot, bridge)
+    assert _eval(qtbot, view, "document.activeElement.dataset.dorder") == number
 
 
 def test_8a_a_finished_session(detailed, qtbot):
@@ -642,6 +663,22 @@ def test_the_filter_reaches_python_and_8e_offers_to_clear_it(detailed, qtbot):
     assert _count(view, qtbot, "#d-rows .app-dorder") == 0
     _js(qtbot, view, "document.querySelector('#d-no-match .btn').click()")
     qtbot.waitUntil(lambda: got == ["10999", ""], timeout=5000)
+
+
+@pytest.fixture
+def bg():
+    from main import APP_ROOT
+    from shared import i18n
+
+    i18n.set_language("bg", i18n.catalogue_files(APP_ROOT, "bg"))
+
+
+def test_bg_details_no_match_sentence_is_whole(bg, detailed, qtbot):
+    view, bridge = detailed
+    bridge.set_details(detail(query="#10999"))
+    _settle(qtbot, bridge)
+    assert _text(view, qtbot, "d-no-match-text") == (
+        "В тази сесия няма номер на поръчка, който да съдържа „10999“.")
 
 
 def test_8f_unreadable_files_keep_the_facts_and_disable_export(page, qtbot):

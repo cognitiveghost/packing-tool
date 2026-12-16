@@ -14,6 +14,7 @@ const view = {
   search: "",
   draft: null,      // {id}: 0 for the add draft, else the row being edited
   ask: null,        // {kind: "delete" | "reload" | "leave", id}
+  askReturn: null,  // what had the focus when the question opened
   stray: "",        // keys that reached no field (ADR 0004)
 };
 
@@ -32,6 +33,26 @@ function el(tag, cls, text) {
 
 function show(node, on) {
   node.hidden = !on;
+}
+
+// A redraw drops the focus with the nodes it replaces. Run it, then give the
+// focus back to the node built with the same dataset values (a worker id, or a
+// row's action and id), if the redraw built one.
+function keepFocus(scope, selector, keys, redraw) {
+  const held = scope.contains(document.activeElement) ? document.activeElement : null;
+  const want = held ? keys.map(function (k) { return held.dataset[k]; }) : null;
+  redraw();
+  if (!want) return;
+  const again = Array.from(scope.querySelectorAll(selector)).find(function (node) {
+    return keys.every(function (k, i) { return node.dataset[k] === want[i]; });
+  });
+  if (again) again.focus();
+}
+
+// A sentence with the query in the middle (see app.js slotted).
+function slotted(node, text, slot) {
+  const parts = text.split("{query}");
+  node.replaceChildren(parts[0], slot, parts.slice(1).join("{query}"));
 }
 
 function glyph(d) {
@@ -104,8 +125,10 @@ function renderWorkers() {
   els.wFailedPath.textContent = error.path || "";
   show(els.wEmpty, !failed && !cards.length);
   show(els.wGrid, !failed);
-  els.wGrid.querySelectorAll("[data-worker]").forEach(function (node) { node.remove(); });
-  cards.forEach(function (card) { els.wGrid.insertBefore(workerCard(card), els.wNew); });
+  keepFocus(els.wGrid, "[data-worker]", ["worker"], function () {
+    els.wGrid.querySelectorAll("[data-worker]").forEach(function (node) { node.remove(); });
+    cards.forEach(function (card) { els.wGrid.insertBefore(workerCard(card), els.wNew); });
+  });
   els.wGrid.style.setProperty("--su-cols", String(Math.min(4, cards.length + 1)));
   els.wGrid.classList.toggle("lone", !cards.length);
   show(els.wNew, !view.creating);
@@ -127,9 +150,15 @@ function openForm() {
 }
 
 function closeForm() {
+  const was = view.creating;
   view.creating = false;
   els.wName.value = "";
   nameProblem("");
+  // The New card is hidden while the form is open: draw it back, then focus it.
+  if (was) {
+    renderWorkers();
+    els.wNew.focus();
+  }
 }
 
 function createWorker() {
@@ -139,7 +168,6 @@ function createWorker() {
       els.wName.focus();
     } else {
       closeForm();
-      renderWorkers();
     }
   });
 }
@@ -253,17 +281,19 @@ function renderRows() {
   const focused = document.activeElement;
   // Out of the row list before it is rebuilt, or the draft goes with it.
   els.mScroll.insertBefore(els.mDraft, els.mRows);
-  els.mRows.replaceChildren();
   let shownRows = 0;
-  // ponytail: every row is drawn; the largest client has under 200 mappings.
-  // Window the list if one ever passes a few thousand.
-  rows.forEach(function (row) {
-    const editing = !!view.draft && view.draft.id === row.id;
-    const matches = !needle || row.barcode.toLowerCase().includes(needle)
-      || row.sku.toLowerCase().includes(needle);
-    if (!matches && !editing) return;
-    shownRows += 1;
-    els.mRows.appendChild(mappingRow(row, !quick()));
+  keepFocus(els.mRows, "[data-row-action]", ["rowAction", "id"], function () {
+    els.mRows.replaceChildren();
+    // ponytail: every row is drawn; the largest client has under 200 mappings.
+    // Window the list if one ever passes a few thousand.
+    rows.forEach(function (row) {
+      const editing = !!view.draft && view.draft.id === row.id;
+      const matches = !needle || row.barcode.toLowerCase().includes(needle)
+        || row.sku.toLowerCase().includes(needle);
+      if (!matches && !editing) return;
+      shownRows += 1;
+      els.mRows.appendChild(mappingRow(row, !quick()));
+    });
   });
   placeDraft();
   // Moving the draft took the focus off its field.
@@ -271,6 +301,7 @@ function renderRows() {
   const total = tn("{n} mapping", "{n} mappings", rows.length);
   els.mCount.textContent = needle ? t("{shown} of {total}", {shown: shownRows, total: total}) : total;
   els.mNohitsQ.textContent = view.search.trim();
+  slotted(els.mNohits, t("No mappings match “{query}”."), els.mNohitsQ);
   show(els.mNohits, !!needle && !shownRows);
   renderDraft();
 }
@@ -301,8 +332,16 @@ function renderAsk() {
   let ask = view.ask;
   const row = ask && ask.kind === "delete" ? rowById(ask.id) : null;
   if (ask && ask.kind === "delete" && !row) ask = view.ask = null;
+  const was = !els.mAsk.hidden;
   show(els.mAsk, !!ask);
-  if (!ask) return;
+  if (!ask) {
+    // Back to the control that opened the question, if the page still has it.
+    const back = view.askReturn;
+    view.askReturn = null;
+    if (was && back && back.isConnected) back.focus();
+    return;
+  }
+  if (!was) view.askReturn = document.activeElement;
   const copy = askCopy(ask.kind);
   els.mAskTitle.textContent = copy.title;
   els.mAskYes.textContent = copy.yes;
@@ -321,6 +360,7 @@ function renderAsk() {
   } else {
     els.mAskText.textContent = mapping().lost || "";
   }
+  if (!was) els.mAskNo.focus();
 }
 
 function focusQuick() {
@@ -506,10 +546,7 @@ function askYes() {
 function escapePressed() {
   const page = view.bridge.page;
   if (page === "workers") {
-    if (view.creating) {
-      closeForm();
-      renderWorkers();
-    }
+    if (view.creating) closeForm();
     return;
   }
   if (page !== "mapping") return;
@@ -569,7 +606,7 @@ const ACTIONS = {
   retryWorkers: function () { view.bridge.retryWorkers(); },
   newWorker: openForm,
   createWorker: createWorker,
-  cancelWorker: function () { closeForm(); renderWorkers(); },
+  cancelWorker: closeForm,
   startAdd: startAdd,
   commitDraft: commitDraft,
   cancelDraft: cancelDraft,

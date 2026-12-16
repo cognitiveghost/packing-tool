@@ -173,6 +173,16 @@ def test_an_entry_with_no_work_dir_says_so():
     assert caught.value.cause == "it has no work folder"
 
 
+def test_missing_work_folder_cause_in_bulgarian():
+    from main import APP_ROOT
+    from shared import i18n
+
+    i18n.set_language("bg", i18n.catalogue_files(APP_ROOT, "bg"))
+    with pytest.raises(SessionFilesError) as caught:
+        load_session_details({"session_id": "2026-09-29_1"})
+    assert caught.value.cause == "в сесията няма работна папка"
+
+
 def test_an_unreadable_session_info_is_skipped(work_dir):
     _write(work_dir / "session_summary.json", {"session_id": "2026-09-29_1"})
     (work_dir.parent / "session_info.json").write_text("{", encoding="utf-8")

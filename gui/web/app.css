@@ -170,6 +170,7 @@
 .app-courier-name { flex: 1; min-width: 0; font-size: var(--type-heading-size); font-weight: 700; }
 .app-courier-of { color: var(--text-secondary); }
 .app-courier-left { font-size: var(--type-caption-size); color: var(--text-secondary); }
+.app-empty-line { padding: var(--spacing-md) 0; font-size: var(--type-caption-size); color: var(--text-secondary); }
 
 .app-skus {
   --tbl-cols: 130px minmax(0, 1fr) 84px 84px 84px 120px;
@@ -400,7 +401,7 @@
 
 /* --- the pane ------------------------------------------------------------ */
 
-.app-s-pane { flex: none; width: 360px; display: flex; flex-direction: column; overflow: hidden; }
+.app-s-pane { flex: none; width: 360px; display: flex; flex-direction: column; overflow-y: auto; }
 .app-p-head {
   flex: none;
   display: flex;
@@ -421,12 +422,11 @@
 }
 .app-p-why { font-size: var(--type-caption-size); color: var(--text-secondary); }
 .app-p-body {
-  flex: 1;
-  min-height: 0;
+  flex: 1 0 auto;
   display: flex;
   flex-direction: column;
   padding: 8px 20px;
-  overflow: auto;
+  overflow: visible;
 }
 .app-p-orders {
   display: flex;

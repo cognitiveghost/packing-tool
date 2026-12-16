@@ -13,6 +13,7 @@ from datetime import datetime
 from pathlib import Path
 
 from packing_tool.packer_logic import compute_order_timing_metrics
+from shared.i18n import N_, _
 
 logger = logging.getLogger(__name__)
 
@@ -27,13 +28,13 @@ class SessionFilesError(Exception):
 
 
 # The 8f cause when a file parses but is not what this app writes.
-UNREADABLE_SHAPE = "its files are not in the shape this version reads"
+UNREADABLE_SHAPE = N_("its files are not in the shape this version reads")
 
 
 def error_cause(error: Exception) -> str:
     """The cause as the end of a sentence: lower case first, no full stop."""
     if isinstance(error, json.JSONDecodeError):
-        return f"it is not valid JSON (line {error.lineno})"
+        return _("it is not valid JSON (line {line})", line=error.lineno)
     text = (getattr(error, "strerror", None) or str(error) or type(error).__name__).strip()
     return (text[:1].lower() + text[1:]).rstrip(".")
 
@@ -147,14 +148,14 @@ def load_session_details(entry: dict) -> dict:
     work_dir = entry.get("work_dir") or ""
     session_id = entry.get("session_id", "")
     if not work_dir:
-        raise SessionFilesError(session_id, "it has no work folder")
+        raise SessionFilesError(session_id, _("it has no work folder"))
     work = Path(work_dir)
 
     summary = _read(work / "session_summary.json", required=True)
     state = _read(work / "packing_state.json", required=True)
     info = _read(work.parent / "session_info.json", required=False)
     if not summary and not state:
-        raise SessionFilesError(work, "it holds no session files")
+        raise SessionFilesError(work, _("it holds no session files"))
 
     client_id = entry.get("client_id")
     list_name = entry.get("packing_list_name", "")

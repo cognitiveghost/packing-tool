@@ -3,6 +3,7 @@ import os
 from typing import Any
 
 from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import (
     QHBoxLayout,
@@ -209,6 +210,12 @@ class PackerModeWidget(QWidget):
         self.skip_order_button.setEnabled(False)
         self.skip_order_button.clicked.connect(self._on_skip_clicked)
         bar.addWidget(self.skip_order_button)
+        # The web view never has focus (ADR 0001), so Esc must reach us here.
+        self._skip_escape = QShortcut(
+            QKeySequence(Qt.Key.Key_Escape), self, context=Qt.ShortcutContext.WindowShortcut
+        )
+        self._skip_escape.activated.connect(self._on_skip_cancelled)
+        self._skip_escape.setEnabled(False)
 
         self.exit_button = QPushButton(_("Exit packing"))
         self.exit_button.setFocusPolicy(Qt.NoFocus)
@@ -304,6 +311,7 @@ class PackerModeWidget(QWidget):
         self.scanner_input.setEnabled(not off)
         self._scanner_state.setText(_("Scanner disabled") if off else _("Ready to scan"))
         self.skip_order_button.setEnabled(self._order_open and not off)
+        self._skip_escape.setEnabled(bool(self._skip))
         self._restyle()
         if not off:
             self.set_focus_to_scanner()

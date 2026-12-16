@@ -358,11 +358,28 @@ def test_3e_a_filter_opens_the_matches_and_marks_the_hit(page, qtbot):
     assert _all(view, qtbot, ".app-order", "e.getAttribute('aria-expanded')") == ["true", "true"]
     assert _all(view, qtbot, ".app-item.hit .app-item-sku") == ["LIP-RED", "LIP-RED"]
     assert _shown(view, qtbot, "filter-line")
-    assert _text(view, qtbot, "filter-text") == "2 of 4 orders contain "
+    assert _text(view, qtbot, "filter-text") == "2 of 4 orders contain lip-red"
     assert _text(view, qtbot, "filter-query") == "lip-red"
     assert not _shown(view, qtbot, "no-match")
     _click(view, qtbot, "filter-clear")
     qtbot.waitUntil(lambda: cleared == [1], timeout=5000)
+
+
+@pytest.fixture
+def bg():
+    from main import APP_ROOT
+    from shared import i18n
+
+    i18n.set_language("bg", i18n.catalogue_files(APP_ROOT, "bg"))
+
+
+def test_bg_query_sentences_are_whole_with_the_query_inside(bg, page, qtbot):
+    view, bridge = page
+    _open_packing(bridge, qtbot, query="lip-red")
+    assert _text(view, qtbot, "filter-text") == "2 от 4 поръчки съдържат lip-red"
+    _open_packing(bridge, qtbot, query="99999")
+    assert _text(view, qtbot, "no-match-text") == (
+        "В този списък за опаковане няма нищо, което да съдържа „99999“.")
 
 
 def test_3f_no_match_echoes_the_query_and_offers_clear(page, qtbot):
@@ -419,6 +436,17 @@ def test_a_toggled_row_keeps_the_keyboard(page, qtbot):
     assert _eval(qtbot, view, "document.activeElement.dataset.order") == "#11"
 
 
+def test_a_push_keeps_focus_on_the_same_order_row(page, qtbot):
+    # Review focus 3: a push rebuilds every row; the focus must come back to
+    # the row with the same number, not fall to the page.
+    view, bridge = page
+    _open_packing(bridge, qtbot)
+    _eval(qtbot, view, "(document.querySelector('.app-order[data-order=\"#11\"]').focus(), true)")
+    bridge.set_packing(packing_payload(ORDERS, dict(STATE, skipped_orders=[]), ""))
+    _settle(qtbot, bridge)
+    assert _eval(qtbot, view, "document.activeElement.dataset.order") == "#11"
+
+
 def test_a_new_session_drops_what_the_packer_toggled(page, qtbot):
     view, bridge = page
     _open_packing(bridge, qtbot)
@@ -457,6 +485,13 @@ def _open_statistics(bridge, qtbot, stats=STATS):
 
 def _sku_order(view, qtbot):
     return _all(view, qtbot, ".app-sku .app-sku-code")
+
+
+@pytest.mark.parametrize(("items", "shown"), [(1234, "1234"), (12345, "12 345")])
+def test_bg_statistics_numbers_follow_the_locale(bg, page, qtbot, items, shown):
+    view, bridge = page
+    _open_statistics(bridge, qtbot, {**STATS, "items": items})
+    assert _text(view, qtbot, "kpi-items") == shown
 
 
 def test_4b_the_kpi_strip(page, qtbot):
@@ -537,3 +572,17 @@ def test_statistics_keeps_nothing_of_an_ended_session(page, qtbot):
     _settle(qtbot, bridge)
     assert _eval(qtbot, view, "document.querySelectorAll('.app-sku, .app-courier').length") == 0
     assert _shown(view, qtbot, "stats-empty")
+
+
+def test_u6_an_open_session_with_no_couriers_or_skus_says_so(page, qtbot):
+    view, bridge = page
+    _open_statistics(bridge, qtbot, {**STATS, "couriers": [], "skus": []})
+    assert _text(view, qtbot, "couriers") == "No couriers yet"
+    assert _text(view, qtbot, "sku-rows") == "No SKUs yet"
+
+
+def test_u6_the_empty_line_goes_once_there_is_a_courier(page, qtbot):
+    view, bridge = page
+    _open_statistics(bridge, qtbot, {**STATS, "couriers": STATS["couriers"][:1], "skus": []})
+    assert _all(view, qtbot, "#couriers .app-courier-name") == ["DHL"]
+    assert _all(view, qtbot, ".app-empty-line") == ["No SKUs yet"]
