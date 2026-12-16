@@ -21,8 +21,8 @@ from PySide6.QtCore import QObject, Signal
 
 from packing_tool.async_state_writer import AsyncStateWriter
 from packing_tool.exceptions import PackingListInvalidError, PackingStateUnreadableError
-from packing_tool.json_cache import invalidate_json_cache
 from packing_tool.skip_reasons import clean_reason
+from packing_tool.timing import timed
 from shared.atomic_write import atomic_write_json
 from shared.i18n import _
 
@@ -677,7 +677,6 @@ class PackerLogic(QObject):
 
         try:
             atomic_write_json(state_file, state_data)
-            invalidate_json_cache(state_file)
         except Exception:
             logger.exception("CRITICAL: Failed to save session state")
             self._set_save_ok(False)
@@ -716,9 +715,10 @@ class PackerLogic(QObject):
         Use at order-complete and session-end checkpoints to guarantee the
         file on disk is up-to-date before the next significant action.
         """
-        self._state_writer.flush()
-        self._state_writer.schedule(self._build_state_dict())
-        self._state_writer.flush()  # Wait for the just-scheduled write to complete
+        with timed("order save"):
+            self._state_writer.flush()
+            self._state_writer.schedule(self._build_state_dict())
+            self._state_writer.flush()  # Wait for the just-scheduled write to complete
 
     def save_state(self) -> None:
         """Public API: flush any pending async write and save current state synchronously."""
@@ -1011,6 +1011,11 @@ class PackerLogic(QObject):
         return state
 
     def process_sku_scan(self, sku: str, confirmation_method: str = "scanned") -> tuple[dict | None, str]:
+        """Process a scanned SKU; logs a timing line when a scan is slow."""
+        with timed("scan", over_ms=100):
+            return self._process_sku_scan(sku, confirmation_method)
+
+    def _process_sku_scan(self, sku: str, confirmation_method: str = "scanned") -> tuple[dict | None, str]:
         """
         Processes a scanned SKU for the currently active order.
 

@@ -1,5 +1,7 @@
 """Packer Assistant — entry point."""
+import logging
 import sys
+import time
 from pathlib import Path
 
 from PySide6.QtCore import QSettings
@@ -8,6 +10,7 @@ from PySide6.QtWidgets import QApplication
 from gui.main_window import DEFAULT_CONFIG_PATH, MainWindow
 from gui.theme import load_saved_theme
 from packing_tool import APP_NAME
+from packing_tool.timing import timed
 from shared import i18n
 from shared.icons import brand_icon
 from shared.logger import install_crash_logging
@@ -23,6 +26,7 @@ def apply_saved_language() -> str:
 
 if __name__ == "__main__":
     import argparse
+    t0 = time.perf_counter()
     parser = argparse.ArgumentParser(description=APP_NAME)
     parser.add_argument(
         '--config',
@@ -39,6 +43,8 @@ if __name__ == "__main__":
     apply_saved_language()
     app.setWindowIcon(brand_icon("packer-assistant"))
     load_saved_theme(app)
-    window = MainWindow(config_path=args.config)
+    with timed("startup: main window"):
+        window = MainWindow(config_path=args.config)
     window.show()
+    logging.getLogger(__name__).info("startup: to first show took %d ms", int((time.perf_counter() - t0) * 1000))
     sys.exit(app.exec())

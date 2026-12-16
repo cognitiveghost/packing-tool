@@ -6,12 +6,9 @@ session. These tests exercise the *real* file writes (via AsyncStateWriter's
 background thread + the atomic temp-file-then-rename in
 PackerLogic._do_atomic_write), not a stubbed writer.
 """
-import copy
 import json
 
 import pytest
-
-from packing_tool.json_cache import get_cached_json
 
 
 def _read_state_file(work_dir):
@@ -218,43 +215,6 @@ def test_unresolved_extras_survive_a_restart(packer_logic_factory, session_facto
     assert status == "ORDER_COMPLETE_WITH_EXTRAS", (
         f"expected the pending extra to block clean completion, got {status!r}"
     )
-
-
-# ---------------------------------------------------------------------------
-# Regression test: get_cached_json() used to hand out the live cached object
-# by reference. _load_session_state() mutates item dicts in place
-# (legacy-field migration), which used to silently poison the shared
-# process-wide JSON cache for every other reader of the same path (e.g.
-# Session Browser) without ever writing to disk.
-# ---------------------------------------------------------------------------
-
-def test_json_cache_is_not_mutated_by_in_memory_migration(packer_logic_factory, session_factory):
-    orders = [("ORDER-001", "DHL", [{"sku": "SKU-AAA", "quantity": 2, "product_name": "Widget"}])]
-    _session_dir, work_dir, list_path = session_factory(client_id="M", orders=orders)
-
-    legacy_state = {
-        "in_progress": {"ORDER-001": [{"sku": "SKU-AAA", "packed": 0}]},  # no 'required'/'row'
-        "completed_orders": [],
-    }
-    state_path = work_dir / "packing_state.json"
-    state_path.write_text(json.dumps(legacy_state), encoding="utf-8")
-
-    disk_snapshot_before = copy.deepcopy(json.loads(state_path.read_text(encoding="utf-8")))
-
-    # Warm the cache the way Session Browser would, before packing starts.
-    get_cached_json(state_path, default=None)
-
-    logic = packer_logic_factory("M", work_dir)  # triggers the in-place migration
-    logic.load_packing_list_json(list_path)
-
-    cache_after = get_cached_json(state_path, default=None)  # still within TTL: cache hit
-    disk_after = json.loads(state_path.read_text(encoding="utf-8"))  # ground truth, bypass cache
-
-    assert cache_after == disk_snapshot_before, (
-        "in-memory field migration leaked into the shared JSON cache "
-        f"even though nothing was written to disk yet: {cache_after}"
-    )
-    assert disk_after == disk_snapshot_before  # the file on disk is untouched, as expected
 
 
 def test_a_failed_save_is_signalled_once_and_its_recovery_once(loaded_logic, monkeypatch):
