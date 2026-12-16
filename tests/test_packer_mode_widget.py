@@ -367,6 +367,57 @@ def test_cancelling_the_skip_sends_nothing(widget):
     assert widget.scanner_input.isEnabled()
 
 
+def _show_active(qtbot, widget):
+    widget.show()
+    qtbot.waitExposed(widget)
+    widget.activateWindow()
+    qtbot.wait(50)
+
+
+def test_escape_cancels_an_open_skip(qtbot, widget):
+    _show_active(qtbot, widget)
+    widget.display_order(ORDER, [])
+    emitted = _skipped(widget)
+    widget.skip_order_button.click()
+    assert _off(widget)
+
+    QTest.keyClick(widget.window(), Qt.Key.Key_Escape)
+
+    assert emitted == []
+    assert widget.bridge.skip == {}
+    assert widget.scanner_input.isEnabled()
+
+
+def test_escape_without_a_skip_does_nothing(qtbot, widget):
+    _show_active(qtbot, widget)
+    widget.display_order(ORDER, [])
+    emitted = _skipped(widget)
+    assert widget.bridge.skip == {}
+
+    QTest.keyClick(widget.window(), Qt.Key.Key_Escape)
+
+    assert emitted == []
+    assert widget.bridge.skip == {}
+    assert widget.scanner_input.isEnabled()
+
+
+def test_escape_after_a_cancelled_other_dialog_drops_the_skip(qtbot, widget, monkeypatch):
+    # Review Focus 2: a cancelled "Other reason" dialog keeps Skip open.
+    _show_active(qtbot, widget)
+    widget.display_order(ORDER, [])
+    emitted = _skipped(widget)
+    widget.skip_order_button.click()
+    monkeypatch.setattr(packer_mode_widget, "ask_other_reason", lambda parent: ("", False))
+    widget.bridge.answerSkip("other", "")
+    assert emitted == []
+    assert widget.bridge.skip["order"] == order_label("10407")
+
+    QTest.keyClick(widget.window(), Qt.Key.Key_Escape)
+
+    assert emitted == []
+    assert widget.bridge.skip == {}
+
+
 @pytest.mark.parametrize(
     "end",
     [
