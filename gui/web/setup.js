@@ -168,7 +168,6 @@ function createWorker() {
       els.wName.focus();
     } else {
       closeForm();
-      renderWorkers();
     }
   });
 }
@@ -547,10 +546,7 @@ function askYes() {
 function escapePressed() {
   const page = view.bridge.page;
   if (page === "workers") {
-    if (view.creating) {
-      closeForm();
-      renderWorkers();
-    }
+    if (view.creating) closeForm();
     return;
   }
   if (page !== "mapping") return;
@@ -610,7 +606,7 @@ const ACTIONS = {
   retryWorkers: function () { view.bridge.retryWorkers(); },
   newWorker: openForm,
   createWorker: createWorker,
-  cancelWorker: function () { closeForm(); renderWorkers(); },
+  cancelWorker: closeForm,
   startAdd: startAdd,
   commitDraft: commitDraft,
   cancelDraft: cancelDraft,

@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from gui.numbers import fmt_number
-from gui.sessions_payload import fmt_age, fmt_duration
+from gui.sessions_payload import fmt_age, fmt_duration, fmt_time
 from shared import i18n
 
 NBSP = " "
@@ -46,3 +46,8 @@ def test_bg_ages(bg):
     assert fmt_age((NOW - timedelta(minutes=25)).isoformat(), NOW) == "25 мин"
     assert fmt_age((NOW - timedelta(hours=3, minutes=10)).isoformat(), NOW) == "3 ч"
     assert fmt_age((NOW - timedelta(days=13, hours=2)).isoformat(), NOW) == "13 д"
+
+
+def test_bg_measured_times(bg):
+    assert fmt_time(31.74) == "31,7 с"
+    assert fmt_time(9) == "9 с"
