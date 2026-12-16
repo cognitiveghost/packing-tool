@@ -15,6 +15,7 @@ read-modify-write, not just the final write), so it gets the same
 temp-file-first crash-safety applied to its own locked-write step instead.
 """
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -45,15 +46,15 @@ def test_atomic_write_json_creates_valid_file_and_leaves_no_temp_files(tmp_path)
 def test_atomic_write_json_retries_transient_failures_then_succeeds(tmp_path, monkeypatch):
     target = tmp_path / "data.json"
     calls = {"n": 0}
-    real_replace = Path.replace
+    real_replace = os.replace
 
-    def flaky_replace(self, dst):
+    def flaky_replace(src, dst):
         calls["n"] += 1
         if calls["n"] < 3:
             raise OSError("simulated transient SMB error")
-        return real_replace(self, dst)
+        return real_replace(src, dst)
 
-    monkeypatch.setattr(Path, "replace", flaky_replace)
+    monkeypatch.setattr("shared.atomic_write.os.replace", flaky_replace)
     monkeypatch.setattr("shared.atomic_write.time.sleep", lambda s: None)
 
     atomic_write_json(target, {"ok": True}, retries=5, retry_delay=0)
@@ -66,10 +67,10 @@ def test_atomic_write_json_raises_after_exhausting_retries_but_keeps_original_in
     target = tmp_path / "data.json"
     target.write_text('{"original": true}', encoding="utf-8")
 
-    def always_fail(self, dst):
+    def always_fail(src, dst):
         raise OSError("server unreachable")
 
-    monkeypatch.setattr(Path, "replace", always_fail)
+    monkeypatch.setattr("shared.atomic_write.os.replace", always_fail)
     monkeypatch.setattr("shared.atomic_write.time.sleep", lambda s: None)
 
     with pytest.raises(OSError):
@@ -92,15 +93,15 @@ def test_atomic_write_json_raises_after_exhausting_retries_but_keeps_original_in
 
 def test_packer_logic_state_write_retries_transient_failures_like_every_other_write_path(loaded_logic, monkeypatch):
     calls = {"n": 0}
-    real_replace = Path.replace
+    real_replace = os.replace
 
-    def flaky_replace(self, dst):
+    def flaky_replace(src, dst):
         calls["n"] += 1
         if calls["n"] < 3:
             raise OSError("simulated transient SMB error")
-        return real_replace(self, dst)
+        return real_replace(src, dst)
 
-    monkeypatch.setattr(Path, "replace", flaky_replace)
+    monkeypatch.setattr("shared.atomic_write.os.replace", flaky_replace)
     monkeypatch.setattr("shared.atomic_write.time.sleep", lambda s: None)
 
     state = loaded_logic._build_state_dict()
