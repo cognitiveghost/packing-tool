@@ -12,6 +12,7 @@ import re
 from datetime import datetime, timedelta
 from typing import Any
 
+from gui.numbers import fmt_number
 from packing_tool.packer_logic import normalize_sku
 from shared.i18n import N_, _, _n, month_abbr
 from shared.metadata_utils import parse_timestamp
@@ -86,8 +87,8 @@ def _stats(sessions: int, orders: int) -> str:
     """ "3 sessions · 41 orders", each noun as one whole sentence fragment."""
     return _(
         "{sessions} · {orders}",
-        sessions=_n("{count} session", "{count} sessions", sessions, count=f"{sessions:,}"),
-        orders=_n("{count} order", "{count} orders", orders, count=f"{orders:,}"),
+        sessions=_n("{count} session", "{count} sessions", sessions, count=fmt_number(sessions)),
+        orders=_n("{count} order", "{count} orders", orders, count=fmt_number(orders)),
     )
 
 

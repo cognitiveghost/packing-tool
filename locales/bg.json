@@ -446,6 +446,7 @@
   "{hits} of {total} orders contain ": "{hits} от {total} поръчки съдържат ",
   "{holder} has taken over {list_name}. This PC has stopped packing it so the two don't overwrite each other's progress. Orders packed here up to now are saved.": "{holder} пое {list_name}. Този компютър спря да го опакова, за да не се презаписват взаимно напредъкът. Поръчките, опаковани тук до момента, са запазени.",
   "{hours}h {minutes}m": "{hours} ч {minutes} мин",
+  "{h}h {m}m": "{h} ч {m} мин",
   "{id} is open on this PC. End it before opening another.": "{id} е отворена на този компютър. Приключете я, преди да отворите друга.",
   "{label} · {order}": "{label} · {order}",
   "{list_name} could not be read: {error}.": "{list_name} не можа да се прочете: {error}.",
@@ -454,6 +455,7 @@
   "{list_name} is no longer in the session's folder.": "{list_name} вече не е в папката на сесията.",
   "{lost} The list is replaced with the copy on the file server.": "{lost} Списъкът се заменя с копието от файловия сървър.",
   "{minutes}m": "{minutes} мин",
+  "{m}m {s}s": "{m} мин {s} с",
   "{n} SKU · sorted by {by}": [
     "{n} SKU · подредени по {by}",
     "{n} SKU · подредени по {by}"
@@ -528,6 +530,9 @@
     "{n} непознато сканиране · баркодът не е разпознат",
     "{n} непознати сканирания · баркодът не е разпознат"
   ],
+  "{n}d": "{n} д",
+  "{n}h": "{n} ч",
+  "{n}m": "{n} мин",
   "{packed} / {required} items": "{packed} / {required} артикула",
   "{packed} of {total} orders packed, {n} item, in {duration}.": [
     "{packed} от {total} поръчки опаковани, {n} артикул за {duration}.",
@@ -563,6 +568,7 @@
   "{sku} confirmed — {packed} of {required} packed": "{sku} е потвърден — опаковани {packed} от {required}",
   "{sku} — {packed} / {required} packed": "{sku} — {packed} / {required} опаковани",
   "{status} · {path}": "{status} · {path}",
+  "{s}s": "{s} с",
   "{worker} · Switch worker…": "{worker} · Смени работника…",
   "× {count}": "× {count}",
   "”.": "“."

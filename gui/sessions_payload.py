@@ -11,6 +11,7 @@ Spec: docs/superpowers/specs/2026-10-08-ui-refresh-phase4-sessions-design.md
 from datetime import date, datetime, timedelta
 from typing import Any
 
+from gui.numbers import fmt_number
 from gui.packer_bridge import order_label
 from packing_tool.skip_reasons import reason_label
 from shared.i18n import N_, _, _n, month_abbr
@@ -102,10 +103,10 @@ def fmt_age(stamp: Any, now: datetime) -> str:
         return NOTHING
     seconds = max(0.0, (now - at).total_seconds())
     if seconds < 3600:
-        return f"{int(seconds // 60)}m"
+        return _("{n}m", n=int(seconds // 60))
     if seconds < 86400:
-        return f"{int(seconds // 3600)}h"
-    return f"{int(seconds // 86400)}d"
+        return _("{n}h", n=int(seconds // 3600))
+    return _("{n}d", n=int(seconds // 86400))
 
 
 def fmt_duration(seconds: Any) -> str:
@@ -118,10 +119,10 @@ def fmt_duration(seconds: Any) -> str:
     hours = int(seconds // 3600)
     minutes = int((seconds % 3600) // 60)
     if hours:
-        return f"{hours}h {minutes}m"
+        return _("{h}h {m}m", h=hours, m=minutes)
     if minutes:
-        return f"{minutes}m {int(seconds % 60)}s"
-    return f"{int(seconds)}s"
+        return _("{m}m {s}s", m=minutes, s=int(seconds % 60))
+    return _("{s}s", s=int(seconds))
 
 
 def fmt_touched(entry: dict, now: datetime) -> str:
@@ -523,7 +524,8 @@ def fmt_time(seconds: Any) -> str:
     if not seconds:
         return NOTHING
     if float(seconds) < 60:
-        return f"{round(float(seconds), 1):g}s"
+        whole = round(float(seconds), 1)
+        return _("{s}s", s=fmt_number(whole, 0 if whole.is_integer() else 1))
     return fmt_duration(seconds)
 
 
@@ -862,9 +864,9 @@ def details_payload(
              "note": so_far or (_("{n} not packed", n=total - done) if total > done else "")},
             {"value": str(units), "of": _("of {total}", total=list_units) if list_units else "",
              "label": _("Items packed"), "note": so_far},
-            {"value": f"{per_hour:.1f}" if timing and per_hour else NOTHING, "of": "",
+            {"value": fmt_number(per_hour, 1) if timing and per_hour else NOTHING, "of": "",
              "label": _("Orders per hour"), "note": rate_note},
-            {"value": str(round(items_hour)) if timing and items_hour else NOTHING, "of": "",
+            {"value": fmt_number(round(items_hour)) if timing and items_hour else NOTHING, "of": "",
              "label": _("Items per hour"), "note": rate_note},
             {"value": str(skipped), "of": "", "label": _("Skipped orders"),
              "note": _("not packed") if skipped else ""},
@@ -875,7 +877,7 @@ def details_payload(
         "groups": groups,
         "scan": [
             {"value": str(corrections), "label": _("Scan corrections")},
-            {"value": f"{corrections / len(packed):.2f}" if packed else NOTHING,
+            {"value": fmt_number(corrections / len(packed), 2) if packed else NOTHING,
              "label": _("Corrections per order")},
             {"value": str(unknown), "label": _("Unknown scans")},
             {"value": str(extra), "label": _("Extra scans")},
