@@ -103,7 +103,7 @@
     </section>
 
     <div class="app-filter-line" id="filter-line" hidden>
-      <span><span id="filter-text"></span><span class="mono app-strong" id="filter-query"></span></span>
+      <span><span id="filter-text"><span class="mono app-strong" id="filter-query"></span></span></span>
       <button type="button" class="btn ghost" id="filter-clear" data-action="clearFilter" data-i18n>Clear filter</button>
     </div>
 
@@ -114,7 +114,7 @@
       <div class="app-no-match" id="no-match" hidden>
         <svg class="glyph" viewBox="0 0 24 24"><path d="m13.5 8.5-5 5"/><path d="m8.5 8.5 5 5"/><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
         <div class="app-no-match-title" data-i18n>No orders match</div>
-        <div class="app-no-match-text"><span data-i18n>Nothing in this packing list contains “</span><span class="mono app-no-match-query" id="no-match-query"></span><span data-i18n>”.</span></div>
+        <div class="app-no-match-text" id="no-match-text"><span class="mono app-no-match-query" id="no-match-query"></span></div>
         <button type="button" class="btn secondary" id="no-match-clear" data-action="clearFilter" data-i18n>Clear filter</button>
       </div>
       <div class="app-rows" id="rows"></div>
@@ -335,7 +335,7 @@
         <div class="app-no-match app-d-no-match" id="d-no-match" hidden>
           <svg class="glyph" viewBox="0 0 24 24"><path d="m13.5 8.5-5 5"/><path d="m8.5 8.5 5 5"/><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
           <div class="app-no-match-title" data-i18n>No orders match</div>
-          <div class="app-no-match-text"><span data-i18n>No order number in this session contains “</span><span class="mono app-no-match-query" id="d-no-match-query"></span><span data-i18n>”.</span></div>
+          <div class="app-no-match-text" id="d-no-match-text"><span class="mono app-no-match-query" id="d-no-match-query"></span></div>
           <button type="button" class="btn secondary" data-action="clearDetailsFilter" data-i18n>Clear filter</button>
         </div>
         <div class="app-d-none" id="d-none" hidden data-i18n>No orders were recorded for this session.</div>

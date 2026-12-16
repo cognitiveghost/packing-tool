@@ -306,6 +306,22 @@ def test_the_search_narrows_the_rows_and_the_count(page, qtbot):
     assert text(view, qtbot, "m-nohits") == "No mappings match “nothing-like-this”."
 
 
+@pytest.fixture
+def bg():
+    from main import APP_ROOT
+    from shared import i18n
+
+    i18n.set_language("bg", i18n.catalogue_files(APP_ROOT, "bg"))
+
+
+def test_bg_no_mappings_sentence_is_whole(bg, page, qtbot):
+    view, _bridge = page
+    show_mapping(page, qtbot)
+    set_value(view, qtbot, "m-search", "nothing-like-this")
+    assert text(view, qtbot, "m-nohits") == (
+        "Няма съпоставяния, които да съвпадат с „nothing-like-this“.")
+
+
 def test_add_mapping_clears_the_search_and_focuses_the_barcode(page, qtbot):
     view, _bridge = page
     show_mapping(page, qtbot)

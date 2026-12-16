@@ -358,11 +358,28 @@ def test_3e_a_filter_opens_the_matches_and_marks_the_hit(page, qtbot):
     assert _all(view, qtbot, ".app-order", "e.getAttribute('aria-expanded')") == ["true", "true"]
     assert _all(view, qtbot, ".app-item.hit .app-item-sku") == ["LIP-RED", "LIP-RED"]
     assert _shown(view, qtbot, "filter-line")
-    assert _text(view, qtbot, "filter-text") == "2 of 4 orders contain "
+    assert _text(view, qtbot, "filter-text") == "2 of 4 orders contain lip-red"
     assert _text(view, qtbot, "filter-query") == "lip-red"
     assert not _shown(view, qtbot, "no-match")
     _click(view, qtbot, "filter-clear")
     qtbot.waitUntil(lambda: cleared == [1], timeout=5000)
+
+
+@pytest.fixture
+def bg():
+    from main import APP_ROOT
+    from shared import i18n
+
+    i18n.set_language("bg", i18n.catalogue_files(APP_ROOT, "bg"))
+
+
+def test_bg_query_sentences_are_whole_with_the_query_inside(bg, page, qtbot):
+    view, bridge = page
+    _open_packing(bridge, qtbot, query="lip-red")
+    assert _text(view, qtbot, "filter-text") == "2 от 4 поръчки съдържат lip-red"
+    _open_packing(bridge, qtbot, query="99999")
+    assert _text(view, qtbot, "no-match-text") == (
+        "В този списък за опаковане няма нищо, което да съдържа „99999“.")
 
 
 def test_3f_no_match_echoes_the_query_and_offers_clear(page, qtbot):
@@ -457,6 +474,13 @@ def _open_statistics(bridge, qtbot, stats=STATS):
 
 def _sku_order(view, qtbot):
     return _all(view, qtbot, ".app-sku .app-sku-code")
+
+
+@pytest.mark.parametrize(("items", "shown"), [(1234, "1234"), (12345, "12 345")])
+def test_bg_statistics_numbers_follow_the_locale(bg, page, qtbot, items, shown):
+    view, bridge = page
+    _open_statistics(bridge, qtbot, {**STATS, "items": items})
+    assert _text(view, qtbot, "kpi-items") == shown
 
 
 def test_4b_the_kpi_strip(page, qtbot):

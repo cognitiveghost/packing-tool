@@ -644,6 +644,22 @@ def test_the_filter_reaches_python_and_8e_offers_to_clear_it(detailed, qtbot):
     qtbot.waitUntil(lambda: got == ["10999", ""], timeout=5000)
 
 
+@pytest.fixture
+def bg():
+    from main import APP_ROOT
+    from shared import i18n
+
+    i18n.set_language("bg", i18n.catalogue_files(APP_ROOT, "bg"))
+
+
+def test_bg_details_no_match_sentence_is_whole(bg, detailed, qtbot):
+    view, bridge = detailed
+    bridge.set_details(detail(query="#10999"))
+    _settle(qtbot, bridge)
+    assert _text(view, qtbot, "d-no-match-text") == (
+        "В тази сесия няма номер на поръчка, който да съдържа „10999“.")
+
+
 def test_8f_unreadable_files_keep_the_facts_and_disable_export(page, qtbot):
     view, bridge = page
     asked = []

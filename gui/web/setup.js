@@ -34,6 +34,12 @@ function show(node, on) {
   node.hidden = !on;
 }
 
+// A sentence with the query in the middle (see app.js slotted).
+function slotted(node, text, slot) {
+  const parts = text.split("{query}");
+  node.replaceChildren(parts[0], slot, parts.slice(1).join("{query}"));
+}
+
 function glyph(d) {
   const svg = document.createElementNS(SVG_NS, "svg");
   svg.setAttribute("class", "glyph");
@@ -271,6 +277,7 @@ function renderRows() {
   const total = tn("{n} mapping", "{n} mappings", rows.length);
   els.mCount.textContent = needle ? t("{shown} of {total}", {shown: shownRows, total: total}) : total;
   els.mNohitsQ.textContent = view.search.trim();
+  slotted(els.mNohits, t("No mappings match “{query}”."), els.mNohitsQ);
   show(els.mNohits, !!needle && !shownRows);
   renderDraft();
 }

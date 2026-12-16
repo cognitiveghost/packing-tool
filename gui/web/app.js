@@ -34,6 +34,18 @@ function show(node, on) {
   node.hidden = !on;
 }
 
+// Locale grouping and decimals for on-screen numbers (exports never use this).
+function num(n) {
+  return Number(n).toLocaleString(document.documentElement.lang);
+}
+
+// A sentence with the query in the middle: the query is a node, so the
+// translation can put it anywhere in the sentence.
+function slotted(node, text, slot) {
+  const parts = text.split("{query}");
+  node.replaceChildren(parts[0], slot, parts.slice(1).join("{query}"));
+}
+
 // The page's own state belongs to one session: a new id drops it.
 function syncSession() {
   const id = (view.bridge.session || {}).id || "";
@@ -193,28 +205,30 @@ function renderPacking() {
   const done = totals.done || 0;
   const pct = totals.pct || 0;
 
-  els.totDone.textContent = done;
-  els.totOrders.textContent = t("of {total}", {total: orders});
-  els.totPacked.textContent = totals.packed || 0;
-  els.totUnits.textContent = t("of {total}", {total: totals.units || 0});
-  els.totSkipped.textContent = totals.skipped || 0;
+  els.totDone.textContent = num(done);
+  els.totOrders.textContent = t("of {total}", {total: num(orders)});
+  els.totPacked.textContent = num(totals.packed || 0);
+  els.totUnits.textContent = t("of {total}", {total: num(totals.units || 0)});
+  els.totSkipped.textContent = num(totals.skipped || 0);
   els.totSkippedNote.textContent = totals.skipped ? t("still Not started") : t("none");
   els.totPct.textContent = pct + "%";
   els.totFill.style.width = pct + "%";
   els.totLeft.textContent = totals.complete
     ? t("All orders packed")
     : tn("{n} order left · {inProgress} in progress", "{n} orders left · {inProgress} in progress",
-      orders - done, {inProgress: totals.in_progress || 0});
+      orders - done, {n: num(orders - done), inProgress: num(totals.in_progress || 0)});
 
   show(els.complete, !!totals.complete);
-  els.completeText.textContent = t("{done} of {total} orders packed.", {done: done, total: orders});
+  els.completeText.textContent = t("{done} of {total} orders packed.", {done: num(done), total: num(orders)});
 
   const hits = packing.hits || 0;
   show(els.filterLine, !!query && hits > 0);
-  els.filterText.textContent = t("{hits} of {total} orders contain ", {hits: hits, total: orders});
   els.filterQuery.textContent = query;
+  slotted(els.filterText, t("{hits} of {total} orders contain {query}", {hits: num(hits), total: num(orders)}),
+    els.filterQuery);
   show(els.noMatch, !!query && hits === 0);
   els.noMatchQuery.textContent = query;
+  slotted(els.noMatchText, t("Nothing in this packing list contains “{query}”."), els.noMatchQuery);
   show(els.rows, !(query && hits === 0));
 
   // ponytail: the whole index is rebuilt on every push. Fine at a few hundred
@@ -320,20 +334,21 @@ function renderStatistics() {
   const skus = stats.skus || [];
   const pct = stats.pct || 0;
 
-  els.kpiOrders.textContent = stats.orders || 0;
-  els.kpiOrdersNote.textContent = tn("{n} courier", "{n} couriers", couriers.length);
-  els.kpiCompleted.textContent = stats.completed || 0;
+  els.kpiOrders.textContent = num(stats.orders || 0);
+  els.kpiOrdersNote.textContent = tn("{n} courier", "{n} couriers", couriers.length,
+    {n: num(couriers.length)});
+  els.kpiCompleted.textContent = num(stats.completed || 0);
   els.kpiCompletedNote.textContent = stats.in_progress
-    ? t("{n} in progress", {n: stats.in_progress})
+    ? t("{n} in progress", {n: num(stats.in_progress)})
     : t("none in progress");
-  els.kpiItems.textContent = stats.items || 0;
-  els.kpiItemsNote.textContent = t("{n} packed", {n: stats.packed || 0});
-  els.kpiSkus.textContent = stats.unique_skus || 0;
-  els.kpiSkusNote.textContent = t("{n} fully packed", {n: stats.fully_packed || 0});
+  els.kpiItems.textContent = num(stats.items || 0);
+  els.kpiItemsNote.textContent = t("{n} packed", {n: num(stats.packed || 0)});
+  els.kpiSkus.textContent = num(stats.unique_skus || 0);
+  els.kpiSkusNote.textContent = t("{n} fully packed", {n: num(stats.fully_packed || 0)});
   els.kpiPct.textContent = pct + "%";
   els.kpiFill.style.width = pct + "%";
   els.kpiPctNote.textContent = t("{done} of {total} orders complete",
-    {done: stats.completed || 0, total: stats.orders || 0});
+    {done: num(stats.completed || 0), total: num(stats.orders || 0)});
 
   els.couriers.replaceChildren.apply(els.couriers, couriers.map(courierBlock));
 
@@ -662,6 +677,7 @@ function renderDetailRows() {
   els.dRows.replaceChildren(built);
   show(els.dNoMatch, !!d.noMatch);
   els.dNoMatchQuery.textContent = d.needle || "";
+  slotted(els.dNoMatchText, t("No order number in this session contains “{query}”."), els.dNoMatchQuery);
   show(els.dNone, d.state === "ready" && !d.total);
 }
 
@@ -848,7 +864,7 @@ const IDS = {
   totFill: "tot-fill", totLeft: "tot-left",
   complete: "complete", completeText: "complete-text",
   filterLine: "filter-line", filterText: "filter-text", filterQuery: "filter-query",
-  noMatch: "no-match", noMatchQuery: "no-match-query", rows: "rows",
+  noMatch: "no-match", noMatchText: "no-match-text", noMatchQuery: "no-match-query", rows: "rows",
   kpiOrders: "kpi-orders", kpiOrdersNote: "kpi-orders-note",
   kpiCompleted: "kpi-completed", kpiCompletedNote: "kpi-completed-note",
   kpiItems: "kpi-items", kpiItemsNote: "kpi-items-note",
@@ -875,7 +891,7 @@ const IDS = {
   dFacts: "d-facts", dLoading: "d-loading", dReady: "d-ready", dCards: "d-cards",
   dMetricsNote: "d-metrics-note", dGroups: "d-groups", dQuery: "d-query",
   dQueryClear: "d-query-clear", dShowing: "d-showing", dRows: "d-rows",
-  dNoMatch: "d-no-match", dNoMatchQuery: "d-no-match-query", dNone: "d-none",
+  dNoMatch: "d-no-match", dNoMatchText: "d-no-match-text", dNoMatchQuery: "d-no-match-query", dNone: "d-none",
   confirm: "confirm", confirmId: "confirm-id", confirmBody: "confirm-body",
   confirmCarry: "confirm-carry", confirmCancel: "confirm-cancel",
   toast: "toast", toastText: "toast-text", toastClose: "toast-close",
