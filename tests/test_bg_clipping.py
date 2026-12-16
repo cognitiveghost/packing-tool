@@ -6,9 +6,11 @@ probe finds nothing cut. The probe's result goes in the assertion message.
 
 import pytest
 from clip_probe import cut_text
+from gui.theme import PACKING_DENSITY, THEME_DARK, THEME_LIGHT, apply_theme
 from main import APP_ROOT
 from setup_web import mounted
 from shared import i18n
+from shared.theme import get_density, set_density
 from test_app_sessions_page import (  # `page` and `detailed` are fixtures
     ENTRIES,
     STALE,
@@ -90,3 +92,34 @@ def test_bg_sku_mapping(bg, qtbot):
     show_mapping((view, bridge), qtbot)
     _resize(qtbot, view, bridge)
     _assert_nothing_cut(qtbot, view)
+
+
+@pytest.fixture
+def floor_sheet(qapp):
+    """The app sheet at floor density, as a packing station runs it (gui.theme.load_saved_theme)."""
+    before = get_density()
+    set_density(PACKING_DENSITY)
+    apply_theme(qapp, THEME_LIGHT)
+    yield
+    set_density(before)
+    apply_theme(qapp, THEME_DARK)
+
+
+def test_bg_sidebar_labels_are_not_elided(bg, floor_sheet, qtbot):
+    from PySide6.QtGui import QFontMetrics
+
+    from gui.components.sidebar import Sidebar
+    from shared.i18n import _
+
+    bar = Sidebar()
+    qtbot.addWidget(bar)
+    bar.show()
+    bar.set_worker("Ана Петрова")
+    bar.set_connection("ok", r"\\fs01\packer")
+    # The footer item's visible text is "SKU mapping"; "…" lives in its tooltip.
+    assert bar.sku_button.text() == _("SKU mapping")
+    # Qt elides a tool button's text when the button is narrower than its size hint.
+    assert bar.sku_button.sizeHint().width() <= bar.sku_button.width()
+    link = bar.worker_link
+    assert QFontMetrics(link.font()).horizontalAdvance(link.text()) <= link.contentsRect().width()
+    assert bar.connection_label.text() == _("Server connected")
