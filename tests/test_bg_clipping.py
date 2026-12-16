@@ -1,0 +1,92 @@
+"""Bulgarian text is not cut off at 1366x697, the small window the packers use.
+
+Each test switches to BG, sizes its view to 1366x697 and asserts the clip
+probe finds nothing cut. The probe's result goes in the assertion message.
+"""
+
+import pytest
+from clip_probe import cut_text
+from main import APP_ROOT
+from setup_web import mounted
+from shared import i18n
+from test_app_sessions_page import (  # `page` and `detailed` are fixtures
+    ENTRIES,
+    STALE,
+    _eval,
+    _select,
+    _settle,
+    detailed,
+    entry,
+    page,
+    payload,
+)
+from test_packer_scanner_focus import ITEMS, STATE, _showing
+from test_setup_page_web import show_mapping, show_workers
+
+WIDTH, HEIGHT = 1366, 697
+
+
+@pytest.fixture
+def bg(qtbot):
+    i18n.set_language("bg", i18n.catalogue_files(APP_ROOT, "bg"))
+
+
+def _resize(qtbot, widget_or_view, bridge):
+    widget_or_view.resize(WIDTH, HEIGHT)
+    qtbot.wait(100)
+    qtbot.waitUntil(lambda: bridge.painted_revision >= bridge.revision, timeout=20000)
+
+
+def _assert_nothing_cut(qtbot, view):
+    cut = cut_text(qtbot, view)
+    assert cut == [], f"clipped text at {WIDTH}x{HEIGHT}: {cut}"
+
+
+@pytest.fixture
+def sessions_with_pane(bg, page, qtbot):
+    """The Sessions list with a long `why` line and a warning note open in the pane."""
+    view, bridge = page
+    long_pc = "WH-PC-02 east loading bay, north rack"
+    entries = [entry("2026-10-07_2", "stale", pc_name=long_pc)] + ENTRIES[1:]
+    bridge.set_sessions(payload(entries))
+    _settle(qtbot, bridge)
+    _select(view, qtbot, STALE)
+    _resize(qtbot, view, bridge)
+    return view, bridge
+
+
+def test_bg_sessions_list_with_pane_open(sessions_with_pane, qtbot):
+    view, _bridge = sessions_with_pane
+    _assert_nothing_cut(qtbot, view)
+    # U2: the pane's body is not scrolling internally; the whole pane scrolls instead.
+    fits = _eval(qtbot, view,
+                 "(function(){const b=document.querySelector('.app-p-body');"
+                 "return b.scrollHeight<=b.clientHeight+1;})()")
+    assert fits is True
+
+
+def test_bg_session_details(bg, detailed, qtbot):
+    view, bridge = detailed
+    _resize(qtbot, view, bridge)
+    _assert_nothing_cut(qtbot, view)
+
+
+def test_bg_packer_mode_order(bg, qtbot):
+    widget = _showing(qtbot)
+    widget.display_order(ITEMS, STATE)
+    _resize(qtbot, widget, widget.bridge)
+    _assert_nothing_cut(qtbot, widget.document_view)
+
+
+def test_bg_worker_selection(bg, qtbot):
+    view, bridge = mounted(qtbot)
+    show_workers((view, bridge), qtbot)
+    _resize(qtbot, view, bridge)
+    _assert_nothing_cut(qtbot, view)
+
+
+def test_bg_sku_mapping(bg, qtbot):
+    view, bridge = mounted(qtbot)
+    show_mapping((view, bridge), qtbot)
+    _resize(qtbot, view, bridge)
+    _assert_nothing_cut(qtbot, view)
