@@ -115,6 +115,28 @@ def test_no_lock_is_removed_while_another_pc_holds_the_guard(profile_manager, wo
     assert guard.exists()
 
 
+def test_a_heartbeat_does_not_write_while_the_lock_is_being_taken_over(profile_manager, work_dir, monkeypatch):
+    monkeypatch.setattr(lock_module, "LOCK_READ_RETRY_SECONDS", 0)
+    a = _manager(profile_manager, "PC-A", 2)
+    _write(work_dir, _lock("PC-A", 2, age_seconds=600))
+    before = _lock_path(work_dir).read_text(encoding="utf-8")
+    guard = work_dir / f"{SessionLockManager.LOCK_FILENAME}.takeover"
+    guard.touch()
+    assert a.update_heartbeat(work_dir) is False
+    assert _lock_path(work_dir).read_text(encoding="utf-8") == before
+    guard.unlink()
+    assert a.update_heartbeat(work_dir) is True
+
+
+def test_a_pc_with_a_wrong_clock_does_not_break_a_live_guard(profile_manager, work_dir, monkeypatch):
+    monkeypatch.setattr(lock_module, "LOCK_READ_RETRY_SECONDS", 0)
+    monkeypatch.setattr(lock_module.time, "time", lambda: 4_000_000_000.0)
+    guard = work_dir / f"{SessionLockManager.LOCK_FILENAME}.takeover"
+    guard.touch()
+    assert _manager(profile_manager, "PC-B", 3)._take_guard(guard) is False
+    assert guard.exists()
+
+
 def test_a_guard_left_by_a_crash_does_not_block_the_list_for_good(profile_manager, work_dir):
     stale = _lock("PC-DEAD", 1, age_seconds=600)
     _write(work_dir, stale)

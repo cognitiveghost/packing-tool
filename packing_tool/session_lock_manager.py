@@ -10,6 +10,7 @@ import logging
 import os
 import socket
 import time
+import uuid
 from datetime import datetime
 from pathlib import Path
 
@@ -270,7 +271,7 @@ class SessionLockManager:
         True: removed. False: another lock now, or the guard is busy.
         None: there was no lock left to remove.
         """
-        guard = lock_path.with_name(f"{lock_path.name}.takeover")
+        guard = self._guard_path(lock_path)
         if not self._take_guard(guard):
             return False
         try:
@@ -283,10 +284,29 @@ class SessionLockManager:
             lock_path.unlink()
             return True
         finally:
-            try:
-                guard.unlink(missing_ok=True)
-            except OSError:
-                self.logger.warning(f"Takeover guard left behind: {guard}")
+            self._drop_guard(guard)
+
+    def _guard_path(self, lock_path: Path) -> Path:
+        return lock_path.with_name(f"{lock_path.name}.takeover")
+
+    def _drop_guard(self, guard: Path) -> None:
+        try:
+            guard.unlink(missing_ok=True)
+        except OSError:
+            self.logger.warning(f"Takeover guard left behind: {guard}")
+
+    def _guard_age(self, guard: Path) -> float:
+        """Seconds since the guard was made, by the file server's own clock.
+
+        A PC's clock can be minutes off the server's, which would make a live
+        guard look abandoned; a file made now carries the server's "now".
+        """
+        probe = guard.with_name(f"{guard.name}.{uuid.uuid4().hex}")
+        try:
+            probe.touch()
+            return probe.stat().st_mtime - guard.stat().st_mtime
+        finally:
+            probe.unlink(missing_ok=True)
 
     def _take_guard(self, guard: Path) -> bool:
         for _attempt in range(GUARD_ATTEMPTS):
@@ -297,7 +317,7 @@ class SessionLockManager:
                 # Held by another PC (Windows may say "access denied" while it
                 # is being deleted), or abandoned by one that crashed.
                 try:
-                    if abs(time.time() - guard.stat().st_mtime) > GUARD_ABANDONED_SECONDS:
+                    if self._guard_age(guard) > GUARD_ABANDONED_SECONDS:
                         guard.unlink(missing_ok=True)
                         continue
                 except OSError:
@@ -404,6 +424,17 @@ class SessionLockManager:
             )
             return False
 
+        # Read, check and rewrite under the removal guard: a heartbeat coming
+        # back after a stall must not overwrite a lock taken over meanwhile.
+        guard = self._guard_path(lock_path)
+        if not self._take_guard(guard):
+            return False
+        try:
+            return self._write_heartbeat(session_dir, lock_path)
+        finally:
+            self._drop_guard(guard)
+
+    def _write_heartbeat(self, session_dir: Path, lock_path: Path) -> bool:
         max_retries = 3
         for attempt in range(max_retries):
             try:
