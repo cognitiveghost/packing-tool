@@ -466,6 +466,7 @@
   "{h}h {m}m": "{h} ч {m} мин",
   "{id} is open on this PC. End it before opening another.": "{id} е отворена на този компютър. Приключете я, преди да отворите друга.",
   "{label} · {order}": "{label} · {order}",
+  "{list_name} could not be read. Check the connection to the server and open it again.": "{list_name} не можа да се прочете. Проверете връзката със сървъра и го отворете отново.",
   "{list_name} could not be read. The file is missing or damaged. Create the list again in Fulfilment Tool.": "{list_name} не можа да се прочете. Файлът липсва или е повреден. Създайте списъка отново във Fulfilment Tool.",
   "{list_name} has an order with no {missing}. That order has: {found}. Create the list again in Fulfilment Tool.": "{list_name} има поръчка без {missing}. Тази поръчка има: {found}. Създайте списъка отново във Fulfilment Tool.",
   "{list_name} has no {missing} column. Columns in the list: {found}. Create the list again in Fulfilment Tool.": "{list_name} няма колона {missing}. Колони в списъка: {found}. Създайте списъка отново във Fulfilment Tool.",

@@ -1512,6 +1512,10 @@ class PackerLogic(QObject):
             error_msg = f"Invalid JSON in packing list file: {e}"
             logger.exception(error_msg)
             raise ValueError(error_msg)
+        except OSError:
+            # The share, not the list: start_failure words this differently.
+            logger.exception("Could not read the packing list file")
+            raise
         except Exception as e:
             error_msg = f"Error reading packing list file: {e}"
             logger.exception(error_msg)

@@ -261,3 +261,9 @@ def test_no_load_error_shows_a_raw_key_name():
     ]
     for error in errors:
         assert "_" not in start_failure(error, "L")[1]
+
+
+def test_a_share_error_does_not_tell_the_packer_to_recreate_the_list():
+    assert start_failure(PermissionError("locked"), "L")[1] == (
+        "L could not be read. Check the connection to the server and open it again."
+    )

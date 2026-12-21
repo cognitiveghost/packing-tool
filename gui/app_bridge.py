@@ -298,6 +298,12 @@ def start_failure(error: Exception, list_name: str) -> tuple[str, str]:
             list_name=list_name,
         )
         return _(_LIST_FAILED), text
+    if isinstance(error, OSError):
+        text = _(
+            "{list_name} could not be read. Check the connection to the server and open it again.",
+            list_name=list_name,
+        )
+        return _(_LIST_FAILED), text
     # json.JSONDecodeError is a ValueError. The detail is in the log: it is
     # English and full of key names, no help to a packer.
     if isinstance(error, ValueError | KeyError | TypeError):
