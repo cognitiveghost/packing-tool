@@ -10,6 +10,7 @@ import logging
 import os
 import socket
 import time
+import uuid
 from datetime import datetime
 from pathlib import Path
 
@@ -153,10 +154,22 @@ class SessionLockManager:
 
             # Exclusive create: two PCs past the check above cannot both win (spec B2).
             if lock_path.exists() and not self.is_locked(session_dir)[0]:
-                lock_path.unlink()  # still present but invalid; a valid one fails O_EXCL below
+                # Still present but invalid; a valid one fails O_EXCL below.
+                self._remove_lock(lock_path, lambda info: info is None)
             fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
             with os.fdopen(fd, "w", encoding="utf-8") as f:
                 json.dump(lock_data, f, indent=2)
+
+            # Another PC finishing a takeover may have moved the new lock away.
+            # A late takeover puts back what it moved, so give it a moment.
+            for _attempt in range(LOCK_READ_ATTEMPTS):
+                owner = self.owns_lock(session_dir)
+                if owner is not None:
+                    break
+                time.sleep(LOCK_READ_RETRY_SECONDS)
+            if owner is False or (owner is None and not lock_path.exists()):
+                self.logger.warning("Lost the lock right after creating it", extra={"session_dir": str(session_dir)})
+                return False, _(LOCK_RACE_MSG), None
 
             self.logger.info(
                 "Session lock acquired successfully",
@@ -203,7 +216,8 @@ class SessionLockManager:
                 if (lock_info.get('locked_by') == self.hostname and
                     lock_info.get('process_id') == self.process_id):
                     # It's our lock, safe to delete
-                    lock_path.unlink()
+                    if self._remove_lock(lock_path, self._is_ours) is False:
+                        return False
                     self.logger.info(
                         "Session lock released",
                         extra={"session_dir": str(session_dir)}
@@ -222,8 +236,7 @@ class SessionLockManager:
                     return False
             else:
                 # Lock file exists but invalid, safe to delete
-                lock_path.unlink()
-                return True
+                return self._remove_lock(lock_path, lambda info: info is None) is not False
 
         except Exception:
             self.logger.exception(
@@ -244,7 +257,50 @@ class SessionLockManager:
             - (False, None) if not locked or lock file invalid
             - (True, lock_info_dict) if locked with lock details
         """
-        lock_path = session_dir / self.LOCK_FILENAME
+        return self._read_lock(session_dir / self.LOCK_FILENAME)
+
+    def _is_ours(self, info: dict | None) -> bool:
+        return bool(info) and info.get("locked_by") == self.hostname and info.get("process_id") == self.process_id
+
+    def _remove_lock(self, lock_path: Path, wanted) -> bool | None:
+        """
+        Delete the lock only if it is still the one the caller judged.
+
+        "Check, then delete" let a second PC delete the lock a first one had
+        created in between. Renaming is the one step only one PC can win; what
+        was taken is then read, and put back if it is not what `wanted` accepts
+        (`wanted` gets None for an invalid lock).
+
+        True: removed. False: it is another lock now, left in place.
+        None: there was no lock to take (another PC got there first).
+        """
+        claim = lock_path.with_name(f"{lock_path.name}.{uuid.uuid4().hex}.old")
+        try:
+            os.rename(lock_path, claim)
+        except FileNotFoundError:
+            return None
+
+        locked, info = self._read_lock(claim)
+        if wanted(info if locked else None):
+            try:
+                claim.unlink()
+            except OSError:
+                self.logger.warning(f"Old lock file left behind: {claim}")
+            return True
+
+        self.logger.warning(f"The lock changed while being removed; put back: {lock_path}")
+        try:
+            if lock_path.exists():
+                claim.unlink()  # a newer lock is already there
+            else:
+                os.rename(claim, lock_path)
+        except OSError:
+            self.logger.exception(f"Could not put the lock back: {claim}")
+        return False
+
+    def _read_lock(self, lock_path: Path) -> tuple[bool, dict | None]:
+        """is_locked() for one file."""
+        session_dir = lock_path.parent
 
         if not lock_path.exists():
             return False, None
@@ -443,8 +499,17 @@ class SessionLockManager:
                     )
                     return False
 
-            # Delete the lock file
-            lock_path.unlink()
+            # Delete the lock file, if it is still the one judged above
+            def still_the_one(info: dict | None) -> bool:
+                if expected is None or info is None:
+                    return True
+                return all(
+                    info.get(k) == expected.get(k)
+                    for k in ("locked_by", "process_id", "heartbeat")
+                ) and self.is_lock_stale(info)
+
+            if not self._remove_lock(lock_path, still_the_one):
+                return False
 
             if lock_info:
                 stale_minutes = self._get_stale_minutes(lock_info)
