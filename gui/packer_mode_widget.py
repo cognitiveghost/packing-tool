@@ -638,6 +638,7 @@ class PackerModeWidget(QWidget):
         self._orders_total = 0
         self._unsaved = False
         self.bridge.set_unsaved(False)
+        self.bridge.set_collisions("")
         self.clear_screen()  # pushes progress through _push_rows()
 
     def show_takeover(self, holder: str, list_name: str):
@@ -684,6 +685,17 @@ class PackerModeWidget(QWidget):
         """Show the raw text of the last scan beside the outcome."""
         self._raw_scan = text
         self._push_feedback()
+
+    def set_collisions(self, groups: list):
+        """Name the orders that cannot be scanned, for as long as the list is open."""
+        text = ""
+        if groups:
+            text = _(
+                "{orders} scan as the same number and cannot be opened. "
+                "Fix the order numbers in Fulfilment Tool.",
+                orders="; ".join(", ".join(group) for group in groups),
+            )
+        self.bridge.set_collisions(text)
 
     def set_unsaved(self, unsaved: bool):
         """Show, or clear, that the packing state is not reaching disk.

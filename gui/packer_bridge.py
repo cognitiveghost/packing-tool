@@ -320,6 +320,7 @@ class PackerBridge(PageBridge):
     progressChanged = Signal()
     sessionEndChanged = Signal()
     unsavedChanged = Signal()
+    collisionsChanged = Signal()
     questionChanged = Signal()
     skipChanged = Signal()
     takeoverChanged = Signal()
@@ -352,6 +353,7 @@ class PackerBridge(PageBridge):
         self._progress: dict = {}
         self._session_end: dict = {}
         self._unsaved = False
+        self._collisions = ""
         self._question: dict = {}
         self._skip: dict = {}
         self._takeover: dict = {}
@@ -406,6 +408,12 @@ class PackerBridge(PageBridge):
 
     # State writes are failing (frame 6i).
     unsaved = Property(bool, _get_unsaved, notify=unsavedChanged)
+
+    def _get_collisions(self) -> str:
+        return self._collisions
+
+    # Orders that scan as one number: a sentence, "" for none.
+    collisions = Property(str, _get_collisions, notify=collisionsChanged)
 
     def _get_question(self) -> dict:
         return self._question
@@ -516,6 +524,10 @@ class PackerBridge(PageBridge):
     def set_unsaved(self, unsaved: bool) -> None:
         self._unsaved = bool(unsaved)
         self.unsavedChanged.emit()
+
+    def set_collisions(self, text: str) -> None:
+        self._collisions = str(text)
+        self.collisionsChanged.emit()
 
     def set_question(self, payload: dict) -> None:
         self._question = dict(payload or {})
