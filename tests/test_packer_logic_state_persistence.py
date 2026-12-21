@@ -228,8 +228,9 @@ def test_a_failed_save_is_signalled_once_and_its_recovery_once(loaded_logic, mon
         raise OSError("share unavailable")
 
     monkeypatch.setattr(pl, "atomic_write_json", failing_write)
-    loaded_logic._do_atomic_write(loaded_logic._build_state_dict())
-    loaded_logic._do_atomic_write(loaded_logic._build_state_dict())
+    for _ in range(2):  # raises, so the writer keeps the state and retries
+        with pytest.raises(OSError):
+            loaded_logic._do_atomic_write(loaded_logic._build_state_dict())
     monkeypatch.setattr(pl, "atomic_write_json", real_write)
     loaded_logic._do_atomic_write(loaded_logic._build_state_dict())
 

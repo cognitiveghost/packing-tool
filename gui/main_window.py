@@ -1524,15 +1524,22 @@ class MainWindow(QMainWindow):
                 _cur_pack_list = getattr(self, "current_packing_list", None)
                 _registry_mgr = getattr(self, "registry_manager", None)
 
-                # Flush any pending state write on the main thread *before*
-                # handing off to the background worker.  AsyncStateWriter's
-                # flush() must only be called from the main/UI thread.
                 # Close the progress publisher first: its last "in_progress"
                 # write must land before _do_slow_writes' final status.
                 self._close_progress_publisher()
-                _logic_ref._state_writer.flush()
+                # Whether the last state write landed; set by the worker.
+                _state_landed = []
 
                 def _do_slow_writes():
+                    # 0. Wait for the pending state write. On the worker, not
+                    # the UI thread: a slow share must not freeze the window.
+                    # It finishes before every write below.
+                    try:
+                        _state_landed.append(_logic_ref._state_writer.flush())
+                    except Exception:
+                        logger.exception("flush before session end failed")
+                        _state_landed.append(False)
+
                     # 1. Save session summary
                     try:
                         _logic_ref.save_session_summary(
@@ -1669,9 +1676,19 @@ class MainWindow(QMainWindow):
                     logger.error(
                         f"Session end writes had an error: {_end_worker.error}"
                     )
+                _saved = bool(_state_landed and _state_landed[0])
                 if _stats_recorded.is_set():
                     _logic_ref.stats_recorded_orders = _packed_orders
-                    _logic_ref.save_state()
+                    _saved = bool(_logic_ref.save_state())  # the newest state, retried once more
+                if not _saved:
+                    QMessageBox.warning(
+                        self,
+                        _("Progress not saved"),
+                        _(
+                            "The last scans could not be saved to the server. "
+                            "The session is ended, but the saved file may be missing them."
+                        ),
+                    )
 
         except Exception as e:
             # Neutral title: this can fire after the report was already saved.
@@ -1877,6 +1894,13 @@ class MainWindow(QMainWindow):
                     _("Order {scan} is already packed", scan=text), "status_warning"
                 )
                 self.flash_border("orange")
+            elif status == "SAVE_PENDING":
+                self.packer_mode_widget.show_notification(
+                    _("Progress is not saved yet. Waiting for the server."),
+                    "status_warning",
+                )
+                self.flash_border("orange")
+                _beep(700, 200)
             else:
                 self.packer_mode_widget.show_notification(
                     _("No order matches {scan}", scan=text), "status_danger"
