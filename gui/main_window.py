@@ -1149,6 +1149,12 @@ class MainWindow(QMainWindow):
         if self.logic and not self._confirm_saved_before_leaving():
             event.ignore()
             return
+        if self.logic and self.logic.writing_stopped:
+            QMessageBox.warning(
+                self,
+                _("This list is open on another PC"),
+                _("Another PC has taken this list over. The last scans here were not saved."),
+            )
         logger.info("Application closing, performing cleanup...")
 
         try:
@@ -1422,6 +1428,10 @@ class MainWindow(QMainWindow):
         if self.logic and not self._confirm_saved_before_leaving():
             return
         if not self.logic:  # taken over by another PC while we waited
+            return
+        if self.logic.writing_stopped:
+            # Another PC owns the list: none of the end-of-session writes are ours.
+            self._on_lock_lost(Path(self.current_work_dir))
             return
 
         try:

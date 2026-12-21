@@ -295,6 +295,19 @@ def test_retry_waits_while_the_lock_cannot_be_read(logic, share):
     assert _wait_for(lambda: not logic.has_unsaved())
 
 
+def test_a_write_after_a_quiet_spell_checks_the_owner_first(logic, monkeypatch):
+    owner = {"ours": True}
+    logic.set_write_guard(lambda: owner["ours"])
+    logic.save_state()
+    owner["ours"] = False
+    before = _disk(logic)
+    logic._owner_seen_at -= packer_logic_module.OWNER_CHECK_SECONDS + 1
+    logic.start_order_packing("ORD-1")
+    logic.save_state()
+    assert _disk(logic) == before
+    assert logic.writing_stopped
+
+
 # ---------------------------------------------------------------------------
 # Leaving a list whose state is not saved
 # ---------------------------------------------------------------------------
@@ -422,3 +435,16 @@ def test_closing_the_window_with_unsaved_scans_can_be_cancelled(open_list, share
     assert not event.isAccepted()
     assert window.logic is logic
     share.up = True
+
+
+def test_end_session_after_a_takeover_writes_nothing_of_its_own(open_list, share, monkeypatch):
+    window, logic = open_list
+    share.up = False
+    logic.save_state()
+    logic.set_write_guard(lambda: False)  # another PC took the list meanwhile
+    share.up = True
+    lost = []
+    monkeypatch.setattr(window, "_on_lock_lost", lambda work_dir: lost.append(work_dir))
+    window.end_session()
+    assert len(lost) == 1
+    assert not (logic.work_dir / "reports" / "packing_completed.xlsx").exists()

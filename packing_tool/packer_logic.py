@@ -31,6 +31,9 @@ logger = logging.getLogger(__name__)
 
 # A failed state write is tried again this often until it lands.
 SAVE_RETRY_SECONDS = 5.0
+# A takeover needs our heartbeat (every 60 s) to be 120 s old, so ownership
+# confirmed more recently than this cannot have changed hands.
+OWNER_CHECK_SECONDS = 30.0
 
 # Required columns in the Excel packing list
 # These columns are mandatory for the application to function correctly
@@ -287,6 +290,7 @@ class PackerLogic(QObject):
         self._completion_unsaved = False
         # Answers "is this PC still the list's owner?"; see set_write_guard().
         self._write_guard = None
+        self._owner_seen_at = 0.0  # monotonic time the guard last said "yours"
         self._state_writer = AsyncStateWriter(
             self._do_atomic_write, retry_seconds=SAVE_RETRY_SECONDS
         )
@@ -680,17 +684,22 @@ class PackerLogic(QObject):
             logger.warning("State write dropped: this PC no longer holds the session lock")
             return
 
-        # After a failed save the share was away, maybe long enough for another
-        # PC to take the list over. Look before writing: the heartbeat that
-        # notices a lost lock runs far less often than the retry.
-        if not self._last_save_ok and self._write_guard is not None:
+        # The share may have been away long enough for another PC to take the
+        # list over. Look before writing after a failure or a quiet spell: the
+        # heartbeat that notices a lost lock runs far less often than this.
+        if self._write_guard is not None and (
+            not self._last_save_ok
+            or time.monotonic() - self._owner_seen_at > OWNER_CHECK_SECONDS
+        ):
             owner = self._write_guard()
             if owner is False:
                 logger.error("State write dropped: another PC has taken this list over")
                 self._writing_stopped = True
                 return
             if owner is None:
+                self._set_save_ok(False)
                 raise OSError("The session lock cannot be read; not writing yet")
+            self._owner_seen_at = time.monotonic()
 
         state_file = self._get_state_file_path()
         total_orders = state_data.get("progress", {}).get("total_orders", 0)
@@ -710,9 +719,16 @@ class PackerLogic(QObject):
     def set_write_guard(self, guard) -> None:
         """guard() -> True: still ours; False: taken over; None: cannot tell.
 
-        Asked before any write that follows a failed one.
+        Asked before a write that follows a failed one or a quiet spell.
+        Set it while this PC holds the lock.
         """
         self._write_guard = guard
+        self._owner_seen_at = time.monotonic()
+
+    @property
+    def writing_stopped(self) -> bool:
+        """True once another PC owns the list: nothing here is written any more."""
+        return self._writing_stopped
 
     def schedule_save(self) -> None:
         """Hand the current state to the writer without waiting for it."""
