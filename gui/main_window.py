@@ -56,6 +56,7 @@ from gui.setup_payload import order_choices, quick_payload
 from gui.theme import apply_theme, current_tokens
 from gui.workers import SessionEndWorker, SessionStartWorker
 from packing_tool import APP_NAME, __version__
+from packing_tool.atomic_file import atomic_path
 from packing_tool.profile_manager import NetworkError, ProfileManager
 from packing_tool.progress_publisher import ProgressPublisher
 from packing_tool.session_lock_manager import SessionLockManager
@@ -1440,7 +1441,10 @@ class MainWindow(QMainWindow):
                 lambda x: packed_at.get(x, "") if x in completed_orders_set else ""
             )
 
-            with pd.ExcelWriter(output_path, engine="openpyxl") as writer:
+            with (
+                atomic_path(output_path) as temp_path,
+                pd.ExcelWriter(temp_path, engine="openpyxl") as writer,
+            ):
                 final_df.to_excel(writer, index=False, sheet_name="Sheet1")
                 worksheet = writer.sheets["Sheet1"]
                 green_fill = PatternFill(

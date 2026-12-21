@@ -31,6 +31,7 @@ from gui.sessions_payload import (
     visible_entries,
 )
 from gui.workers import RegistryRefreshWorker, SessionDetailsWorker
+from packing_tool.atomic_file import atomic_path
 from packing_tool.session_details import UNREADABLE_SHAPE
 from shared.i18n import _, _n
 
@@ -456,13 +457,14 @@ class SessionsPage(QObject):
             return
         rows = session_export_rows(shown, labels=excel)
         try:
-            if excel:
-                pd.DataFrame(rows, columns=list(EXPORT_COLUMNS)).to_excel(path, index=False)
-            else:
-                with open(path, "w", newline="", encoding="utf-8") as handle:
-                    writer = csv.writer(handle)
-                    writer.writerow(EXPORT_COLUMNS)
-                    writer.writerows(rows)
+            with atomic_path(path) as temp_path:
+                if excel:
+                    pd.DataFrame(rows, columns=list(EXPORT_COLUMNS)).to_excel(temp_path, index=False)
+                else:
+                    with open(temp_path, "w", newline="", encoding="utf-8") as handle:
+                        writer = csv.writer(handle)
+                        writer.writerow(EXPORT_COLUMNS)
+                        writer.writerows(rows)
         except Exception as error:
             logger.exception("Sessions export failed")
             QMessageBox.critical(self._window, _("Export Failed"), str(error))
@@ -490,7 +492,8 @@ class SessionsPage(QObject):
         if not path:
             return
         try:
-            pd.DataFrame(rows).to_excel(path, index=False, sheet_name="Session Details")
+            with atomic_path(path) as temp_path:
+                pd.DataFrame(rows).to_excel(temp_path, index=False, sheet_name="Session Details")
         except Exception as error:
             logger.exception("Session details export failed")
             QMessageBox.critical(
