@@ -60,6 +60,7 @@ class AsyncStateWriter:
         self._pending: dict[str, Any] | None = None
         self._retry: dict[str, Any] | None = None  # newest state whose write failed
         self._retry_at = 0.0  # monotonic time of the next retry
+        self._drops = 0  # counts drop_all(), so a write in flight stays dropped
         self._is_writing: bool = False  # True while write_fn is executing
         self._stop = False
         self._thread = threading.Thread(
@@ -129,6 +130,7 @@ class AsyncStateWriter:
             self._sync_failed = False
             return
         with self._condition:
+            self._drops += 1
             self._pending = None
             self._retry = None
             self._condition.notify_all()
@@ -185,6 +187,7 @@ class AsyncStateWriter:
                 if state is None:
                     break
                 self._is_writing = True  # Signal that a write is in progress
+                drops = self._drops
 
             # Perform the write outside the lock so schedule() is never blocked
             failed = False
@@ -197,7 +200,12 @@ class AsyncStateWriter:
                 with self._condition:
                     self._is_writing = False
                     # Keep the failed state only while nothing newer exists.
-                    if failed and self._pending is None and not self._stop:
+                    if (
+                        failed
+                        and self._pending is None
+                        and not self._stop
+                        and drops == self._drops
+                    ):
                         self._retry = state
                         self._retry_at = time.monotonic() + self._retry_seconds
                     self._condition.notify_all()  # Wake flush() waiters

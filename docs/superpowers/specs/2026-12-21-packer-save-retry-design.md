@@ -12,15 +12,18 @@ The file stayed stale until the next scan, even after the share came back.
   and the window says "Progress is not saved yet. Waiting for the server."
   The order already open can still be scanned.
 - Losing the session lock drops the pending state and ends the retries.
-- End Session waits for the pending write on its worker thread and warns the packer
-  if the newest state did not land. The session still ends.
+- A write that follows a failed one first asks who owns the lock. Another PC: drop it and stop
+  writing. Lock unreadable: keep the state and try again.
+- End Session and closing the window wait for the write on a worker thread. If it does not land the
+  packer chooses: try again, leave without saving, or stay. If the share drops later, the teardown
+  says the saved file may be missing the last scans.
+- The writer stops before the lock is released.
 
 ## Left on the UI thread
 These still wait for one write attempt on the UI thread:
 - the save when an order completes (it is the checkpoint that decides `SAVE_PENDING`);
 - the save when extras are pending on a finished order;
-- the save after End Session records the stats;
-- the save and the progress publisher flush when the window closes, and the publisher flush in End Session.
+- the progress publisher flush in End Session and on closing the window.
 
 ## Tests
 `tests/test_save_retry.py`.

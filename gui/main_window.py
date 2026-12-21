@@ -2,6 +2,7 @@ import json
 import os
 import sys
 import threading
+from functools import partial
 from pathlib import Path
 
 try:
@@ -226,6 +227,8 @@ class MainWindow(QMainWindow):
         # Heartbeat I/O and lock release never overlap: a renewal landing after
         # a release would recreate a lock nobody holds (AUDIT-02-8).
         self._lock_io = threading.Lock()
+        # Set when the packer chose to leave a list whose state would not save.
+        self._unsaved_accepted = False
         self._heartbeat_busy = False
         self._last_start = None
         self._starting = False  # see start_shopify_packing_session()
@@ -1143,6 +1146,9 @@ class MainWindow(QMainWindow):
             event.ignore()
             self.setup_pages.ask_leave()
             return
+        if self.logic and not self._confirm_saved_before_leaving():
+            event.ignore()
+            return
         logger.info("Application closing, performing cleanup...")
 
         try:
@@ -1161,17 +1167,17 @@ class MainWindow(QMainWindow):
                 except Exception as e:
                     logger.warning(f"Failed to stop heartbeat timer: {e}")
 
-            # 2. Save current packing state (if session active)
+            # 2. The state is saved (or given up) above; stop the writer
+            # before the lock goes, so nothing is written after it.
             if hasattr(self, "logic") and self.logic:
-                try:
-                    self.logic.save_state()
-                    logger.info("Packing state saved")
-                except Exception as e:
-                    logger.warning(f"Failed to save packing state: {e}")
                 try:
                     self._close_progress_publisher()  # flush the last packed orders to the registry
                 except Exception as e:
                     logger.warning(f"Failed to publish packing progress: {e}")
+                try:
+                    self._close_logic()
+                except Exception as e:
+                    logger.warning(f"Failed to stop the state writer: {e}")
 
             # 3. Release lock on current work directory
             if hasattr(self, "current_work_dir") and self.current_work_dir:
@@ -1298,6 +1304,9 @@ class MainWindow(QMainWindow):
             self.logic.item_packed.connect(self._on_item_packed)
             self.logic.all_orders_complete.connect(self._on_all_orders_complete)
             self.logic.save_failed.connect(self.packer_mode_widget.set_unsaved)
+            self.logic.set_write_guard(
+                partial(self.lock_manager.owns_lock, Path(self.current_work_dir))
+            )
 
             logger.info(f"Loaded {order_count} orders from packing list")
 
@@ -1406,6 +1415,13 @@ class MainWindow(QMainWindow):
         """
         if not getattr(self, "current_work_dir", None):
             logger.warning("end_session called but no active session found")
+            return
+
+        # Before anything else is written: an end with unsaved scans is the
+        # packer's decision, not ours.
+        if self.logic and not self._confirm_saved_before_leaving():
+            return
+        if not self.logic:  # taken over by another PC while we waited
             return
 
         try:
@@ -1527,18 +1543,14 @@ class MainWindow(QMainWindow):
                 # Close the progress publisher first: its last "in_progress"
                 # write must land before _do_slow_writes' final status.
                 self._close_progress_publisher()
-                # Whether the last state write landed; set by the worker.
-                _state_landed = []
-
                 def _do_slow_writes():
                     # 0. Wait for the pending state write. On the worker, not
                     # the UI thread: a slow share must not freeze the window.
                     # It finishes before every write below.
                     try:
-                        _state_landed.append(_logic_ref._state_writer.flush())
+                        _logic_ref.wait_saved()
                     except Exception:
                         logger.exception("flush before session end failed")
-                        _state_landed.append(False)
 
                     # 1. Save session summary
                     try:
@@ -1676,19 +1688,9 @@ class MainWindow(QMainWindow):
                     logger.error(
                         f"Session end writes had an error: {_end_worker.error}"
                     )
-                _saved = bool(_state_landed and _state_landed[0])
                 if _stats_recorded.is_set():
                     _logic_ref.stats_recorded_orders = _packed_orders
-                    _saved = bool(_logic_ref.save_state())  # the newest state, retried once more
-                if not _saved:
-                    QMessageBox.warning(
-                        self,
-                        _("Progress not saved"),
-                        _(
-                            "The last scans could not be saved to the server. "
-                            "The session is ended, but the saved file may be missing them."
-                        ),
-                    )
+                    _logic_ref.schedule_save()  # _teardown_session waits for it
 
         except Exception as e:
             # Neutral title: this can fire after the report was already saved.
@@ -1702,12 +1704,89 @@ class MainWindow(QMainWindow):
 
         self._teardown_session()
 
+    def _wait_for_state_write(self, logic) -> bool:
+        """Wait for the pending state write off the UI thread. True: all on disk."""
+        landed = []
+        worker = SessionEndWorker(lambda: landed.append(logic.wait_saved()), self)
+        worker.start()
+        if not worker.wait(300):
+            progress = QProgressDialog(_("Saving session…"), None, 0, 0, self)
+            progress.setWindowTitle(_("Please Wait"))
+            progress.setWindowModality(Qt.WindowModal)
+            progress.setCancelButton(None)
+            progress.setMinimumDuration(0)
+            progress.setValue(0)
+            progress.show()
+            while not worker.wait(50):
+                QApplication.processEvents()
+            progress.close()
+        return bool(landed and landed[0])
+
+    def _ask_unsaved(self) -> str:
+        """The packer's choice when the state will not save: retry, leave or stay."""
+        box = QMessageBox(
+            QMessageBox.Warning,
+            _("Progress not saved"),
+            _("The last scans are not saved to the server."),
+            parent=self,
+        )
+        retry = box.addButton(_("Try again"), QMessageBox.AcceptRole)
+        leave = box.addButton(_("Leave without saving"), QMessageBox.DestructiveRole)
+        stay = box.addButton(_("Cancel"), QMessageBox.RejectRole)
+        box.setDefaultButton(retry)
+        box.setEscapeButton(stay)
+        box.exec()
+        clicked = box.clickedButton()
+        if clicked is retry:
+            return "retry"
+        return "leave" if clicked is leave else "stay"
+
+    def _confirm_saved_before_leaving(self) -> bool:
+        """Save the open list before leaving it. False: the packer stays."""
+        logic = self.logic
+        while True:
+            logic.schedule_save()
+            if self._wait_for_state_write(logic):
+                return True
+            choice = self._ask_unsaved()
+            if self.logic is not logic:  # torn down while the box was open
+                return True
+            if choice == "stay":
+                return False
+            if choice == "leave":
+                logic.discard_unsaved()
+                self._unsaved_accepted = True
+                return True
+
+    def _close_logic(self):
+        """Stop the state writer while this PC still holds the lock."""
+        accepted, self._unsaved_accepted = self._unsaved_accepted, False
+        logic = self.logic
+        if not logic:
+            return
+        if not self._wait_for_state_write(logic):
+            if not accepted:
+                QMessageBox.warning(
+                    self,
+                    _("Progress not saved"),
+                    _(
+                        "The last scans could not be saved to the server. "
+                        "The session is ended, but the saved file may be missing them."
+                    ),
+                )
+            logic.discard_unsaved()
+            self._wait_for_state_write(logic)  # a write may still be in flight
+        if self.logic is logic:
+            logic.end_session_cleanup()
+            self.logic = None
+
     def _teardown_session(self):
         """Stop the heartbeat, release the lock, drop the logic and return the UI to the session view.
 
         The tail of end_session(), and the whole of leaving a session whose lock was lost.
         """
         self._close_progress_publisher()  # idempotent: end_session() already closed it
+        self._close_logic()
 
         # CRITICAL: Stop heartbeat timer and release lock
         if hasattr(self, "heartbeat_timer"):
@@ -1732,11 +1811,6 @@ class MainWindow(QMainWindow):
                     )
             except Exception:
                 logger.exception("Failed to release lock")
-
-        # Cleanup PackerLogic state
-        if self.logic:
-            self.logic.end_session_cleanup()
-            self.logic = None
 
         # Clear Shopify session variables
         if hasattr(self, "current_work_dir"):

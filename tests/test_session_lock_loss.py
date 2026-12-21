@@ -19,6 +19,9 @@ class LockLossLogic:
     def stop_writing(self):
         self.stopped = True
 
+    def wait_saved(self):
+        return True  # nothing is left to write once writing has stopped
+
     def end_session_cleanup(self):
         self.cleaned = True
 

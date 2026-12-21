@@ -285,6 +285,8 @@ class PackerLogic(QObject):
         # True once an order was completed whose save did not land (share down).
         # The next order cannot start until the writer has caught up.
         self._completion_unsaved = False
+        # Answers "is this PC still the list's owner?"; see set_write_guard().
+        self._write_guard = None
         self._state_writer = AsyncStateWriter(
             self._do_atomic_write, retry_seconds=SAVE_RETRY_SECONDS
         )
@@ -678,6 +680,18 @@ class PackerLogic(QObject):
             logger.warning("State write dropped: this PC no longer holds the session lock")
             return
 
+        # After a failed save the share was away, maybe long enough for another
+        # PC to take the list over. Look before writing: the heartbeat that
+        # notices a lost lock runs far less often than the retry.
+        if not self._last_save_ok and self._write_guard is not None:
+            owner = self._write_guard()
+            if owner is False:
+                logger.error("State write dropped: another PC has taken this list over")
+                self._writing_stopped = True
+                return
+            if owner is None:
+                raise OSError("The session lock cannot be read; not writing yet")
+
         state_file = self._get_state_file_path()
         total_orders = state_data.get("progress", {}).get("total_orders", 0)
         completed_orders_count = state_data.get("progress", {}).get("completed_orders", 0)
@@ -692,6 +706,29 @@ class PackerLogic(QObject):
             raise
         self._set_save_ok(True)
         logger.debug(f"Session state saved: {completed_orders_count}/{total_orders} orders, {packed_items}/{total_items} items")
+
+    def set_write_guard(self, guard) -> None:
+        """guard() -> True: still ours; False: taken over; None: cannot tell.
+
+        Asked before any write that follows a failed one.
+        """
+        self._write_guard = guard
+
+    def schedule_save(self) -> None:
+        """Hand the current state to the writer without waiting for it."""
+        self._save_session_state_async()
+
+    def has_unsaved(self) -> bool:
+        """True while some state has not reached disk."""
+        return self._state_writer.has_unsaved()
+
+    def wait_saved(self) -> bool:
+        """Wait for the write in flight. Blocks: keep it off the UI thread."""
+        return self._state_writer.flush()
+
+    def discard_unsaved(self) -> None:
+        """Give up on state that did not land: no further tries."""
+        self._state_writer.drop_all()
 
     def stop_writing(self) -> None:
         """Drop every state write from now on, pending ones included.

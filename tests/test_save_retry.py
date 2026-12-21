@@ -106,6 +106,29 @@ def test_drop_all_ends_the_retries():
         writer.shutdown()
 
 
+def test_drop_all_holds_for_a_write_that_is_already_in_flight():
+    entered, release = threading.Event(), threading.Event()
+    attempts = []
+
+    def _slow_failure(state):
+        attempts.append(state)
+        entered.set()
+        release.wait(5)
+        raise OSError("share is down")
+
+    writer = AsyncStateWriter(_slow_failure, retry_seconds=0.02)
+    try:
+        writer.schedule({"n": 1})
+        assert entered.wait(5)
+        writer.drop_all()
+        release.set()
+        assert writer.flush() is True
+        time.sleep(0.2)
+        assert attempts == [{"n": 1}]
+    finally:
+        writer.shutdown()
+
+
 def test_shutdown_tries_a_failed_state_one_last_time_and_does_not_hang():
     share = _Share()
     writer = AsyncStateWriter(share.write, retry_seconds=60)
@@ -240,46 +263,46 @@ def test_save_state_reports_whether_it_landed(logic, share):
 # ---------------------------------------------------------------------------
 # End Session no longer waits for the writer on the UI thread
 # ---------------------------------------------------------------------------
+# Another PC takes the list over while this one cannot save
+# ---------------------------------------------------------------------------
 
 
-def test_end_session_flushes_on_the_worker_thread(main_window, session_factory, packer_logic_factory, monkeypatch):
-    from packing_tool.session_manager import SessionManager
+def test_a_late_retry_does_not_overwrite_the_pc_that_took_the_list_over(logic, share):
+    owner = {"ours": True}
+    logic.set_write_guard(lambda: owner["ours"])
+    logic.start_order_packing("ORD-1")
+    logic._state_writer.flush()
+    share.up = False
+    logic.process_sku_scan("SKU-1")
 
-    session_dir, work_dir, list_path = session_factory(client_id="TESTCL", orders=ORDERS)
-    (session_dir / "session_info.json").write_text(
-        json.dumps({"session_id": session_dir.name}), encoding="utf-8"
-    )
-    logic = packer_logic_factory("TESTCL", work_dir)
-    logic.load_packing_list_json(list_path)
-
-    flush_threads = []
-    real_flush = logic._state_writer.flush
-
-    def _flush():
-        flush_threads.append(threading.current_thread())
-        return real_flush()
-
-    monkeypatch.setattr(logic._state_writer, "flush", _flush)
-    window = main_window
-    window.logic = logic
-    window.current_client_id = "TESTCL"
-    window.current_work_dir = str(work_dir)
-    window.current_session_path = str(session_dir)
-    window.current_packing_list = "DHL_Orders"
-    window.session_manager = SessionManager(client_id="TESTCL")
-    monkeypatch.setattr("gui.main_window.QMessageBox.critical", lambda *a, **k: None)
-    monkeypatch.setattr("gui.main_window.QMessageBox.warning", lambda *a, **k: None)
-    window.end_session()
-
-    ui_thread = threading.main_thread()
-    # save_state() (stats follow-up) may still flush on the UI thread; the
-    # flush that precedes the session writes must come from the worker.
-    assert flush_threads and flush_threads[0] is not ui_thread
+    path = logic.work_dir / "packing_state.json"
+    path.write_text('{"written_by": "the other PC"}', encoding="utf-8")
+    owner["ours"] = False
+    share.up = True
+    assert _wait_for(lambda: not logic.has_unsaved())
+    assert _disk(logic) == {"written_by": "the other PC"}
 
 
-def test_end_session_tells_the_packer_when_the_last_write_did_not_land(
-    main_window, session_factory, packer_logic_factory, monkeypatch, share
-):
+def test_retry_waits_while_the_lock_cannot_be_read(logic, share):
+    owner = {"ours": None}
+    logic.set_write_guard(lambda: owner["ours"])
+    share.up = False
+    logic.save_state()
+    share.up = True
+    time.sleep(0.2)
+    assert logic.has_unsaved()
+    owner["ours"] = True
+    assert _wait_for(lambda: not logic.has_unsaved())
+
+
+# ---------------------------------------------------------------------------
+# Leaving a list whose state is not saved
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def open_list(main_window, session_factory, packer_logic_factory, share, monkeypatch):
+    """A MainWindow on a list with one finished order; returns (window, logic)."""
     from packing_tool.session_manager import SessionManager
 
     session_dir, work_dir, list_path = session_factory(client_id="TESTCL", orders=ORDERS)
@@ -289,8 +312,8 @@ def test_end_session_tells_the_packer_when_the_last_write_did_not_land(
     logic = packer_logic_factory("TESTCL", work_dir)
     logic.load_packing_list_json(list_path)
     logic.start_order_packing("ORD-1")
-    share.up = False
     logic.process_sku_scan("SKU-1")
+    logic.clear_current_order()
 
     window = main_window
     window.logic = logic
@@ -299,8 +322,103 @@ def test_end_session_tells_the_packer_when_the_last_write_did_not_land(
     window.current_session_path = str(session_dir)
     window.current_packing_list = "DHL_Orders"
     window.session_manager = SessionManager(client_id="TESTCL")
-    warnings = []
     monkeypatch.setattr("gui.main_window.QMessageBox.critical", lambda *a, **k: None)
-    monkeypatch.setattr("gui.main_window.QMessageBox.warning", lambda *a, **k: warnings.append(a))
+    window.warnings = []
+    monkeypatch.setattr(
+        "gui.main_window.QMessageBox.warning", lambda *a, **k: window.warnings.append(a)
+    )
+    window.asked = []
+    window.answers = []
+
+    def _ask():
+        window.asked.append(True)
+        return window.answers.pop(0)
+
+    monkeypatch.setattr(window, "_ask_unsaved", _ask)
+    return window, logic
+
+
+def test_end_session_waits_for_the_write_off_the_ui_thread(open_list, monkeypatch):
+    window, logic = open_list
+    threads = []
+    real = logic.wait_saved
+
+    def _wait():
+        threads.append(threading.current_thread())
+        return real()
+
+    monkeypatch.setattr(logic, "wait_saved", _wait)
     window.end_session()
-    assert len(warnings) == 1
+    assert threads
+    assert threading.main_thread() not in threads
+    assert window.asked == []
+    assert window.logic is None
+
+
+def test_end_session_stays_open_when_the_packer_chooses_to(open_list, share):
+    window, logic = open_list
+    share.up = False
+    logic.save_state()
+    window.answers = ["retry", "stay"]
+    window.end_session()
+    assert len(window.asked) == 2
+    assert window.logic is logic  # still open, still retrying
+    assert logic.has_unsaved()
+
+    share.up = True
+    window.end_session()
+    assert window.logic is None
+    assert _disk(logic)["progress"]["completed_orders"] == 1
+    assert window.warnings == []
+
+
+def test_leaving_without_saving_is_the_packers_choice_and_nothing_is_written_after(open_list, share):
+    window, logic = open_list
+    share.up = False
+    logic.save_state()
+    before = _disk(logic)
+    window.answers = ["leave"]
+    window.end_session()
+    share.up = True
+    time.sleep(0.2)
+    assert window.logic is None
+    assert _disk(logic) == before
+    assert window.warnings == []  # already asked, not told twice
+
+
+def test_share_lost_while_the_session_is_ending_is_reported(open_list, share, monkeypatch):
+    window, _logic = open_list
+
+    def _stats_then_share_down(**_kwargs):
+        share.up = False
+
+    monkeypatch.setattr(window.stats_manager, "record_packing", _stats_then_share_down)
+    window.end_session()
+    assert window.logic is None
+    assert len(window.warnings) == 1
+
+
+def test_writer_is_stopped_before_the_lock_is_released(open_list, monkeypatch):
+    window, logic = open_list
+    events = []
+    real_close = logic.close
+    monkeypatch.setattr(logic, "close", lambda: (events.append("closed"), real_close()))
+    monkeypatch.setattr(
+        window.lock_manager, "release_lock", lambda *_a: events.append("released") or True
+    )
+    window.end_session()
+    assert events == ["closed", "released"]
+
+
+def test_closing_the_window_with_unsaved_scans_can_be_cancelled(open_list, share):
+    from PySide6.QtGui import QCloseEvent
+
+    window, logic = open_list
+    share.up = False
+    logic.save_state()
+    window.answers = ["stay"]
+    event = QCloseEvent()
+    window.closeEvent(event)
+    assert not event.isAccepted()
+    assert window.logic is logic
+    share.up = True
