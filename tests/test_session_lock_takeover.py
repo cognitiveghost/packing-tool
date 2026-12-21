@@ -41,22 +41,21 @@ def _owner(work_dir):
 
 
 def _leftovers(work_dir):
-    return [p.name for p in work_dir.iterdir() if p.name.endswith(".old")]
+    return [p.name for p in work_dir.iterdir() if p.name != SessionLockManager.LOCK_FILENAME]
 
 
 def test_a_takeover_that_comes_late_leaves_the_new_owners_lock(profile_manager, work_dir, monkeypatch):
-    """PC-B judged the stale lock; PC-A replaced it just before PC-B's removal."""
+    """PC-B judged the stale lock; PC-A replaced it before PC-B's removal."""
     stale = _lock("PC-DEAD", 1, age_seconds=600)
     _write(work_dir, stale)
     b = _manager(profile_manager, "PC-B", 3)
-    real_rename = lock_module.os.rename
+    real_take = b._take_guard
 
-    def _a_wins_first(src, dst):
-        monkeypatch.setattr(lock_module.os, "rename", real_rename)
+    def _a_wins_first(guard):
         _write(work_dir, _lock("PC-A", 2))
-        real_rename(src, dst)
+        return real_take(guard)
 
-    monkeypatch.setattr(lock_module.os, "rename", _a_wins_first)
+    monkeypatch.setattr(b, "_take_guard", _a_wins_first)
     assert b.force_release_lock(work_dir, expected=stale) is False
     assert _owner(work_dir) == "PC-A"
     assert _leftovers(work_dir) == []
@@ -92,31 +91,41 @@ def test_two_pcs_taking_over_at_once_end_with_one_owner(profile_manager, work_di
 def test_release_leaves_a_lock_that_changed_hands_mid_release(profile_manager, work_dir, monkeypatch):
     a = _manager(profile_manager, "PC-A", 2)
     _write(work_dir, _lock("PC-A", 2))
-    real_rename = lock_module.os.rename
+    real_take = a._take_guard
 
-    def _b_takes_it_first(src, dst):
-        monkeypatch.setattr(lock_module.os, "rename", real_rename)
+    def _b_takes_it_first(guard):
         _write(work_dir, _lock("PC-B", 3))
-        real_rename(src, dst)
+        return real_take(guard)
 
-    monkeypatch.setattr(lock_module.os, "rename", _b_takes_it_first)
+    monkeypatch.setattr(a, "_take_guard", _b_takes_it_first)
     assert a.release_lock(work_dir) is False
     assert _owner(work_dir) == "PC-B"
 
 
-def test_a_lock_moved_away_right_after_creation_is_not_claimed(profile_manager, work_dir, monkeypatch):
-    a = _manager(profile_manager, "PC-A", 2)
-    real_dump = lock_module.json.dump
+def test_no_lock_is_removed_while_another_pc_holds_the_guard(profile_manager, work_dir, monkeypatch):
+    monkeypatch.setattr(lock_module, "LOCK_READ_RETRY_SECONDS", 0)
+    stale = _lock("PC-DEAD", 1, age_seconds=600)
+    _write(work_dir, stale)
+    guard = work_dir / f"{SessionLockManager.LOCK_FILENAME}.takeover"
+    guard.touch()
+    b = _manager(profile_manager, "PC-B", 3)
+    assert b.force_release_lock(work_dir, expected=stale) is False
+    assert not b.acquire_lock("M", work_dir)[0]
+    assert _owner(work_dir) == "PC-DEAD"
+    assert guard.exists()
 
-    def _dump_then_lose(data, handle, **kwargs):
-        real_dump(data, handle, **kwargs)
-        handle.flush()
-        _lock_path(work_dir).unlink()
 
-    monkeypatch.setattr(lock_module.json, "dump", _dump_then_lose)
-    success, message, _info = a.acquire_lock("M", work_dir)
-    assert success is False
-    assert message
+def test_a_guard_left_by_a_crash_does_not_block_the_list_for_good(profile_manager, work_dir):
+    stale = _lock("PC-DEAD", 1, age_seconds=600)
+    _write(work_dir, stale)
+    guard = work_dir / f"{SessionLockManager.LOCK_FILENAME}.takeover"
+    guard.touch()
+    old = guard.stat().st_mtime - lock_module.GUARD_ABANDONED_SECONDS - 5
+    lock_module.os.utime(guard, (old, old))
+    b = _manager(profile_manager, "PC-B", 3)
+    assert b.force_release_lock(work_dir, expected=stale) is True
+    assert b.acquire_lock("M", work_dir)[0]
+    assert not guard.exists()
 
 
 def test_an_old_format_lock_without_worker_fields_can_still_be_taken_over(profile_manager, work_dir):

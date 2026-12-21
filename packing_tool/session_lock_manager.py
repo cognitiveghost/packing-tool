@@ -10,7 +10,6 @@ import logging
 import os
 import socket
 import time
-import uuid
 from datetime import datetime
 from pathlib import Path
 
@@ -20,6 +19,9 @@ from shared.i18n import N_, _
 
 LOCK_READ_ATTEMPTS = 3
 LOCK_READ_RETRY_SECONDS = 0.2
+# The takeover guard is held for milliseconds; one this old was left by a crash.
+GUARD_ABANDONED_SECONDS = 60
+GUARD_ATTEMPTS = 5
 LOCK_UNREADABLE_MSG = N_("The session lock could not be read. Try again in a moment.")
 LOCK_RACE_MSG = N_("Another PC opened this session a moment ago. Try again in a moment.")
 
@@ -160,17 +162,6 @@ class SessionLockManager:
             with os.fdopen(fd, "w", encoding="utf-8") as f:
                 json.dump(lock_data, f, indent=2)
 
-            # Another PC finishing a takeover may have moved the new lock away.
-            # A late takeover puts back what it moved, so give it a moment.
-            for _attempt in range(LOCK_READ_ATTEMPTS):
-                owner = self.owns_lock(session_dir)
-                if owner is not None:
-                    break
-                time.sleep(LOCK_READ_RETRY_SECONDS)
-            if owner is False or (owner is None and not lock_path.exists()):
-                self.logger.warning("Lost the lock right after creating it", extra={"session_dir": str(session_dir)})
-                return False, _(LOCK_RACE_MSG), None
-
             self.logger.info(
                 "Session lock acquired successfully",
                 extra={
@@ -260,42 +251,58 @@ class SessionLockManager:
         return self._read_lock(session_dir / self.LOCK_FILENAME)
 
     def _is_ours(self, info: dict | None) -> bool:
-        return bool(info) and info.get("locked_by") == self.hostname and info.get("process_id") == self.process_id
+        return (
+            bool(info)
+            and info.get("locked_by") == self.hostname
+            and info.get("process_id") == self.process_id
+        )
 
     def _remove_lock(self, lock_path: Path, wanted) -> bool | None:
         """
         Delete the lock only if it is still the one the caller judged.
 
         "Check, then delete" let a second PC delete the lock a first one had
-        created in between. Renaming is the one step only one PC can win; what
-        was taken is then read, and put back if it is not what `wanted` accepts
-        (`wanted` gets None for an invalid lock).
+        created in between. Every removal now holds an exclusive-create guard
+        file while it re-reads the lock and deletes it. A live lock is never
+        moved or touched: while it exists no other PC can create one.
+        `wanted` gets the lock's content, or None for an invalid file.
 
-        True: removed. False: it is another lock now, left in place.
-        None: there was no lock to take (another PC got there first).
+        True: removed. False: another lock now, or the guard is busy.
+        None: there was no lock left to remove.
         """
-        claim = lock_path.with_name(f"{lock_path.name}.{uuid.uuid4().hex}.old")
+        guard = lock_path.with_name(f"{lock_path.name}.takeover")
+        if not self._take_guard(guard):
+            return False
         try:
-            os.rename(lock_path, claim)
-        except FileNotFoundError:
-            return None
-
-        locked, info = self._read_lock(claim)
-        if wanted(info if locked else None):
-            try:
-                claim.unlink()
-            except OSError:
-                self.logger.warning(f"Old lock file left behind: {claim}")
+            if not lock_path.exists():
+                return None
+            locked, info = self._read_lock(lock_path)
+            if not wanted(info if locked else None):
+                self.logger.warning(f"The lock changed; left in place: {lock_path}")
+                return False
+            lock_path.unlink()
             return True
+        finally:
+            try:
+                guard.unlink(missing_ok=True)
+            except OSError:
+                self.logger.warning(f"Takeover guard left behind: {guard}")
 
-        self.logger.warning(f"The lock changed while being removed; put back: {lock_path}")
-        try:
-            if lock_path.exists():
-                claim.unlink()  # a newer lock is already there
-            else:
-                os.rename(claim, lock_path)
-        except OSError:
-            self.logger.exception(f"Could not put the lock back: {claim}")
+    def _take_guard(self, guard: Path) -> bool:
+        for _attempt in range(GUARD_ATTEMPTS):
+            try:
+                os.close(os.open(guard, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+                return True
+            except OSError:
+                # Held by another PC (Windows may say "access denied" while it
+                # is being deleted), or abandoned by one that crashed.
+                try:
+                    if abs(time.time() - guard.stat().st_mtime) > GUARD_ABANDONED_SECONDS:
+                        guard.unlink(missing_ok=True)
+                        continue
+                except OSError:
+                    pass
+                time.sleep(LOCK_READ_RETRY_SECONDS)
         return False
 
     def _read_lock(self, lock_path: Path) -> tuple[bool, dict | None]:
