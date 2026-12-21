@@ -21,7 +21,7 @@ def atomic_path(path):
     The temp name keeps the extension, which pandas picks its engine by.
     """
     path = Path(path)
-    tmp = path.with_name(f".{path.stem}_tmp_{uuid.uuid4().hex}{path.suffix}")
+    tmp = path.with_name(f".{path.stem}_tmp_{uuid.uuid4().hex[:8]}{path.suffix}")
     try:
         yield tmp
         replace_with_retry(tmp, path)
