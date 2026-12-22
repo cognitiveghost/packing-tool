@@ -9,11 +9,12 @@ from PySide6.QtWidgets import QApplication
 
 from gui.main_window import DEFAULT_CONFIG_PATH, MainWindow
 from gui.theme import load_saved_theme
-from packing_tool import APP_NAME
+from packing_tool import APP_NAME, __version__
 from packing_tool.timing import timed
 from shared import i18n
 from shared.icons import brand_icon
 from shared.logger import install_crash_logging
+from shared.server_connection import enable_test_build_mode
 
 APP_ROOT = Path(__file__).resolve().parent
 
@@ -41,6 +42,7 @@ if __name__ == "__main__":
 
     app = QApplication(sys.argv)
     apply_saved_language()
+    enable_test_build_mode(__version__)
     app.setWindowIcon(brand_icon("packer-assistant"))
     load_saved_theme(app)
     with timed("startup: main window"):

@@ -27,6 +27,7 @@ Design notes:
 import json
 import logging
 import os
+import re
 import time
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -36,8 +37,12 @@ from packing_tool.session_lock_manager import SessionLockManager
 from shared.atomic_write import atomic_write_json
 from shared.file_lock import FileLockError, locked_file
 from shared.metadata_utils import get_current_timestamp, parse_timestamp
+from shared.server_connection import is_test_build
 
 logger = logging.getLogger(__name__)
+
+# Registry fields that hold an absolute path on the file server.
+_STORED_PATH_KEYS = ("session_path", "work_dir", "packing_list_path")
 
 # Seconds before an "in_progress" heartbeat is considered stale. The same as
 # SessionLockManager.STALE_TIMEOUT: a session reads Stale in the list exactly
@@ -50,6 +55,29 @@ ABANDONED_SECONDS = 86400  # 24 hours
 # A read inside a locked update is retried before it gives up (AUDIT-02-5)
 REGISTRY_READ_ATTEMPTS = 3
 REGISTRY_READ_RETRY_SECONDS = 0.2
+
+
+def _keep_paths_local(node, client_dir: Path) -> None:
+    """Point every stored path under `client_dir`, or blank it.
+
+    Entries hold absolute paths, so a registry copied from the live server into
+    a test build's folder would otherwise still open the live sessions.
+    """
+    if isinstance(node, list):
+        for item in node:
+            _keep_paths_local(item, client_dir)
+        return
+    if not isinstance(node, dict):
+        return
+    for key, value in node.items():
+        if key in _STORED_PATH_KEYS and value:
+            parts = re.split(r"[\\/]+", str(value))
+            tail = None
+            if client_dir.name in parts:
+                tail = parts[len(parts) - parts[::-1].index(client_dir.name):]
+            node[key] = "" if tail is None or ".." in tail else str(client_dir.joinpath(*tail))
+        else:
+            _keep_paths_local(value, client_dir)
 
 
 class SessionRegistryManager:
@@ -146,6 +174,8 @@ class SessionRegistryManager:
                     raise OSError(f"Registry for client {client_id} could not be read: {e}") from e
                 time.sleep(REGISTRY_READ_RETRY_SECONDS)
         if isinstance(data, dict) and data.get("version") == self.REGISTRY_VERSION:
+            if is_test_build():
+                _keep_paths_local(data, path.parent)
             return data
         logger.warning(f"Registry for client {client_id} has unexpected version/format, using empty.")
         return self._empty_registry(client_id)
