@@ -32,6 +32,10 @@ class NetworkError(ProfileManagerError):
     """Raised when file server is not accessible."""
 
 
+class NotConfiguredError(ProfileManagerError):
+    """Raised when no file server path is set on this PC."""
+
+
 class ValidationError(ProfileManagerError):
     """Raised when validation fails."""
 
@@ -89,10 +93,10 @@ class ProfileManager:
             "PackingTool", "FULFILLMENT_SERVER_PATH", config_fallback
         )
         if not file_server_path:
-            raise ProfileManagerError(
-                "FileServerPath not configured: set FULFILLMENT_SERVER_PATH, "
-                "use Settings → Server Connection, or add FileServerPath to config.ini"
-            )
+            raise NotConfiguredError(_(
+                "No server path is set on this PC yet.\n\n"
+                "Enter the file server folder, or pick it with Browse, then press Retry."
+            ))
 
         self.base_path = Path(file_server_path)
         self.clients_dir = self.base_path / "Clients"
@@ -109,7 +113,11 @@ class ProfileManager:
         log_level_str = self.config.get('Logging', 'LogLevel', fallback='INFO')
         log_level = getattr(logging, log_level_str.upper(), logging.INFO)
         retention_days = self.config.getint('Logging', 'LogRetentionDays', fallback=30)
-        setup_logging("PackingTool", str(self.base_path), level=log_level, retention_days=retention_days)
+        try:
+            setup_logging("PackingTool", str(self.base_path), level=log_level, retention_days=retention_days)
+        except OSError as e:
+            logger.exception("Cannot write logs on file server")
+            raise self._unusable_server() from e
 
         # Local cache directory
         cache_path = self.config.get('Network', 'LocalCachePath', fallback='')
@@ -130,14 +138,7 @@ class ProfileManager:
 
         if not self.is_network_available:
             logger.error(f"File server not accessible: {self.base_path}")
-            raise NetworkError(_(
-                "Cannot connect to file server at {path}\n\n"
-                "Please check:\n"
-                "1. Network connection\n"
-                "2. File server is online\n"
-                "3. Path is correct in config.ini",
-                path=self.base_path,
-            ))
+            raise self._unusable_server()
 
         # Ensure directory structure exists
         self._ensure_directories()
@@ -145,6 +146,18 @@ class ProfileManager:
         logger.info("ProfileManager initialized successfully")
         logger.info(f"Base path: {self.base_path}")
         logger.info(f"Cache dir: {self.cache_dir}")
+
+    def _unusable_server(self) -> NetworkError:
+        """The server path can't be used. A NetworkError, so that the app asks
+        for another path instead of closing."""
+        return NetworkError(_(
+            "Cannot connect to file server at {path}\n\n"
+            "Please check:\n"
+            "1. Network connection\n"
+            "2. File server is online\n"
+            "3. Path is correct and you can write to it",
+            path=self.base_path,
+        ))
 
     @staticmethod
     def _load_config(config_path: str) -> configparser.ConfigParser:
@@ -156,7 +169,7 @@ class ProfileManager:
             return config
 
         try:
-            config.read(config_path, encoding='utf-8')
+            config.read(config_path, encoding='utf-8-sig')
             logger.info(f"Configuration loaded from {config_path}")
         except Exception:
             logger.exception("Failed to load config")
@@ -174,7 +187,7 @@ class ProfileManager:
             logger.debug("Directory structure verified")
         except Exception as e:
             logger.exception("Cannot create directories")
-            raise ProfileManagerError(f"Cannot create directories on file server: {e}")
+            raise self._unusable_server() from e
 
     # ========================================================================
     # CLIENT VALIDATION
