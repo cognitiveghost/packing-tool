@@ -1,13 +1,14 @@
 """Reopening a packed order, and crediting each order to who packed it."""
 
 import json
+from datetime import datetime
 from pathlib import Path
 
 import pytest
 from test_save_retry import open_list, share  # noqa: F401 -- fixtures
 
 from gui.main_window import end_check_dialog, end_check_text
-from gui.sessions_payload import details_payload, is_fully_packed
+from gui.sessions_payload import _row, details_payload, is_fully_packed
 from packing_tool.session_stats import orders_by_worker
 from packing_tool.worker_manager import WorkerProfile
 
@@ -287,3 +288,69 @@ def test_a_takeover_while_the_check_is_open_writes_nothing(open_list, monkeypatc
 def test_a_finished_list_left_open_can_still_be_reopened(status, done, expected):
     entry = {"status": status, "completed_orders": done, "total_orders": 2}
     assert is_fully_packed(entry) is expected
+
+
+# --- second Windows test -----------------------------------------------------
+
+
+def _finish(logic):
+    logic.start_order_packing("ORD-2")
+    logic.process_sku_scan("SKU-2")
+    logic.clear_current_order()
+
+
+def test_a_finished_list_can_be_opened_and_an_order_reopened(open_list, qtbot):  # noqa: F811
+    window, logic = open_list
+    _finish(logic)
+    widget = window.packer_mode_widget
+    widget.show_session_complete({"title": "Done", "body": ""})
+    window._push_pages()
+    assert window.packer_mode_button.isEnabled()
+
+    window.switch_to_packer_mode()
+    qtbot.waitUntil(lambda: window.stacked_widget.currentWidget() is widget)
+
+    assert widget.scanner_input.isEnabled()
+    window.on_scanner_input("ORD-1")
+    assert widget.bridge.feedback["action"] == "reopen"
+
+
+def test_a_skipped_order_taken_by_someone_else_is_timed_from_then(open_list):  # noqa: F811
+    _window, logic = open_list
+    logic.set_worker("worker_001", "Ana")
+    logic.start_order_packing("ORD-2")
+    logic.current_order_start_time = "2020-01-01T10:00:00+00:00"
+    logic.skip_order("other", "no stock")
+    logic.set_worker("worker_002", "Boris")
+    logic.start_order_packing("ORD-2")
+    logic.process_sku_scan("SKU-2")
+
+    taken = [o for o in logic.completed_orders_metadata if o["order_number"] == "ORD-2"]
+    assert taken[0]["duration_seconds"] < 60
+
+
+def test_time_a_packed_list_lay_closed_is_not_counted(open_list, packer_logic_factory):  # noqa: F811
+    _window, logic = open_list
+    _finish(logic)
+    logic.save_state()
+    path = Path(logic._get_state_file_path())
+    state = json.loads(path.read_text(encoding="utf-8"))
+    state["started_at"] = "2020-01-01T10:00:00+00:00"
+    state["last_updated"] = "2020-01-01T10:05:00+00:00"
+    path.write_text(json.dumps(state), encoding="utf-8")
+
+    again = packer_logic_factory("TESTCL", path.parent)
+    again.load_packing_list_json(path.parent.parent.parent / "packing_lists" / "DHL_Orders.json")
+
+    summary = again.generate_session_summary("worker_001", "Ana")
+    assert 295 <= summary["duration_seconds"] <= 400
+
+
+def test_the_side_panel_names_every_packer():
+    entry = {
+        "status": "completed", "session_id": "s", "packing_list_name": "DHL",
+        "worker_name": "Ana",
+        "workers": [{"worker_name": "Ana", "orders": 3}, {"worker_name": "Boris", "orders": 1}],
+    }
+    row = _row(entry, datetime.now().astimezone(), open_key="", server_down=False)
+    assert {"label": "Worker", "value": "Ana (3), Boris (1)"} in row["facts"]

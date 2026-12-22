@@ -88,7 +88,7 @@
   "Error": "Грешка",
   "Error generating barcodes from packing list: {error}": "Баркодовете от списъка за опаковане не можаха да се генерират: {error}",
   "Every number below is so far and refreshes with the list.": "Всички числа по-долу са до момента и се обновяват заедно със списъка.",
-  "Every order is packed": "Всички поръчки са опаковани",
+  "Every order is packed. Open packing to reopen one.": "Всички поръчки са опаковани. Отворете опаковането, за да върнете поръчка.",
   "Everything saved so far comes with you: {done} of {total} orders packed.": "Всичко, запазено до момента, се прехвърля при вас: {done} от {total} поръчки са опаковани.",
   "Excel Files (*.xlsx)": "Excel файлове (*.xlsx)",
   "Excel files (*.xlsx)": "Excel файлове (*.xlsx)",

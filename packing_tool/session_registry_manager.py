@@ -367,6 +367,7 @@ class SessionRegistryManager:
                     "status": "completed" if all_done else "incomplete",
                     "worker_id": summary.get("worker_id"),
                     "worker_name": summary.get("worker_name"),
+                    "workers": summary.get("workers"),
                     "pc_name": summary.get("pc_name", pc_name),
                     "started_at": summary.get("started_at", ""),
                     "last_updated": summary.get("completed_at", ""),
@@ -547,6 +548,7 @@ class SessionRegistryManager:
                     "status": "completed" if all_done else "incomplete",
                     "worker_id": summary.get("worker_id"),
                     "worker_name": summary.get("worker_name"),
+                    "workers": summary.get("workers"),
                     "pc_name": summary.get(
                         "pc_name", registry["sessions"][key].get("pc_name", "")
                     ),

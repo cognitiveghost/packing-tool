@@ -111,7 +111,7 @@ function renderFrame() {
   els.headId.textContent = session.id || "";
   els.headMeta.textContent = !open ? "" : packing ? session.meta || "" : session.list || "";
   show(els.headStart, open && packing);
-  els.headStart.disabled = !!session.complete;
+  els.headStart.disabled = false;
 
   const step = session.step || 0;
   els.stepCount.textContent = t("Working · step {step} of 3", {step: step});

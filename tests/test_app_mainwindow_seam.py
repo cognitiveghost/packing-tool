@@ -86,14 +86,14 @@ def test_a_scan_in_packer_mode_pushes_nothing_and_leaving_pushes_once(
     assert _bridge(window).packing["totals"]["packed"] == 1
 
 
-def test_a_complete_list_reaches_the_bar_and_disables_start_packing(main_window_with_list):
+def test_a_complete_list_reaches_the_bar_and_can_still_be_opened(main_window_with_list):
     window = main_window_with_list
     state = window.logic.session_packing_state
     state["completed_orders"] = ["#10429", "#10430"]
     window._push_pages()
     assert _bridge(window).session["complete"] is True
     assert window.toolbar_end_btn.property("role") == "primary"
-    assert not window.packer_mode_button.isEnabled()
+    assert window.packer_mode_button.isEnabled()  # to reopen an order
     state["completed_orders"] = ["#10429"]
     window._push_pages()
     assert window.toolbar_end_btn.property("role") == "secondary"

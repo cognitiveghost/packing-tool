@@ -268,6 +268,8 @@ class PackerLogic(QObject):
         # so ending it again counts only what is new (AUDIT-01-2).
         self.stats_recorded_orders: list[str] = []
         self.run_started_at = datetime.now().astimezone()
+        # Seconds a fully packed list lay closed before being opened again.
+        self.idle_seconds = 0
 
         # What changed in the packing list since packing started (AUDIT-01-3).
         self.list_changes: dict[str, int] = {}
@@ -557,6 +559,15 @@ class PackerLogic(QObject):
                 self.session_id = state_data.get('session_id')
                 self.packing_list_name = state_data.get('packing_list_name')
                 self.started_at = state_data.get('started_at')
+                self.idle_seconds = state_data.get('idle_seconds', 0)
+                if state_data.get('status') == 'completed' and state_data.get('last_updated'):
+                    from shared.metadata_utils import (
+                        calculate_duration,
+                        get_current_timestamp,
+                    )
+                    self.idle_seconds += calculate_duration(
+                        state_data['last_updated'], get_current_timestamp()
+                    )
                 # worker_pc is set from environment in __init__, but can be overridden from state
                 logger.debug(f"Loaded session metadata: {self.session_id}")
 
@@ -640,6 +651,7 @@ class PackerLogic(QObject):
             "client_id": self.client_id,
             "packing_list_name": self.packing_list_name,
             "started_at": self.started_at,
+            "idle_seconds": self.idle_seconds,
             "last_updated": get_current_timestamp(),
             "status": "completed" if self.all_orders_packed() else "in_progress",
             "pc_name": self.worker_pc,
@@ -1151,7 +1163,11 @@ class PackerLogic(QObject):
             # A returning order gets back its own timing, scan records and extras,
             # parked when it was left or saved before a restart (AUDIT-01-1).
             self.current_order_state = self.session_packing_state['in_progress'][original_order_number]
-            self._apply_timing(self._parked_timing.pop(original_order_number, None))
+            timing = self._parked_timing.pop(original_order_number, None)
+            if timing and timing.get("skipped_by", self.worker_id) != self.worker_id:
+                # Another worker takes over a skipped order: their time starts now.
+                timing = {**timing, "current_order_start_time": get_current_timestamp()}
+            self._apply_timing(timing)
             if not self.current_order_start_time:
                 self.current_order_start_time = get_current_timestamp()
                 logger.warning(
@@ -1462,6 +1478,7 @@ class PackerLogic(QObject):
         self.session_packing_state.setdefault('skipped_orders_timing', {})[order_num] = get_current_timestamp()
         self.session_packing_state.setdefault('skipped_orders_reasons', {})[order_num] = cleaned
         self.clear_current_order()
+        self._parked_timing.get(order_num, {})["skipped_by"] = self.worker_id
         self._check_all_complete()
         self._save_session_state_async()
 
@@ -1988,6 +2005,7 @@ class PackerLogic(QObject):
                     duration_seconds = int((completed_dt - started_dt).total_seconds())
                 except (ValueError, TypeError) as e:
                     logger.warning(f"Could not parse started_at for duration calculation: {e}")
+            duration_seconds = max(0, duration_seconds - self.idle_seconds)
 
         # Calculate order and item counts
         total_orders = len(self.orders_data) if self.orders_data else 0

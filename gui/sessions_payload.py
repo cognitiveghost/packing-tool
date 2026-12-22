@@ -325,7 +325,7 @@ def _row(entry: dict, now: datetime, *, open_key: str, server_down: bool) -> dic
     touched = _at(entry.get("last_updated") or entry.get("started_at"), now)
     action = _action(entry, key, open_key=open_key, server_down=server_down)
     facts = [
-        (_("Worker"), _worker(entry) or NOTHING),
+        (_("Worker"), _shared_work(entry) or _worker(entry) or NOTHING),
         (_("PC"), (_("{pc} (this PC)", pc=pc) if here and pc else pc) or NOTHING),
         (_("Duration"), duration),
         (_("Items"), str(items) if items else NOTHING),

@@ -660,8 +660,8 @@ class MainWindow(QMainWindow):
         bridge.set_packing(packing)
         bridge.set_statistics(statistics)
         self.command_bar.set_complete(complete)
-        # Frame 3g: with every order packed there is nothing left to scan.
-        self.packer_mode_button.setEnabled(not complete)
+        # A complete list still opens: scanning a packed order offers to reopen it.
+        self.packer_mode_button.setEnabled(True)
         self._sync_sessions_context()
 
     def _refresh_pages(self):
@@ -1967,6 +1967,7 @@ class MainWindow(QMainWindow):
         def enter():
             self._entering_packer_mode = False
             self.stacked_widget.setCurrentWidget(self.packer_mode_widget)
+            self.packer_mode_widget.resume_after_complete()
             self.packer_mode_widget.resume_scanner()
             self.packer_mode_widget.set_focus_to_scanner()
 
