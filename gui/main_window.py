@@ -163,7 +163,7 @@ _END_CHECK = (
     ("skipped", N_("Skipped orders")),
     ("manual", N_("Confirmed by hand or forced")),
     ("extra", N_("Extra items scanned")),
-    ("unknown", N_("Unknown barcodes scanned")),
+    ("unknown", N_("Orders with unknown barcodes")),
 )
 _END_CHECK_SHOWN = 8
 

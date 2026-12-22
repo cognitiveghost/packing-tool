@@ -171,7 +171,7 @@ def test_the_tabs_group_the_seven_statuses():
         ("all", "All", 8),
         ("open", "Open", 4),
         ("finished", "Finished", 2),
-        ("abandoned", "Abandoned", 1),
+        ("abandoned", "Abandoned sessions", 1),
     ]
     assert [r["id"] for r in rows(_mixed(), tab="finished")] == ["e", "f"]
     assert sessions_payload(_mixed(), now=NOW, tab="nonsense")["tab"] == "all"

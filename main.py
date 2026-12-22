@@ -4,7 +4,7 @@ import sys
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QSettings
+from PySide6.QtCore import QLocale, QSettings
 from PySide6.QtWidgets import QApplication
 
 from gui.main_window import DEFAULT_CONFIG_PATH, MainWindow
@@ -22,6 +22,8 @@ APP_ROOT = Path(__file__).resolve().parent
 def apply_saved_language() -> str:
     code = str(QSettings("PackingTool", "Language").value("language", i18n.DEFAULT_LANGUAGE))
     i18n.set_language(code, i18n.catalogue_files(APP_ROOT, code))
+    # Date fields in the web pages follow this: day first, never the US order.
+    QLocale.setDefault(QLocale("bg_BG" if i18n.language() == "bg" else "en_GB"))
     return i18n.language()
 
 
