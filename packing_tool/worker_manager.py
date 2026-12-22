@@ -51,6 +51,7 @@ class WorkerProfile:
         """Create from dictionary with backward compatibility"""
         # Provide defaults for new fields
         defaults = {
+            'created_at': '',
             'total_duration_seconds': 0,
             'avg_time_per_order': 0.0,
             'avg_orders_per_session': 0.0,

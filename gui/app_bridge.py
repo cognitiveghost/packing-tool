@@ -355,6 +355,7 @@ class AppBridge(PageBridge):
     detailsFilterChanged = Signal(str)
     retryDetailsRequested = Signal()
     exportDetailsRequested = Signal()
+    reopenListRequested = Signal()
     takeOverAnswered = Signal(bool)
 
     def __init__(self, parent=None):
@@ -489,6 +490,10 @@ class AppBridge(PageBridge):
     @Slot()
     def retryDetails(self) -> None:
         self.retryDetailsRequested.emit()
+
+    @Slot()
+    def reopenList(self) -> None:
+        self.reopenListRequested.emit()
 
     @Slot()
     def exportDetails(self) -> None:

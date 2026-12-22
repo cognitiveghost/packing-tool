@@ -170,7 +170,7 @@ def test_a_complete_list_makes_end_session_primary(bar):
     assert bar.start_packing_button.toolTip() == "Start packing · opens Packer Mode"
     bar.set_complete(True)
     assert bar.end_session_button.property("role") == "primary"
-    assert bar.start_packing_button.toolTip() == "Every order is packed"
+    assert bar.start_packing_button.toolTip() == "Every order is packed. Open packing to reopen one."
     bar.set_complete(False)
     assert bar.end_session_button.property("role") == "secondary"
     assert bar.start_packing_button.toolTip() == "Start packing · opens Packer Mode"

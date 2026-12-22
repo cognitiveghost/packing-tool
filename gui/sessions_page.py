@@ -22,6 +22,7 @@ from gui.sessions_payload import (
     default_range,
     detail_export_rows,
     details_payload,
+    is_fully_packed,
     refresh_failure,
     row_action,
     session_export_rows,
@@ -119,6 +120,7 @@ class SessionsPage(QObject):
         bridge.detailsFilterChanged.connect(self._on_details_filter)
         bridge.retryDetailsRequested.connect(lambda: self._load_details())
         bridge.exportDetailsRequested.connect(self._export_details)
+        bridge.reopenListRequested.connect(self._reopen_list)
         bridge.takeOverAnswered.connect(self._on_take_over)
 
     # --- what MainWindow calls ------------------------------------------------
@@ -307,21 +309,31 @@ class SessionsPage(QObject):
                 "list_file": entry.get("packing_list_path", ""),
             })
         elif kind == "resume":
-            info = {
-                "session_path": entry.get("session_path", ""),
-                "client_id": self._client_id,
-                "packing_list_name": entry.get("packing_list_name", ""),
-                "work_dir": entry.get("work_dir", ""),
-                "session_id": entry.get("session_id", ""),
-                "take_over": None,
-            }
-            stale = self._stale_lock(entry.get("work_dir", ""))
-            if stale is not None:
-                # Frame 7c: who had it and what comes along, before anything starts.
-                self._pending = (info, stale)
-                self._bridge.set_confirm(takeover_payload(entry, stale))
-                return
-            self.resumeRequested.emit(info)
+            self._resume(entry)
+
+    def _reopen_list(self) -> None:
+        """Session details' button on a finished list: open it to reopen an order."""
+        entry = self._entry(self._detail_key)
+        if entry is None or not is_fully_packed(entry) or self._open_key or self._server_down:
+            return
+        self._resume(entry)
+
+    def _resume(self, entry: dict) -> None:
+        info = {
+            "session_path": entry.get("session_path", ""),
+            "client_id": self._client_id,
+            "packing_list_name": entry.get("packing_list_name", ""),
+            "work_dir": entry.get("work_dir", ""),
+            "session_id": entry.get("session_id", ""),
+            "take_over": None,
+        }
+        stale = self._stale_lock(entry.get("work_dir", ""))
+        if stale is not None:
+            # Frame 7c: who had it and what comes along, before anything starts.
+            self._pending = (info, stale)
+            self._bridge.set_confirm(takeover_payload(entry, stale))
+            return
+        self.resumeRequested.emit(info)
 
     def _stale_lock(self, work_dir: str) -> dict | None:
         """The lock another process left on this session, if it can be taken.
@@ -420,6 +432,7 @@ class SessionsPage(QObject):
                 query=self._detail_query,
                 stamp=self._stamp,
                 open_key=self._open_key,
+                server_down=self._server_down,
             )
 
         try:

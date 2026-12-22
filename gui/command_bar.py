@@ -192,7 +192,7 @@ class CommandBar(QWidget):
         self._complete = complete
         set_button_role(self.end_session_button, "primary" if complete else "secondary")
         self.start_packing_button.setToolTip(
-            _("Every order is packed") if complete else _(_START_TIP)
+            _("Every order is packed. Open packing to reopen one.") if complete else _(_START_TIP)
         )
         self._paint_hint()
 

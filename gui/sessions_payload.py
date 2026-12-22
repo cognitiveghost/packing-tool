@@ -22,10 +22,10 @@ from shared.metadata_utils import parse_timestamp
 # here because exports write it; the page gets it translated (_row, details_payload).
 STATUS = {
     "not_started": {"label": N_("Not started"), "tone": "neutral", "manual": False},
-    "in_progress": {"label": N_("Active"), "tone": "info", "manual": False},
+    "in_progress": {"label": N_("Packing"), "tone": "info", "manual": False},
     "paused": {"label": N_("Paused"), "tone": "warning", "manual": True},
     "stale": {"label": N_("Stale"), "tone": "warning", "manual": False},
-    "completed": {"label": N_("Completed"), "tone": "success", "manual": False},
+    "completed": {"label": N_("Packed"), "tone": "success", "manual": False},
     "incomplete": {"label": N_("Incomplete"), "tone": "danger", "manual": True},
     "abandoned": {"label": N_("Abandoned"), "tone": "neutral", "manual": False},
 }
@@ -285,6 +285,15 @@ def _action(entry: dict, key: str, *, open_key: str, server_down: bool) -> dict:
     return made(action, label)
 
 
+def is_fully_packed(entry: dict) -> bool:
+    """Packed, or opened for reopening and then left without End session."""
+    if entry.get("status") == "completed":
+        return True
+    total = _count(entry.get("total_orders"))
+    return (entry.get("status") == "abandoned" and total > 0
+            and _count(entry.get("completed_orders")) >= total)
+
+
 def row_action(entry: dict, *, open_key: str = "", server_down: bool = False) -> dict:
     """A session's action as the page shows it: what gui/sessions_page.py acts on."""
     return _action(entry, session_key(entry), open_key=open_key, server_down=server_down)
@@ -316,7 +325,7 @@ def _row(entry: dict, now: datetime, *, open_key: str, server_down: bool) -> dic
     touched = _at(entry.get("last_updated") or entry.get("started_at"), now)
     action = _action(entry, key, open_key=open_key, server_down=server_down)
     facts = [
-        (_("Worker"), _worker(entry) or NOTHING),
+        (_("Worker"), _shared_work(entry) or _worker(entry) or NOTHING),
         (_("PC"), (_("{pc} (this PC)", pc=pc) if here and pc else pc) or NOTHING),
         (_("Duration"), duration),
         (_("Items"), str(items) if items else NOTHING),
@@ -728,6 +737,14 @@ def detail_export_rows(details: dict | None) -> list[dict]:
     return rows
 
 
+def _shared_work(summary: dict) -> str:
+    """ "Ana (12), Boris (3)" when several people packed the list, else ""."""
+    workers = summary.get("workers") or []
+    if len(workers) < 2:
+        return ""
+    return ", ".join(f"{w.get('worker_name') or w.get('worker_id')} ({w.get('orders')})" for w in workers)
+
+
 def details_payload(
     entry: dict,
     details: dict | None = None,
@@ -738,6 +755,7 @@ def details_payload(
     query: str = "",
     stamp: str = "",
     open_key: str = "",
+    server_down: bool = False,
 ) -> dict[str, Any]:
     """The Session details page. `details` None is loading; `error` is frame 8f."""
     now = _now(now)
@@ -773,7 +791,7 @@ def details_payload(
     facts = [
         (_("Client"), client or NOTHING),
         (_("Packing list"), name or NOTHING),
-        (_("Worker"), worker),
+        (_("Worker"), _shared_work(summary) or worker),
         (_("PC"), pc or NOTHING),
         (_("Started"), _stamp(started)),
         (_("Completed"), _("Still packing") if live else _stamp(ended)),
@@ -796,6 +814,7 @@ def details_payload(
         "stamp": str(stamp),
         "facts": [{"label": label, "value": value} for label, value in facts],
         "canExport": False,
+        "canReopen": is_fully_packed(entry) and bool(entry.get("work_dir")) and not open_key and not server_down,
         "query": str(query or ""),
     }
     if error:

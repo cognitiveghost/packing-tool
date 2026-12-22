@@ -220,6 +220,19 @@ def packer_logic_factory(profile_manager):
         logic.close()
 
 
+@pytest.fixture(autouse=True)
+def end_check_asked(monkeypatch):
+    """The end-of-session check answers "End anyway"; its box would block a test.
+
+    Records each body it was asked with.
+    """
+    from gui.main_window import MainWindow
+
+    asked = []
+    monkeypatch.setattr(MainWindow, "_ask_end", lambda _self, body: asked.append(body) or True)
+    return asked
+
+
 @pytest.fixture
 def main_window(config_ini, server_root, qapp):
     """A MainWindow with two clients ("TESTCL", "OTHERCL") already available.

@@ -395,7 +395,7 @@ def test_3f_no_match_echoes_the_query_and_offers_clear(page, qtbot):
     qtbot.waitUntil(lambda: cleared == [1], timeout=5000)
 
 
-def test_3g_complete_shows_the_banner_and_disables_start_packing(page, qtbot):
+def test_3g_complete_shows_the_banner_and_keeps_start_packing(page, qtbot):
     view, bridge = page
     ended = []
     bridge.endSessionRequested.connect(lambda: ended.append(1))
@@ -405,7 +405,7 @@ def test_3g_complete_shows_the_banner_and_disables_start_packing(page, qtbot):
     assert _text(view, qtbot, "complete-text") == "4 of 4 orders packed."
     assert _text(view, qtbot, "tot-left") == "All orders packed"
     assert _text(view, qtbot, "tot-skipped-note") == "none"
-    assert _eval(qtbot, view, "document.getElementById('head-start').disabled") is True
+    assert _eval(qtbot, view, "document.getElementById('head-start').disabled") is False
     _click(view, qtbot, "complete-end")
     qtbot.waitUntil(lambda: ended == [1], timeout=5000)
 

@@ -334,6 +334,7 @@ class PackerBridge(PageBridge):
     forceRequested = Signal(int)
     mapRequested = Signal(str)
     keepExtraRequested = Signal(str)
+    reopenRequested = Signal()
     removeExtraRequested = Signal(str)
     endSessionRequested = Signal()
     exitPackingRequested = Signal()
@@ -452,6 +453,10 @@ class PackerBridge(PageBridge):
     def mapSku(self, sku) -> None:
         self.mapRequested.emit(str(sku))
 
+    @Slot()
+    def reopenOrder(self) -> None:
+        self.reopenRequested.emit()
+
     @Slot(str)
     def keepExtra(self, sku) -> None:
         self.keepExtraRequested.emit(str(sku))
@@ -490,8 +495,8 @@ class PackerBridge(PageBridge):
         self._banner = dict(payload or {})
         self.bannerChanged.emit()
 
-    def set_feedback(self, text: str, role: str, raw: str) -> None:
-        self._feedback = {"text": str(text), "role": str(role), "raw": str(raw)}
+    def set_feedback(self, text: str, role: str, raw: str, action: str = "") -> None:
+        self._feedback = {"text": str(text), "role": str(role), "raw": str(raw), "action": str(action)}
         self.feedbackChanged.emit()
 
     def set_items(self, rows: list) -> None:

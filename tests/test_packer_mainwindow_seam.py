@@ -17,6 +17,9 @@ from gui.main_window import MainWindow
 class StubLogic:
     """Just enough PackerLogic for on_scanner_input's product-scan branch."""
 
+    def session_item_counts(self):
+        return 0, 0
+
     def __init__(self, status, result=None):
         self._status = status
         self._result = result

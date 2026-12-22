@@ -16,6 +16,28 @@ from typing import Any
 import pandas as pd
 
 
+def orders_by_worker(orders: list[dict], end_id: str | None, end_name: str | None) -> list[dict]:
+    """Completed orders grouped by who packed them, in first-packed order.
+
+    Each group: worker_id, worker_name, orders, items, seconds (the sum of the
+    orders' own durations) and numbers. An order with no worker recorded goes
+    to the one who ended the session.
+    """
+    groups: dict[str | None, dict] = {}
+    for order in orders:
+        worker_id = order.get("worker_id") or end_id
+        name = order.get("worker_name") if order.get("worker_id") else end_name
+        group = groups.setdefault(worker_id, {
+            "worker_id": worker_id, "worker_name": name,
+            "orders": 0, "items": 0, "seconds": 0, "numbers": [],
+        })
+        group["orders"] += 1
+        group["items"] += order.get("items_count", 0)
+        group["seconds"] += int(order.get("duration_seconds") or 0)
+        group["numbers"].append(order.get("order_number"))
+    return list(groups.values())
+
+
 def session_totals(df: pd.DataFrame, completed_orders: list[str]) -> dict[str, int]:
     """Orders, completed orders, units, distinct SKUs and percent complete."""
     if df is None or df.empty:
