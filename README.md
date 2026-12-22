@@ -10,7 +10,8 @@ at a time with a heartbeat, and both apps share one file server and one statisti
 Take the latest zip from [Releases](https://github.com/cognitiveghost/packing-tool/releases), unzip it and run
 `PackerAssistant.exe`. The version is in the window title.
 
-Point it at the file server once in the **⋯** menu → **Server connection…**, or copy `config.ini.example` (shipped in the
+On a PC with no server path yet, the first start asks for it. To change it later, use the **⋯** menu →
+**Server connection…**, or copy `config.ini.example` (shipped in the
 zip) to `config.ini` next to the exe and set `FileServerPath`.
 
 To check a download was built by this repo's CI:

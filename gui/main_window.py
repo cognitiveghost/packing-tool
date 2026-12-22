@@ -58,7 +58,11 @@ from gui.theme import apply_theme, current_tokens
 from gui.workers import SessionEndWorker, SessionStartWorker
 from packing_tool import APP_NAME, __version__
 from packing_tool.atomic_file import atomic_path
-from packing_tool.profile_manager import NetworkError, ProfileManager
+from packing_tool.profile_manager import (
+    NetworkError,
+    NotConfiguredError,
+    ProfileManager,
+)
 from packing_tool.progress_publisher import ProgressPublisher
 from packing_tool.session_lock_manager import SessionLockManager
 from packing_tool.session_manager import SessionManager
@@ -245,15 +249,15 @@ class MainWindow(QMainWindow):
         # Detect if running in test mode
         self._is_test_mode = skip_worker_selection or _under_pytest()
 
-        # Initialize ProfileManager, offering a path-recovery prompt on
-        # NetworkError instead of exiting immediately.
+        # Initialize ProfileManager. With no server path (first start) or an
+        # unreachable one, ask for a path instead of exiting.
         while True:
             try:
                 self.profile_manager = ProfileManager(config_path)
                 logger.info("ProfileManager initialized successfully")
                 logger.info("%s %s", APP_NAME, __version__)
                 break
-            except NetworkError as e:
+            except (NotConfiguredError, NetworkError) as e:
                 logger.exception("Failed to initialize ProfileManager")
                 if prompt_for_recovery_path(self, str(e), "PackingTool"):
                     continue

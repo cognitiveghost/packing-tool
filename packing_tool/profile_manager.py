@@ -32,6 +32,10 @@ class NetworkError(ProfileManagerError):
     """Raised when file server is not accessible."""
 
 
+class NotConfiguredError(ProfileManagerError):
+    """Raised when no file server path is set on this PC."""
+
+
 class ValidationError(ProfileManagerError):
     """Raised when validation fails."""
 
@@ -89,10 +93,10 @@ class ProfileManager:
             "PackingTool", "FULFILLMENT_SERVER_PATH", config_fallback
         )
         if not file_server_path:
-            raise ProfileManagerError(
-                "FileServerPath not configured: set FULFILLMENT_SERVER_PATH, "
-                "use Settings → Server Connection, or add FileServerPath to config.ini"
-            )
+            raise NotConfiguredError(_(
+                "No server path is set on this PC yet.\n\n"
+                "Enter the file server folder, or pick it with Browse, then press Retry."
+            ))
 
         self.base_path = Path(file_server_path)
         self.clients_dir = self.base_path / "Clients"

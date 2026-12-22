@@ -184,6 +184,7 @@
   "No orders were recorded for this session.": "За тази сесия не са записани поръчки.",
   "No orders yet": "Още няма поръчки",
   "No packing data yet": "Все още няма данни за опаковане",
+  "No server path is set on this PC yet.\n\nEnter the file server folder, or pick it with Browse, then press Retry.": "Не е зададен път до сървъра на този компютър.\n\nВъведете папката на файловия сървър или я изберете с „Преглед“, после натиснете „Опитай отново“.",
   "No session open": "Няма отворена сесия",
   "No sessions match": "Няма съвпадащи сесии",
   "No sessions yet": "Още няма сесии",
