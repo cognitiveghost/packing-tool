@@ -212,22 +212,31 @@ function renderItems() {
   const rows = state.bridge.items || [];
   els.skuList.textContent = "";
   els.unmatched.textContent = "";
-  let changed = null;
   rows.forEach(function (r) {
     if (r.state === "unknown") {
       els.unmatched.appendChild(unknownRow(r));
       return;
     }
-    const row = itemRow(r);
-    if (r.just_changed) changed = row;
-    els.skuList.appendChild(row);
+    els.skuList.appendChild(itemRow(r));
   });
   renderBench(lines());
   renderTiles(lines());
   renderCount();
   renderPicked();
   syncList();
-  if (changed) changed.scrollIntoView({ block: "nearest" });
+  followChange();
+}
+
+// Bring the line a scan moved into sight, in the view being shown. Only when
+// a count moved: a click redraws too, and must not jump back.
+function followChange() {
+  const r = lines().find(function (line) { return line.just_changed; });
+  const mark = r ? r.row + ":" + r.packed : "";
+  if (mark === state.followed) return;
+  state.followed = mark;
+  const found = els.listScroll.querySelectorAll(".sku-row--just-changed, .bench-card--new, .tile-line--new");
+  const node = Array.from(found).find(function (n) { return n.offsetParent; });
+  if (node) node.scrollIntoView({ block: "nearest" });
 }
 
 function renderExtras() {

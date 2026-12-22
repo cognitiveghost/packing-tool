@@ -387,6 +387,7 @@
   "Timing and scan quality": "Време и качество на сканирането",
   "Timing metrics are not available for this session.": "Показателите за времето не са налични за тази сесия.",
   "To": "До",
+  "Took one back: {sku}": "Върната една бройка: {sku}",
   "Took over {session} from {pc}.": "Сесията {session} е поета от {pc}.",
   "Total qty": "Общо количество",
   "Try again": "Опитай отново",

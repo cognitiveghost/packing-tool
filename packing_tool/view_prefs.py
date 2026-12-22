@@ -8,6 +8,7 @@ the registry. A missing or unreadable file means the default view.
 import json
 import logging
 import re
+import threading
 from pathlib import Path
 
 from shared.atomic_write import atomic_write_json
@@ -42,3 +43,33 @@ def save_view(base_path, worker_id: str, view: str) -> None:
         atomic_write_json(path, {"view": view})
     except OSError:
         logger.warning("Could not save the view of %s", worker_id, exc_info=True)
+
+
+class ViewSaver:
+    """Writes views off the UI thread, one at a time, the newest choice last.
+
+    A dead share can block a write for seconds mid-packing, and two writes
+    racing could leave the older choice on disk.
+    """
+
+    def __init__(self):
+        self._pending: dict[tuple, str] = {}
+        self._lock = threading.Lock()
+        self._writer: threading.Thread | None = None
+
+    def save(self, base_path, worker_id: str, view: str) -> None:
+        with self._lock:
+            self._pending[(base_path, worker_id)] = view
+            if self._writer is None:
+                self._writer = threading.Thread(target=self._write, name="save-view", daemon=True)
+                self._writer.start()
+
+    def _write(self) -> None:
+        while True:
+            with self._lock:
+                if not self._pending:
+                    self._writer = None
+                    return
+                key = next(iter(self._pending))
+                view = self._pending.pop(key)
+            save_view(*key, view)

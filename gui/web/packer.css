@@ -330,7 +330,11 @@
 .count-line__qty { font-size: var(--pm-numeral-size); font-weight: 700; }
 
 .doc-main.has-attention .count-num { font-size: var(--pm-numeral-size); }
-.doc-main.has-attention .count-lines { display: none; }
+/* The lines stay, to click: smaller, and scrolling if there are many. */
+.doc-main.has-attention .count-lines { max-height: 110px; overflow-y: auto; }
+.doc-main.has-attention .count-line { padding: 4px 16px; }
+.doc-main.has-attention .count-line__product { display: none; }
+.doc-main.has-attention .count-line__qty { font-size: var(--type-heading-size); }
 .doc-main.has-attention .count-main { padding: 8px 24px; }
 
 /* --- what needs an answer: extras and unmatched scans, in every view ----- */

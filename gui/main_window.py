@@ -64,7 +64,7 @@ from packing_tool.session_lock_manager import SessionLockManager
 from packing_tool.session_manager import SessionManager
 from packing_tool.session_registry_manager import SessionRegistryManager
 from packing_tool.session_stats import orders_by_worker
-from packing_tool.view_prefs import DEFAULT_VIEW, load_view, save_view
+from packing_tool.view_prefs import DEFAULT_VIEW, ViewSaver, load_view
 from packing_tool.worker_manager import WorkerManager
 from shared.components.confirm_dialog import ConfirmDialog
 from shared.components.language_segment import switch_language
@@ -217,6 +217,7 @@ class MainWindow(QMainWindow):
     _heartbeat_lost = Signal(str)
     # Emitted from the connection-check thread; queued to the UI thread.
     _connection_checked = Signal(bool)
+    _view_loaded = Signal(str, str)
 
     def __init__(
         self,
@@ -283,6 +284,8 @@ class MainWindow(QMainWindow):
         self._connection_was_down = False
         self._connection_down_since = ""
         self._connection_checked.connect(self._on_connection_checked)
+        self._view_loaded.connect(self._on_view_loaded)
+        self._view_saver = ViewSaver()
         logger.info("SessionLockManager initialized successfully")
 
         # Initialize WorkerManager
@@ -778,21 +781,30 @@ class MainWindow(QMainWindow):
 
     def _apply_view(self) -> None:
         """Show the packing screen the way the current worker left it."""
-        view = DEFAULT_VIEW
-        if self.current_worker_id:
-            view = load_view(self.profile_manager.base_path, self.current_worker_id)
-        self.packer_mode_widget.set_view(view, self.current_worker_name or "")
+        worker_id = self.current_worker_id
+        self.packer_mode_widget.set_view(DEFAULT_VIEW, self.current_worker_name or "")
+        if not worker_id:
+            return
+        base = self.profile_manager.base_path
+
+        def run():
+            # Off the UI thread: a dead share must not freeze the window.
+            view = load_view(base, worker_id)
+            try:
+                self._view_loaded.emit(worker_id, view)
+            except RuntimeError:
+                pass  # the window closed meanwhile
+
+        threading.Thread(target=run, name="load-view", daemon=True).start()
+
+    def _on_view_loaded(self, worker_id: str, view: str) -> None:
+        if worker_id == self.current_worker_id:
+            self.packer_mode_widget.set_view(view, self.current_worker_name or "")
 
     def _on_view_changed(self, view: str) -> None:
         if not self.current_worker_id:
             return
-        # Off the UI thread: a dead share can block a write, mid-packing.
-        threading.Thread(
-            target=save_view,
-            args=(self.profile_manager.base_path, self.current_worker_id, view),
-            name="save-view",
-            daemon=True,
-        ).start()
+        self._view_saver.save(self.profile_manager.base_path, self.current_worker_id, view)
 
     def _on_worker_chosen(self, worker_id: str, name: str) -> None:
         self.current_worker_id = worker_id
@@ -2344,6 +2356,11 @@ class MainWindow(QMainWindow):
         result, status = self.logic.cancel_item_scan(row)
         if status == "ITEM_DECREMENTED":
             self.packer_mode_widget.update_item_row(row, result["packed"], False)
+            # Replace the scan's message: it now states a count that is gone.
+            self.packer_mode_widget.show_notification(
+                _("Took one back: {sku}", sku=self.packer_mode_widget.row_at(row).get("sku", "")),
+                "status_info",
+            )
             self.flash_border("orange")
         elif status == "ITEM_ALREADY_ZERO":
             self.packer_mode_widget.show_notification(

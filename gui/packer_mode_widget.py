@@ -131,7 +131,9 @@ class PackerModeWidget(QWidget):
         self._view = DEFAULT_VIEW
         self._worker = ""
         self._selected = -1
-        self._packed_units: list[int] = []  # the row of each unit, newest last
+        # What F2 takes back, newest last: a row for a packed unit, a SKU for an extra.
+        self._packed_units: list[int | str] = []
+        self._extra_counts: dict[str, int] = {}
         self._items = []
         self._rows = []
         self._unknown = []
@@ -232,6 +234,7 @@ class PackerModeWidget(QWidget):
         self._skip_escape = QShortcut(
             QKeySequence(Qt.Key.Key_Escape), self, context=Qt.ShortcutContext.WindowShortcut
         )
+        self._skip_escape.setAutoRepeat(False)
         self._skip_escape.activated.connect(self._on_escape)
         self._skip_escape.setEnabled(False)
 
@@ -243,6 +246,7 @@ class PackerModeWidget(QWidget):
             shortcut = QShortcut(
                 QKeySequence(key), self, context=Qt.ShortcutContext.WindowShortcut
             )
+            shortcut.setAutoRepeat(False)  # a held key must not pack or empty a line
             shortcut.activated.connect(slot)
 
         self.exit_button = QPushButton(_("Exit packing"))
@@ -458,9 +462,15 @@ class PackerModeWidget(QWidget):
         return self._order_open and self.scanner_input.isEnabled()
 
     def _on_undo_last(self):
-        """F2: take the last unit back out, whichever line it went to."""
-        if self._keys_live() and self._packed_units:
-            self._on_cancel_item(self._packed_units[-1])
+        """F2: take the last unit back out, whichever line it went to. When the
+        last scan was an extra, that is the one to take back."""
+        if not (self._keys_live() and self._packed_units):
+            return
+        last = self._packed_units[-1]
+        if isinstance(last, str):
+            self._on_extra_removed(last)
+        else:
+            self._on_cancel_item(last)
 
     def _on_confirm_selected(self):
         """F4: one unit of the selected line, by hand."""
@@ -470,6 +480,13 @@ class PackerModeWidget(QWidget):
             and self._rows[self._selected]["confirm"]
         ):
             self._on_manual_confirm(self._selected)
+
+    def _forget_units(self, entry: int | str, count: int):
+        """Drop `count` of one entry from the undo history, newest first."""
+        for _unit in range(count):
+            if entry not in self._packed_units:
+                return
+            del self._packed_units[len(self._packed_units) - 1 - self._packed_units[::-1].index(entry)]
 
     def _push_footer(self):
         live = self._order_open and self.scanner_input.isEnabled()
@@ -568,6 +585,7 @@ class PackerModeWidget(QWidget):
         self._order_open = True
         self._selected = -1
         self._packed_units = []
+        self._extra_counts = {}
         self._items = list(items)
         self._unknown = []
         self._sku_map = dict(sku_map or {})
@@ -601,9 +619,7 @@ class PackerModeWidget(QWidget):
         change = packed_count - target["packed"]
         if change > 0:
             self._packed_units += [row] * change
-        for _unit in range(-change):
-            if row in self._packed_units:
-                del self._packed_units[len(self._packed_units) - 1 - self._packed_units[::-1].index(row)]
+        self._forget_units(row, -change)
         target["packed"] = packed_count
         self._rows = item_rows(
             self._items,
@@ -705,6 +721,7 @@ class PackerModeWidget(QWidget):
         self._order_number = ""
         self._selected = -1
         self._packed_units = []
+        self._extra_counts = {}
         self._paused = False
         self._question = {}
         self.bridge.set_question({})
@@ -876,6 +893,15 @@ class PackerModeWidget(QWidget):
         Args:
             extras: PackerLogic.current_extra_items -- normalised SKU to count.
         """
+        extras = dict(extras or {})
+        for sku in {*extras, *self._extra_counts}:
+            change = extras.get(sku, 0) - self._extra_counts.get(sku, 0)
+            if change > 0:
+                self._packed_units += [sku] * change
+            else:
+                self._forget_units(sku, -change)
+        self._extra_counts = extras
         self.bridge.set_extras(
-            [{"sku": sku, "count": count} for sku, count in (extras or {}).items()]
+            [{"sku": sku, "count": count} for sku, count in extras.items()]
         )
+        self._push_footer()
