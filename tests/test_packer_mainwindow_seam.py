@@ -38,6 +38,9 @@ class StubLogic:
     def clear_current_order(self):
         self.cleared = True
 
+    def order_collisions(self):
+        return []
+
     def packed_order_numbers(self):
         return list(self.session_packing_state["completed_orders"])
 

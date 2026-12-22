@@ -285,6 +285,8 @@
 /* "Scanning continues" is not true there: the scanner is off. */
 .doc-main.doc-state > #unsaved > .banner-text { display: none; }
 .doc-main:not(.doc-state) > .state-panel { display: none; }
+/* Title over its sentence; floor.css stretches a title that shares a row. */
+#collisions .banner-title { flex: none; }
 
 /* --- side column: 248px, no cards, caption size -------------------------- */
 

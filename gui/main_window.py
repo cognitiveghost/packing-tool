@@ -1871,6 +1871,7 @@ class MainWindow(QMainWindow):
         self.packer_mode_widget.update_session_progress(
             len(state.get("completed_orders", [])), len(self.logic.orders_data)
         )
+        self.packer_mode_widget.set_collisions(self.logic.order_collisions())
 
     def switch_to_packer_mode(self):
         """Enter Packer Mode once the app document has painted itself empty.
@@ -1982,6 +1983,16 @@ class MainWindow(QMainWindow):
                     _("Order {scan} is already packed", scan=text), "status_warning"
                 )
                 self.flash_border("orange")
+            elif status == "ORDER_AMBIGUOUS":
+                self.packer_mode_widget.show_notification(
+                    _(
+                        "{orders} scan as the same number. Neither can be opened.",
+                        orders=", ".join(self.logic.colliding_orders(text)),
+                    ),
+                    "status_danger",
+                )
+                self.flash_border("red")
+                _beep(400, 350)
             elif status == "SAVE_PENDING":
                 self.packer_mode_widget.show_notification(
                     _("Progress is not saved yet. Waiting for the server."),

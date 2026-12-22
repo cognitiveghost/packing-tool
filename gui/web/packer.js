@@ -244,6 +244,12 @@ function renderUnsaved() {
   els.unsaved.hidden = !state.bridge.unsaved;
 }
 
+function renderCollisions() {
+  const text = state.bridge.collisions || "";
+  els.collisions.hidden = !text;
+  els.collisionsText.textContent = text;
+}
+
 function renderQuestion() {
   const q = state.bridge.question || {};
   const open = q.sku !== undefined;
@@ -344,6 +350,7 @@ const IDS = {
   progressFill: "progress-fill", progressNumbers: "progress-numbers",
   summarySkus: "summary-skus", historyRows: "history-rows", rollupRows: "rollup-rows",
   stateTitle: "state-title", stateBody: "state-body", unsaved: "unsaved",
+  collisions: "collisions", collisionsText: "collisions-text",
   question: "question", questionSku: "question-sku",
   questionRemaining: "question-remaining", questionRest: "question-rest",
   skip: "skip", skipTitle: "skip-title", skipReasons: "skip-reasons", skipYes: "skip-yes",
@@ -371,6 +378,7 @@ new QWebChannel(qt.webChannelTransport, function (channel) {
     [bridge.skuRollupChanged, renderRollup],
     [bridge.sessionEndChanged, renderSessionEnd],
     [bridge.unsavedChanged, renderUnsaved],
+    [bridge.collisionsChanged, renderCollisions],
     [bridge.questionChanged, renderQuestion],
     [bridge.skipChanged, renderSkip],
     [bridge.takeoverChanged, renderTakeover],

@@ -220,6 +220,7 @@ class PackerLogic(QObject):
         self.processed_df = None
         self.orders_data = {}
         self._normalized_order_lookup: dict[str, str] = {}
+        self._order_collisions: dict[str, list[str]] = {}
         self._total_items: int = 0
         self.current_order_number = None
         self.current_order_state = {}
@@ -995,10 +996,23 @@ class PackerLogic(QObject):
         return normalized
 
     def _build_order_lookup(self):
-        self._normalized_order_lookup = {
-            self._normalize_order_number(order_number): order_number
-            for order_number in self.orders_data
-        }
+        lookup: dict[str, str] = {}
+        same: dict[str, list[str]] = {}
+        for order_number in self.orders_data:
+            normalized = self._normalize_order_number(order_number)
+            lookup[normalized] = order_number
+            same.setdefault(normalized, []).append(order_number)
+        self._normalized_order_lookup = lookup
+        # Numbers one barcode could mean ("#1001" and "1001").
+        self._order_collisions = {key: names for key, names in same.items() if len(names) > 1}
+
+    def order_collisions(self) -> list[list[str]]:
+        """Groups of orders that scan as the same number."""
+        return list(self._order_collisions.values())
+
+    def colliding_orders(self, scanned_text: str) -> list[str]:
+        """The orders a scan could mean, when there is more than one."""
+        return self._order_collisions.get(self._normalize_order_number(scanned_text), [])
 
     def start_order_packing(self, scanned_text: str) -> tuple[list[dict] | None, str]:
         """
@@ -1015,7 +1029,7 @@ class PackerLogic(QObject):
                                            for the order and a status string
                                            ("ORDER_LOADED", "ORDER_NOT_FOUND",
                                            "ORDER_ALREADY_COMPLETED",
-                                           "SAVE_PENDING").
+                                           "SAVE_PENDING", "ORDER_AMBIGUOUS").
         """
         # STEP 1: Find order using normalized comparison
         scanned_normalized = self._normalize_order_number(scanned_text)
@@ -1035,6 +1049,11 @@ class PackerLogic(QObject):
             return None, "ORDER_NOT_FOUND"
 
         original_order_number = matched_order_number
+
+        # Picking one would pack it against the other order's parcel.
+        if scanned_normalized in self._order_collisions:
+            logger.warning(f"Scan '{scanned_text}' matches several orders; refused")
+            return None, "ORDER_AMBIGUOUS"
 
         if original_order_number in self.session_packing_state['completed_orders']:
             return None, "ORDER_ALREADY_COMPLETED"

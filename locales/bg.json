@@ -215,6 +215,7 @@
   "Order #{order} packed. Scan the next order.": "Поръчка #{order} е опакована. Сканирайте следващата поръчка.",
   "Order / Item": "Поръчка / Артикул",
   "Order number or SKU": "Поръчка или SKU",
+  "Order numbers look the same": "Номера на поръчки изглеждат еднакви",
   "Order time": "Време на поръчка",
   "Order time so far": "Време на поръчките до момента",
   "Order {label} · {n} item": [
@@ -566,6 +567,8 @@
   "{n}d": "{n} д",
   "{n}h": "{n} ч",
   "{n}m": "{n} мин",
+  "{orders} scan as the same number and cannot be opened. Fix the order numbers in Fulfilment Tool.": "{orders} се сканират като един и същ номер и не могат да се отворят. Коригирайте номерата на поръчките във Fulfilment Tool.",
+  "{orders} scan as the same number. Neither can be opened.": "{orders} се сканират като един и същ номер. Нито една не може да се отвори.",
   "{packed} / {required} items": "{packed} / {required} артикула",
   "{packed} of {total} orders packed, {n} item, in {duration}.": [
     "{packed} от {total} поръчки опаковани, {n} артикул за {duration}.",
