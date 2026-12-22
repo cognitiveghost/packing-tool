@@ -9,6 +9,7 @@ from test_save_retry import open_list, share  # noqa: F401 -- fixtures
 from gui.main_window import end_check_dialog, end_check_text
 from gui.sessions_payload import details_payload
 from packing_tool.session_stats import orders_by_worker
+from packing_tool.worker_manager import WorkerProfile
 
 
 def _info(window):
@@ -246,3 +247,8 @@ def test_item_progress_counts_the_whole_list(open_list):  # noqa: F811
     window._open_packer_document()
     progress = window.packer_mode_widget.bridge.progress
     assert (progress["items_packed"], progress["items_total"]) == (first, total)
+
+
+def test_a_worker_without_created_at_still_loads():
+    worker = WorkerProfile.from_dict({"id": "worker_001", "name": "Ana"})
+    assert (worker.name, worker.created_at) == ("Ana", "")
