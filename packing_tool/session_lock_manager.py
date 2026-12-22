@@ -10,6 +10,7 @@ import logging
 import os
 import socket
 import time
+import uuid
 from datetime import datetime
 from pathlib import Path
 
@@ -19,6 +20,9 @@ from shared.i18n import N_, _
 
 LOCK_READ_ATTEMPTS = 3
 LOCK_READ_RETRY_SECONDS = 0.2
+# The takeover guard is held for milliseconds; one this old was left by a crash.
+GUARD_ABANDONED_SECONDS = 60
+GUARD_ATTEMPTS = 5
 LOCK_UNREADABLE_MSG = N_("The session lock could not be read. Try again in a moment.")
 LOCK_RACE_MSG = N_("Another PC opened this session a moment ago. Try again in a moment.")
 
@@ -153,7 +157,8 @@ class SessionLockManager:
 
             # Exclusive create: two PCs past the check above cannot both win (spec B2).
             if lock_path.exists() and not self.is_locked(session_dir)[0]:
-                lock_path.unlink()  # still present but invalid; a valid one fails O_EXCL below
+                # Still present but invalid; a valid one fails O_EXCL below.
+                self._remove_lock(lock_path, lambda info: info is None)
             fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
             with os.fdopen(fd, "w", encoding="utf-8") as f:
                 json.dump(lock_data, f, indent=2)
@@ -203,7 +208,8 @@ class SessionLockManager:
                 if (lock_info.get('locked_by') == self.hostname and
                     lock_info.get('process_id') == self.process_id):
                     # It's our lock, safe to delete
-                    lock_path.unlink()
+                    if self._remove_lock(lock_path, self._is_ours) is False:
+                        return False
                     self.logger.info(
                         "Session lock released",
                         extra={"session_dir": str(session_dir)}
@@ -222,8 +228,7 @@ class SessionLockManager:
                     return False
             else:
                 # Lock file exists but invalid, safe to delete
-                lock_path.unlink()
-                return True
+                return self._remove_lock(lock_path, lambda info: info is None) is not False
 
         except Exception:
             self.logger.exception(
@@ -244,7 +249,85 @@ class SessionLockManager:
             - (False, None) if not locked or lock file invalid
             - (True, lock_info_dict) if locked with lock details
         """
-        lock_path = session_dir / self.LOCK_FILENAME
+        return self._read_lock(session_dir / self.LOCK_FILENAME)
+
+    def _is_ours(self, info: dict | None) -> bool:
+        return (
+            bool(info)
+            and info.get("locked_by") == self.hostname
+            and info.get("process_id") == self.process_id
+        )
+
+    def _remove_lock(self, lock_path: Path, wanted) -> bool | None:
+        """
+        Delete the lock only if it is still the one the caller judged.
+
+        "Check, then delete" let a second PC delete the lock a first one had
+        created in between. Every removal now holds an exclusive-create guard
+        file while it re-reads the lock and deletes it. A live lock is never
+        moved or touched: while it exists no other PC can create one.
+        `wanted` gets the lock's content, or None for an invalid file.
+
+        True: removed. False: another lock now, or the guard is busy.
+        None: there was no lock left to remove.
+        """
+        guard = self._guard_path(lock_path)
+        if not self._take_guard(guard):
+            return False
+        try:
+            if not lock_path.exists():
+                return None
+            locked, info = self._read_lock(lock_path)
+            if not wanted(info if locked else None):
+                self.logger.warning(f"The lock changed; left in place: {lock_path}")
+                return False
+            lock_path.unlink()
+            return True
+        finally:
+            self._drop_guard(guard)
+
+    def _guard_path(self, lock_path: Path) -> Path:
+        return lock_path.with_name(f"{lock_path.name}.takeover")
+
+    def _drop_guard(self, guard: Path) -> None:
+        try:
+            guard.unlink(missing_ok=True)
+        except OSError:
+            self.logger.warning(f"Takeover guard left behind: {guard}")
+
+    def _guard_age(self, guard: Path) -> float:
+        """Seconds since the guard was made, by the file server's own clock.
+
+        A PC's clock can be minutes off the server's, which would make a live
+        guard look abandoned; a file made now carries the server's "now".
+        """
+        probe = guard.with_name(f"{guard.name}.{uuid.uuid4().hex}")
+        try:
+            probe.touch()
+            return probe.stat().st_mtime - guard.stat().st_mtime
+        finally:
+            probe.unlink(missing_ok=True)
+
+    def _take_guard(self, guard: Path) -> bool:
+        for _attempt in range(GUARD_ATTEMPTS):
+            try:
+                os.close(os.open(guard, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+                return True
+            except OSError:
+                # Held by another PC (Windows may say "access denied" while it
+                # is being deleted), or abandoned by one that crashed.
+                try:
+                    if self._guard_age(guard) > GUARD_ABANDONED_SECONDS:
+                        guard.unlink(missing_ok=True)
+                        continue
+                except OSError:
+                    pass
+                time.sleep(LOCK_READ_RETRY_SECONDS)
+        return False
+
+    def _read_lock(self, lock_path: Path) -> tuple[bool, dict | None]:
+        """is_locked() for one file."""
+        session_dir = lock_path.parent
 
         if not lock_path.exists():
             return False, None
@@ -341,6 +424,17 @@ class SessionLockManager:
             )
             return False
 
+        # Read, check and rewrite under the removal guard: a heartbeat coming
+        # back after a stall must not overwrite a lock taken over meanwhile.
+        guard = self._guard_path(lock_path)
+        if not self._take_guard(guard):
+            return False
+        try:
+            return self._write_heartbeat(session_dir, lock_path)
+        finally:
+            self._drop_guard(guard)
+
+    def _write_heartbeat(self, session_dir: Path, lock_path: Path) -> bool:
         max_retries = 3
         for attempt in range(max_retries):
             try:
@@ -443,8 +537,17 @@ class SessionLockManager:
                     )
                     return False
 
-            # Delete the lock file
-            lock_path.unlink()
+            # Delete the lock file, if it is still the one judged above
+            def still_the_one(info: dict | None) -> bool:
+                if expected is None or info is None:
+                    return True
+                return all(
+                    info.get(k) == expected.get(k)
+                    for k in ("locked_by", "process_id", "heartbeat")
+                ) and self.is_lock_stale(info)
+
+            if not self._remove_lock(lock_path, still_the_one):
+                return False
 
             if lock_info:
                 stale_minutes = self._get_stale_minutes(lock_info)
