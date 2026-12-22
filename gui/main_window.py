@@ -63,7 +63,9 @@ from packing_tool.progress_publisher import ProgressPublisher
 from packing_tool.session_lock_manager import SessionLockManager
 from packing_tool.session_manager import SessionManager
 from packing_tool.session_registry_manager import SessionRegistryManager
+from packing_tool.session_stats import orders_by_worker
 from packing_tool.worker_manager import WorkerManager
+from shared.components.confirm_dialog import ConfirmDialog
 from shared.components.language_segment import switch_language
 from shared.components.toast import toast
 from shared.fonts import load_bundled_fonts
@@ -261,6 +263,7 @@ class MainWindow(QMainWindow):
         # Worker state
         self.current_worker_id = None
         self.current_worker_name = None
+        self._reopen_candidate: str | None = None  # the order "already packed" was said about
 
         # Current client state
         self.current_client_id = None
@@ -445,6 +448,7 @@ class MainWindow(QMainWindow):
         self.packer_mode_widget.force_confirm_requested.connect(self._on_force_confirm)
         self.packer_mode_widget.map_sku_requested.connect(self._on_map_sku_from_packer)
         self.packer_mode_widget.extra_confirmed.connect(self._on_extra_confirmed)
+        self.packer_mode_widget.reopen_requested.connect(self._on_reopen_order)
         self.packer_mode_widget.extra_removed.connect(self._on_extra_removed)
         self.packer_mode_widget.end_session_requested.connect(self.end_session)
         self.packer_mode_widget.map_barcode_requested.connect(
@@ -728,6 +732,8 @@ class MainWindow(QMainWindow):
     def _on_worker_chosen(self, worker_id: str, name: str) -> None:
         self.current_worker_id = worker_id
         self.current_worker_name = name
+        if self.logic:
+            self.logic.set_worker(worker_id, name)
         self.sidebar.set_worker(name)
         logger.info(f"Logged in as: {name} ({worker_id})")
         self._leave_setup()
@@ -1307,6 +1313,8 @@ class MainWindow(QMainWindow):
             order_count = start_worker.order_count
             list_name = start_worker.list_name
 
+            self.logic.set_worker(self.current_worker_id, self.current_worker_name)
+
             # 6. Connect signals (must happen on main thread after moveToThread)
             self.logic.item_packed.connect(self._on_item_packed)
             self.logic.all_orders_complete.connect(self._on_all_orders_complete)
@@ -1508,15 +1516,13 @@ class MainWindow(QMainWindow):
                 _new_orders = [
                     o for o in _packed_orders if o not in self.logic.stats_recorded_orders
                 ]
-                _completed_orders = len(_new_orders)
                 _in_progress_orders = len(
                     self.logic.session_packing_state.get("in_progress", {})
                 )
-                _items_packed = sum(
-                    o.get("items_count", 0)
-                    for o in self.logic.completed_orders_metadata
+                _new_meta = [
+                    o for o in self.logic.completed_orders_metadata
                     if o["order_number"] in _new_orders
-                )
+                ]
 
                 _total_orders, _total_items = 0, 0
                 try:
@@ -1540,6 +1546,23 @@ class MainWindow(QMainWindow):
                 )
 
                 _duration_seconds = int((_end_time - _start_time).total_seconds())
+                _shares = orders_by_worker(_new_meta, self.current_worker_id, self.current_worker_name)
+                # Orders with no metadata (an old state file) go to whoever ends.
+                _loose = [n for n in _new_orders if not any(n in s["numbers"] for s in _shares)]
+                if _loose:
+                    _shares += orders_by_worker(
+                        [{"order_number": n} for n in _loose],
+                        self.current_worker_id, self.current_worker_name,
+                    )
+                if len(_shares) == 1:
+                    _shares[0]["seconds"] = _duration_seconds  # one packer: the whole run is theirs
+                elif not _shares and not self.logic.stats_recorded_orders:
+                    # Nothing packed yet: the run still counts for whoever ends it.
+                    _shares = [{
+                        "worker_id": self.current_worker_id, "worker_name": self.current_worker_name,
+                        "orders": 0, "items": 0, "seconds": _duration_seconds, "numbers": [],
+                    }]
+                _recorded: set[str] = set()
                 _stats_recorded = threading.Event()
 
                 # Capture non-Qt references for the closure
@@ -1601,50 +1624,50 @@ class MainWindow(QMainWindow):
                                 f"Failed to write minimal session summary fallback: {minimal_exc}"
                             )
 
-                    # 2. Record to stats
-                    try:
-                        _stats_mgr.record_packing(
-                            client_id=_client_id,
-                            session_id=_session_id,
-                            worker_id=_worker_id,
-                            orders_count=_completed_orders,
-                            items_count=_items_packed,
-                            metadata={
-                                "duration_seconds": _duration_seconds,
-                                "packing_list_name": os.path.basename(_pl_path_str),
-                                "started_at": _start_time.isoformat(),
-                                "completed_at": _end_time.isoformat(),
-                                "total_orders": _total_orders,
-                                "in_progress_orders": _in_progress_orders,
-                                "session_type": _session_type,
-                                "user_name": os.environ.get("USERNAME", "Unknown"),
-                                "worker_name": _worker_name,
-                                "pc_name": os.environ.get("COMPUTERNAME", "Unknown"),
-                            },
-                        )
-                        _stats_recorded.set()
-                        logger.info(
-                            f"Recorded {_completed_orders} orders, {_items_packed} items to stats"
-                        )
-                    except Exception:
-                        logger.exception("record_packing failed")
-
-                    # 3. Update worker stats. Only after the global stats took
-                    # these orders: stats_recorded_orders follows record_packing,
-                    # so a worker write without it would be repeated next End.
-                    try:
-                        if _worker_id and _stats_recorded.is_set():
-                            _worker_mgr.update_worker_stats(
-                                worker_id=_worker_id,
-                                sessions=1,
-                                orders=_completed_orders,
-                                items=_items_packed,
-                                duration_seconds=_duration_seconds,
+                    # 2 & 3. Record to stats, then worker stats, one share per
+                    # worker who packed. A worker's numbers are written only after
+                    # the global stats took those orders: what is recorded follows
+                    # record_packing, so a failed share is retried at the next End.
+                    for share in _shares:
+                        try:
+                            _stats_mgr.record_packing(
+                                client_id=_client_id,
                                 session_id=_session_id,
+                                worker_id=share["worker_id"],
+                                orders_count=share["orders"],
+                                items_count=share["items"],
+                                metadata={
+                                    "duration_seconds": share["seconds"],
+                                    "packing_list_name": os.path.basename(_pl_path_str),
+                                    "started_at": _start_time.isoformat(),
+                                    "completed_at": _end_time.isoformat(),
+                                    "total_orders": _total_orders,
+                                    "in_progress_orders": _in_progress_orders,
+                                    "session_type": _session_type,
+                                    "user_name": os.environ.get("USERNAME", "Unknown"),
+                                    "worker_name": share["worker_name"],
+                                    "pc_name": os.environ.get("COMPUTERNAME", "Unknown"),
+                                },
                             )
-                            logger.info(f"Updated worker stats for {_worker_name}")
-                    except Exception:
-                        logger.exception("update_worker_stats failed")
+                        except Exception:
+                            logger.exception("record_packing failed")
+                            continue
+                        _recorded.update(share["numbers"])
+                        _stats_recorded.set()
+                        logger.info(f"Recorded {share['orders']} orders, {share['items']} items to stats")
+                        try:
+                            if share["worker_id"]:
+                                _worker_mgr.update_worker_stats(
+                                    worker_id=share["worker_id"],
+                                    sessions=1,
+                                    orders=share["orders"],
+                                    items=share["items"],
+                                    duration_seconds=share["seconds"],
+                                    session_id=_session_id,
+                                )
+                                logger.info(f"Updated worker stats for {share['worker_name']}")
+                        except Exception:
+                            logger.exception("update_worker_stats failed")
 
                     # 4. Update session metadata
                     try:
@@ -1703,7 +1726,9 @@ class MainWindow(QMainWindow):
                         f"Session end writes had an error: {_end_worker.error}"
                     )
                 if _stats_recorded.is_set():
-                    _logic_ref.stats_recorded_orders = _packed_orders
+                    _logic_ref.stats_recorded_orders = list(
+                        dict.fromkeys(_logic_ref.stats_recorded_orders + [n for n in _packed_orders if n in _recorded])
+                    )
                     _logic_ref.schedule_save()  # _teardown_session waits for it
 
         except Exception as e:
@@ -1979,8 +2004,10 @@ class MainWindow(QMainWindow):
                 self._refresh_pages()
                 _beep(1000, 120)
             elif status == "ORDER_ALREADY_COMPLETED":
+                self._reopen_candidate = self.logic.matched_order(text)
                 self.packer_mode_widget.show_notification(
-                    _("Order {scan} is already packed", scan=text), "status_warning"
+                    _("Order {scan} is already packed", scan=text), "status_warning",
+                    action="reopen" if self._reopen_candidate else "",
                 )
                 self.flash_border("orange")
             elif status == "ORDER_AMBIGUOUS":
@@ -2113,6 +2140,66 @@ class MainWindow(QMainWindow):
             )
         self.packer_mode_widget.clear_screen_later(ORDER_CLEAR_MS)
         self._publish_progress()
+
+    def _on_reopen_order(self):
+        """The Reopen button beside "already packed"."""
+        logic, number = self.logic, self._reopen_candidate
+        if not logic or not number or logic.current_order_number or logic.writing_stopped:
+            return
+        label = order_label(number)
+        if not ConfirmDialog.ask(
+            self,
+            title=_("Reopen order {order}?", order=label),
+            body=_("It is removed from the packed orders and starts again from zero."),
+            verb=_("Reopen order"),
+        ) or self.logic is not logic:
+            self.packer_mode_widget.set_focus_to_scanner()
+            return
+
+        session_path, list_name = self.current_session_path, self.current_packing_list
+        work_dir = Path(self.current_work_dir)
+        # A publish still in flight would put the order back after we take it out.
+        publisher, self._progress_publisher = self._progress_publisher, None
+        failed: list[Exception] = []
+
+        def remove():
+            try:
+                if publisher is not None:
+                    publisher.close()
+                if self.lock_manager.owns_lock(work_dir) is not True:
+                    raise OSError("This PC cannot confirm that it still holds the list")
+                self.session_manager.remove_packed_order(session_path, list_name, number)
+            except Exception as error:
+                logger.exception(f"Could not reopen order {number}")
+                failed.append(error)
+
+        worker = SessionEndWorker(remove, self)
+        worker.start()
+        while not worker.wait(50):
+            QApplication.processEvents(QEventLoop.ExcludeUserInputEvents)
+        if self.logic is not logic:  # taken over while we waited
+            return
+        self._progress_publisher = ProgressPublisher(
+            self.session_manager, getattr(self, "registry_manager", None),
+            self.current_client_id, str(session_path), list_name,
+        )
+        if failed or not logic.reopen_order(number):
+            self.packer_mode_widget.show_notification(
+                _("Order {order} was not reopened. The server did not answer.", order=label),
+                "status_danger",
+            )
+        else:
+            self._reopen_candidate = None
+            self.packer_mode_widget.remove_order_from_history(number)
+            self.packer_mode_widget.update_session_progress(
+                len(logic.session_packing_state["completed_orders"]), len(logic.orders_data)
+            )
+            self._refresh_pages()
+            self._publish_progress()
+            self.packer_mode_widget.show_notification(
+                _("Order {order} reopened. Scan it to pack it again.", order=label), "status_info"
+            )
+        self.packer_mode_widget.set_focus_to_scanner()
 
     def _publish_progress(self):
         """Hand the session's packed and skipped orders to the publisher."""

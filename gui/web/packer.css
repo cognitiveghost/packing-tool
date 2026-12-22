@@ -96,6 +96,9 @@
 .feedback--warning { background: var(--status-warning); color: var(--on-accent); }
 .feedback--danger { background: var(--status-danger); color: var(--on-accent); }
 
+/* The band paints its own text white; the button keeps the page's. */
+.feedback .btn { flex: none; color: var(--text); }
+
 /* Wraps, never cut: a packer acts on this sentence. */
 .feedback__text {
   flex: 1;

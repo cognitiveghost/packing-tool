@@ -728,6 +728,14 @@ def detail_export_rows(details: dict | None) -> list[dict]:
     return rows
 
 
+def _shared_work(summary: dict) -> str:
+    """ "Ana (12), Boris (3)" when several people packed the list, else ""."""
+    workers = summary.get("workers") or []
+    if len(workers) < 2:
+        return ""
+    return ", ".join(f"{w.get('worker_name') or w.get('worker_id')} ({w.get('orders')})" for w in workers)
+
+
 def details_payload(
     entry: dict,
     details: dict | None = None,
@@ -738,6 +746,7 @@ def details_payload(
     query: str = "",
     stamp: str = "",
     open_key: str = "",
+    server_down: bool = False,
 ) -> dict[str, Any]:
     """The Session details page. `details` None is loading; `error` is frame 8f."""
     now = _now(now)
@@ -773,7 +782,7 @@ def details_payload(
     facts = [
         (_("Client"), client or NOTHING),
         (_("Packing list"), name or NOTHING),
-        (_("Worker"), worker),
+        (_("Worker"), _shared_work(summary) or worker),
         (_("PC"), pc or NOTHING),
         (_("Started"), _stamp(started)),
         (_("Completed"), _("Still packing") if live else _stamp(ended)),
@@ -796,6 +805,7 @@ def details_payload(
         "stamp": str(stamp),
         "facts": [{"label": label, "value": value} for label, value in facts],
         "canExport": False,
+        "canReopen": status == "completed" and bool(entry.get("work_dir")) and not open_key and not server_down,
         "query": str(query or ""),
     }
     if error:

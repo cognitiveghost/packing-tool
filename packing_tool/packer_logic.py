@@ -21,6 +21,7 @@ from PySide6.QtCore import QObject, Signal
 
 from packing_tool.async_state_writer import AsyncStateWriter
 from packing_tool.exceptions import PackingListInvalidError, PackingStateUnreadableError
+from packing_tool.session_stats import orders_by_worker
 from packing_tool.skip_reasons import clean_reason
 from packing_tool.timing import timed
 from shared.atomic_write import atomic_write_json
@@ -230,6 +231,9 @@ class PackerLogic(QObject):
         self.packing_list_name = None  # Name of the packing list being packed
         self.started_at = None  # Session start timestamp
         self.worker_pc = os.environ.get('COMPUTERNAME', 'Unknown')  # PC name
+        # Who is packing now; each completed order records them (set_worker).
+        self.worker_id: str | None = None
+        self.worker_name: str | None = None
 
         # Initialize session packing state with new structure
         # This will be populated when loading an existing state or starting new
@@ -522,6 +526,8 @@ class PackerLogic(QObject):
                             'extra_scans_count': item.get('extra_scans_count', 0),
                             'unknown_scans_count': item.get('unknown_scans_count', 0),
                             'time_to_first_scan_seconds': item.get('time_to_first_scan_seconds'),
+                            'worker_id': item.get('worker_id'),
+                            'worker_name': item.get('worker_name'),
                         }
                         self.completed_orders_metadata.append(metadata)
 
@@ -898,6 +904,8 @@ class PackerLogic(QObject):
             "duration_seconds": duration_seconds,
             "items_count": items_count,
             "items": copy.deepcopy(self.current_order_items_scanned),
+            "worker_id": self.worker_id,
+            "worker_name": self.worker_name,
             # 1.7 per-order counters
             "corrections": self.current_order_corrections,
             "extra_scans_count": self.current_order_extra_scan_count,
@@ -1009,6 +1017,33 @@ class PackerLogic(QObject):
     def order_collisions(self) -> list[list[str]]:
         """Groups of orders that scan as the same number."""
         return list(self._order_collisions.values())
+
+    def set_worker(self, worker_id: str | None, worker_name: str | None) -> None:
+        """Orders completed from now on are theirs."""
+        self.worker_id, self.worker_name = worker_id, worker_name
+
+    def matched_order(self, scanned_text: str) -> str | None:
+        """The order a scan names, when it names exactly one."""
+        normalized = self._normalize_order_number(scanned_text)
+        if normalized in self._order_collisions:
+            return None
+        return self._normalized_order_lookup.get(normalized)
+
+    def reopen_order(self, order_number: str) -> bool:
+        """Make a packed order unpacked again; its next scan starts from zero.
+
+        stats_recorded_orders keeps it, so packing it again is not counted
+        twice. False when it was not packed.
+        """
+        completed = self.session_packing_state['completed_orders']
+        if order_number not in completed:
+            return False
+        completed.remove(order_number)
+        self.completed_orders_metadata = [
+            o for o in self.completed_orders_metadata if o.get('order_number') != order_number
+        ]
+        self.save_state()  # a write that fails is retried, with the banner up
+        return True
 
     def colliding_orders(self, scanned_text: str) -> list[str]:
         """The orders a scan could mean, when there is more than one."""
@@ -1962,6 +1997,13 @@ class PackerLogic(QObject):
             for num in self.session_packing_state.get('skipped_orders', [])
         ]
 
+        # Who the list is filed under: whoever packed most of it, not whoever
+        # pressed End. Ties, and orders from before this was recorded, go to the latter.
+        workers = orders_by_worker(orders_with_timing, worker_id, worker_name)
+        if workers:
+            top = max(workers, key=lambda w: (w["orders"], w["worker_id"] == worker_id))
+            worker_id, worker_name = top["worker_id"], top["worker_name"]
+
         # Build unified session summary
         summary = {
             # Metadata
@@ -1974,6 +2016,7 @@ class PackerLogic(QObject):
             # Ownership
             "worker_id": worker_id,
             "worker_name": worker_name if worker_name else "Unknown",
+            "workers": workers,
             "pc_name": self.worker_pc,
 
             # Timing

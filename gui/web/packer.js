@@ -31,6 +31,7 @@ function renderFeedback() {
   els.feedbackText.textContent = fb.text || "";
   els.feedbackRaw.textContent = fb.raw || "";
   els.feedbackRawBox.hidden = !fb.raw;
+  els.feedbackReopen.hidden = fb.action !== "reopen";
   els.feedback.className = "feedback" + (fb.role ? " feedback--" + fb.role : "");
 }
 
@@ -320,6 +321,7 @@ const ACTIONS = {
   mapBarcode: function (btn, bridge) { bridge.mapBarcode(btn.dataset.sku); },
   keep: function (btn, bridge) { bridge.keepExtra(btn.dataset.sku); },
   remove: function (btn, bridge) { bridge.removeExtra(btn.dataset.sku); },
+  reopen: function (btn, bridge) { bridge.reopenOrder(); },
   endSession: function (btn, bridge) { bridge.endSession(); },
   exitPacking: function (btn, bridge) { bridge.exitPacking(); },
   answerYes: function (btn, bridge) { bridge.answerQuestion(true); },
@@ -342,6 +344,7 @@ const IDS = {
   themeVars: "theme-vars", root: "pm", docMain: "doc-main",
   feedback: "feedback", feedbackText: "feedback-text",
   feedbackRaw: "feedback-raw", feedbackRawBox: "feedback-raw-box",
+  feedbackReopen: "feedback-reopen",
   banner: "banner", bannerChips: "banner-chips", bannerNotes: "banner-notes",
   bannerNotesText: "banner-notes-text", bannerRepeat: "banner-repeat",
   listEmpty: "list-empty", listHead: "list-head", listScroll: "list-scroll",

@@ -1,0 +1,171 @@
+"""Reopening a packed order, and crediting each order to who packed it."""
+
+import json
+from pathlib import Path
+
+import pytest
+from test_save_retry import open_list, share  # noqa: F401 -- fixtures
+
+from gui.sessions_payload import details_payload
+from packing_tool.session_stats import orders_by_worker
+
+
+def _info(window):
+    path = f"{window.current_session_path}/session_info.json"
+    with open(path, encoding="utf-8") as handle:
+        return json.load(handle)
+
+
+def _published(window):
+    window.session_manager.update_session_metadata(
+        window.current_session_path, "DHL_Orders", "completed", completed_orders=["ORD-1"]
+    )
+
+
+@pytest.fixture
+def confirmed(monkeypatch):
+    asked = []
+    answer = {"value": True}
+    monkeypatch.setattr(
+        "gui.main_window.ConfirmDialog.ask", lambda *_a, **kwargs: asked.append(kwargs) or answer["value"]
+    )
+    return asked, answer
+
+
+# --- reopen ------------------------------------------------------------------
+
+
+def test_scanning_a_packed_order_offers_to_reopen_it(open_list):  # noqa: F811
+    window, _logic = open_list
+    window.on_scanner_input("ORD-1")
+    assert window.packer_mode_widget.bridge.feedback["action"] == "reopen"
+    window.on_scanner_input("NOPE")
+    assert window.packer_mode_widget.bridge.feedback["action"] == ""
+
+
+def test_reopening_takes_the_order_out_for_shopify_too(open_list, confirmed):  # noqa: F811
+    window, logic = open_list
+    assert window.lock_manager.acquire_lock("TESTCL", Path(window.current_work_dir))[0]
+    _published(window)
+    window.on_scanner_input("ORD-1")
+
+    window.packer_mode_widget.bridge.reopenOrder()
+
+    block = _info(window)["packing_progress"]["DHL_Orders"]
+    assert block["completed_orders"] == []
+    assert block["status"] == "in_progress"
+    assert logic.session_packing_state["completed_orders"] == []
+    assert logic.completed_orders_metadata == []
+    _items, status = logic.start_order_packing("ORD-1")
+    assert status == "ORDER_LOADED"
+    assert [row["packed"] for row in logic.current_order_state] == [0]
+
+
+def test_saying_no_changes_nothing(open_list, confirmed):  # noqa: F811
+    window, logic = open_list
+    _published(window)
+    confirmed[1]["value"] = False
+    window.on_scanner_input("ORD-1")
+
+    window.packer_mode_widget.bridge.reopenOrder()
+
+    assert _info(window)["packing_progress"]["DHL_Orders"]["completed_orders"] == ["ORD-1"]
+    assert logic.session_packing_state["completed_orders"] == ["ORD-1"]
+
+
+def test_an_order_stays_packed_when_shopify_cannot_be_told(open_list, confirmed, monkeypatch):  # noqa: F811
+    window, logic = open_list
+    _published(window)
+
+    def _down(*_args):
+        raise OSError("share is down")
+
+    monkeypatch.setattr(window.session_manager, "remove_packed_order", _down)
+    window.on_scanner_input("ORD-1")
+
+    window.packer_mode_widget.bridge.reopenOrder()
+
+    assert logic.session_packing_state["completed_orders"] == ["ORD-1"]
+    assert window.packer_mode_widget.bridge.feedback["role"] == "danger"
+
+
+def test_a_list_taken_over_is_not_reopened(open_list, confirmed, monkeypatch):  # noqa: F811
+    window, logic = open_list
+    _published(window)
+    monkeypatch.setattr(window.lock_manager, "owns_lock", lambda *_a: False)
+    window.on_scanner_input("ORD-1")
+
+    window.packer_mode_widget.bridge.reopenOrder()
+
+    assert _info(window)["packing_progress"]["DHL_Orders"]["completed_orders"] == ["ORD-1"]
+    assert logic.session_packing_state["completed_orders"] == ["ORD-1"]
+
+
+def test_an_order_counted_once_is_not_counted_again_after_reopening(open_list, confirmed):  # noqa: F811
+    _window, logic = open_list
+    logic.stats_recorded_orders = ["ORD-1"]
+    assert logic.reopen_order("ORD-1") is True
+    assert logic.stats_recorded_orders == ["ORD-1"]
+    assert logic.reopen_order("ORD-1") is False
+
+
+def test_a_finished_list_offers_reopen_on_its_details():
+    entry = {"session_id": "s", "packing_list_name": "a", "status": "completed", "work_dir": "w"}
+    assert details_payload(entry)["canReopen"] is True
+    assert details_payload(entry, open_key="x|y")["canReopen"] is False
+    assert details_payload(entry, server_down=True)["canReopen"] is False
+    assert details_payload({**entry, "status": "incomplete"})["canReopen"] is False
+
+
+# --- worker credit -----------------------------------------------------------
+
+
+def test_orders_group_by_who_packed_them():
+    orders = [
+        {"order_number": "1", "worker_id": "a", "worker_name": "Ana", "items_count": 2, "duration_seconds": 30},
+        {"order_number": "2", "worker_id": "b", "worker_name": "Boris", "items_count": 1, "duration_seconds": 10},
+        {"order_number": "3", "items_count": 4},
+    ]
+    groups = orders_by_worker(orders, "b", "Boris")
+    assert [(g["worker_id"], g["orders"], g["items"], g["seconds"]) for g in groups] == [
+        ("a", 1, 2, 30),
+        ("b", 2, 5, 10),
+    ]
+
+
+def test_each_packer_is_credited_and_not_whoever_ends(open_list, monkeypatch):  # noqa: F811
+    window, logic = open_list
+    logic.completed_orders_metadata[0].update(worker_id="ana", worker_name="Ana")
+    logic.set_worker("boris", "Boris")
+    logic.start_order_packing("ORD-2")
+    logic.process_sku_scan("SKU-2")
+    logic.clear_current_order()
+    logic.set_worker("vera", "Vera")
+    window.current_worker_id, window.current_worker_name = "vera", "Vera"
+    recorded, credited = [], []
+    monkeypatch.setattr(
+        window.stats_manager, "record_packing",
+        lambda **kw: recorded.append((kw["worker_id"], kw["orders_count"])),
+    )
+    monkeypatch.setattr(
+        window.worker_manager, "update_worker_stats",
+        lambda **kw: credited.append((kw["worker_id"], kw["orders"])),
+    )
+    summary_path = f"{window.current_work_dir}/session_summary.json"
+
+    window.end_session()
+
+    assert recorded == credited == [("ana", 1), ("boris", 1)]
+    with open(summary_path, encoding="utf-8") as handle:
+        summary = json.load(handle)
+    assert [w["worker_id"] for w in summary["workers"]] == ["ana", "boris"]
+    assert summary["worker_id"] != "vera"
+
+
+def test_the_worker_survives_a_restart(open_list, packer_logic_factory):  # noqa: F811
+    window, logic = open_list
+    logic.completed_orders_metadata[0].update(worker_id="ana", worker_name="Ana")
+    logic.save_state()
+    again = packer_logic_factory("TESTCL", window.current_work_dir)
+    again.load_packing_list_json(f"{window.current_session_path}/packing_lists/DHL_Orders.json")
+    assert again.completed_orders_metadata[0]["worker_name"] == "Ana"

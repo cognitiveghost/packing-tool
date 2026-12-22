@@ -93,6 +93,27 @@ class SessionManager:
         # 6. Return work directory path
         return work_dir
 
+    def remove_packed_order(self, session_path: str, packing_list_name: str, order_number: str):
+        """Take a reopened order out of what Shopify reads as packed.
+
+        update_session_metadata only ever adds. Unlike it, this raises when the
+        file cannot be rewritten: the order must not reopen here and stay packed there.
+        """
+        session_info_file = Path(session_path) / SESSION_INFO_FILE
+        if not session_info_file.exists():
+            return
+        lock_path = session_info_file.with_name(SESSION_INFO_FILE + ".lock")
+        with open(lock_path, "a+") as lock_handle, locked_file(lock_handle):
+            with open(session_info_file, 'r', encoding='utf-8') as f:
+                session_info = json.load(f)
+            block = session_info.get('packing_progress', {}).get(packing_list_name)
+            if not block or order_number not in block.get('completed_orders', []):
+                return
+            block['completed_orders'] = [o for o in block['completed_orders'] if o != order_number]
+            block['status'] = 'in_progress'
+            block['updated_at'] = get_current_timestamp()
+            atomic_write_json(session_info_file, session_info, indent=2, ensure_ascii=False)
+
     def update_session_metadata(
         self,
         session_path: str,

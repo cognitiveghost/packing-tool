@@ -103,6 +103,7 @@ class PackerModeWidget(QWidget):
     extra_confirmed = Signal(str)  # normalized_sku
     extra_removed = Signal(str)  # normalized_sku
     end_session_requested = Signal()  # P8's primary action
+    reopen_requested = Signal()  # beside "already packed"
     map_barcode_requested = Signal(str)  # raw barcode from an unmatched scan
     manual_confirm_requested = Signal(str)  # a row's SKU, confirmed by hand (not a scan)
 
@@ -120,6 +121,7 @@ class PackerModeWidget(QWidget):
 
         self._feedback_text = _("Scan an order barcode")
         self._feedback_role = "info"
+        self._feedback_action = ""
         self._raw_scan = ""
         self._items = []
         self._rows = []
@@ -157,6 +159,7 @@ class PackerModeWidget(QWidget):
         self.bridge.removeExtraRequested.connect(self._on_extra_removed)
         self.bridge.mapBarcodeRequested.connect(self._on_map_barcode)
         self.bridge.endSessionRequested.connect(self.end_session_requested.emit)
+        self.bridge.reopenRequested.connect(self.reopen_requested.emit)
         self.bridge.exitPackingRequested.connect(self.exit_packing_mode.emit)
         self.bridge.questionAnswered.connect(self._on_question_answered)
         self.bridge.skipAnswered.connect(self._on_skip_answered)
@@ -549,7 +552,7 @@ class PackerModeWidget(QWidget):
             }
         )
 
-    def show_notification(self, text: str, role: str):
+    def show_notification(self, text: str, role: str, action: str = ""):
         """Show the scan outcome in the document's feedback band.
 
         Args:
@@ -561,6 +564,7 @@ class PackerModeWidget(QWidget):
                 existed.
         """
         self._feedback_text = text
+        self._feedback_action = action if text else ""
         self._feedback_role = (
             "" if role == "transparent" or not text else role.removeprefix("status_")
         )
@@ -707,7 +711,9 @@ class PackerModeWidget(QWidget):
         self.bridge.set_unsaved(self._unsaved)
 
     def _push_feedback(self):
-        self.bridge.set_feedback(self._feedback_text, self._feedback_role, self._raw_scan)
+        self.bridge.set_feedback(
+            self._feedback_text, self._feedback_role, self._raw_scan, self._feedback_action
+        )
 
     def add_order_to_history(self, order_number: str, status: str = ""):
         """Add an order to the top of the session's history.
@@ -727,6 +733,11 @@ class PackerModeWidget(QWidget):
                 "status": "skipped" if status == "[SKIPPED]" else "complete",
             },
         )
+        self.bridge.set_history(self._history)
+
+    def remove_order_from_history(self, order_number: str):
+        """A reopened order is no longer packed."""
+        self._history = [h for h in self._history if h["order"] != str(order_number)]
         self.bridge.set_history(self._history)
 
     # [B] Feature B ────────────────────────────────────────────────────────────

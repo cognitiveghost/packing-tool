@@ -737,6 +737,7 @@ function renderDetails() {
   els.dChip.replaceChildren(chip(d));
   els.dWhy.textContent = d.setBy + " · " + d.why;
   els.dWhy.title = els.dWhy.textContent;
+  show(els.dReopen, !!d.canReopen);
   els.dExport.disabled = !d.canExport;
   els.dExport.title = ready && !d.canExport ? t("No order data to export") : "";
 
@@ -821,6 +822,7 @@ const ACTIONS = {
   exportXlsx: function (bridge) { view.exportOpen = false; renderPane(); bridge.exportSessions("xlsx"); },
   closeDetails: function (bridge) { bridge.closeDetails(); },
   retryDetails: function (bridge) { bridge.retryDetails(); },
+  reopenList: function (bridge) { bridge.reopenList(); },
   exportDetails: function (bridge) { bridge.exportDetails(); },
   clearDetailsFilter: function (bridge) { els.dQuery.value = ""; bridge.setDetailsFilter(""); },
   expandAll: function (bridge) {
@@ -912,7 +914,7 @@ const IDS = {
   pChip: "p-chip", pId: "p-id", pList: "p-list", pWhy: "p-why", pOrders: "p-orders",
   pFill: "p-fill", pOrdersNote: "p-orders-note", pFacts: "p-facts", pNote: "p-note",
   pNoteText: "p-note-text", pAction: "p-action", pDetails: "p-details",
-  dId: "d-id", dChip: "d-chip", dWhy: "d-why", dExport: "d-export",
+  dId: "d-id", dChip: "d-chip", dWhy: "d-why", dExport: "d-export", dReopen: "d-reopen",
   dError: "d-error", dErrorPath: "d-error-path", dErrorCause: "d-error-cause",
   dLive: "d-live", dLivePc: "d-live-pc", dLiveStamp: "d-live-stamp",
   dFacts: "d-facts", dLoading: "d-loading", dReady: "d-ready", dCards: "d-cards",
