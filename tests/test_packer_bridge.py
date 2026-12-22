@@ -857,6 +857,30 @@ def test_6e_an_unmatched_scan_is_a_no_match_row_that_only_maps(page, qtbot):
     assert caught.args == ["4006381333931"]
 
 
+def test_unmatched_scans_are_one_line_until_asked_for(page, qtbot):
+    view, bridge = page
+    bridge.set_items([_row()] + unknown_rows(["111", "222", "333"]))
+    codes = (
+        "Array.from(document.querySelectorAll('.sku-row--unknown .sku-row__code'))"
+        ".map(c => c.textContent)"
+    )
+    _until_js(qtbot, view, "document.querySelectorAll('.sku-row--unknown').length === 1")
+    assert _eval(qtbot, view, codes) == ["333"]
+    toggle = "document.querySelector('[data-action=toggleUnknown]')"
+    assert _eval(qtbot, view, toggle + ".textContent") == "Show all (3)"
+
+    view.page().runJavaScript(toggle + ".click()")
+    _until_js(qtbot, view, "document.querySelectorAll('.sku-row--unknown').length === 3")
+    assert _eval(qtbot, view, codes) == ["333", "222", "111"]
+    assert _eval(qtbot, view, toggle + ".textContent") == "Show last only"
+
+    # A later order starts collapsed again.
+    bridge.set_items([_row()])
+    _until_js(qtbot, view, "document.querySelectorAll('.sku-row--unknown').length === 0")
+    bridge.set_items([_row()] + unknown_rows(["444", "555"]))
+    _until_js(qtbot, view, "document.querySelectorAll('.sku-row--unknown').length === 1")
+
+
 def test_6f_the_question_shows_and_each_button_answers(page, qtbot):
     view, bridge = page
     assert _eval(qtbot, view, "document.getElementById('question').hidden") is True

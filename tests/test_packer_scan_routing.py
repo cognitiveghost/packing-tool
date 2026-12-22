@@ -131,3 +131,18 @@ def test_the_last_order_shows_session_complete_and_the_held_reset_keeps_it(packi
     qtbot.waitUntil(lambda: bool(widget.bridge.sessionEnd), timeout=2000)
     qtbot.wait(150)  # past ORDER_CLEAR_MS: the order's reset must not wipe the panel
     assert widget.bridge.sessionEnd
+
+
+def test_reopening_an_order_left_with_an_extra_shows_the_extra_again(packing):
+    window, logic = packing
+    widget = window.packer_mode_widget
+    _scan(window, "ORD-1", "SKU-A", "SKU-A", "SKU-B")  # all packed, one extra
+    assert logic.current_order_number == "ORD-1"
+
+    window.switch_to_session_view()
+    _scan(window, "ORD-1")
+
+    assert [e["label"] for e in widget.bridge.extras] == ["SKU-A"]
+    assert _feedback(window) == ("Review the extra items before this order can close", "warning")
+    window._on_extra_removed(normalize_sku("SKU-A"))
+    assert "ORD-1" in logic.session_packing_state["completed_orders"]

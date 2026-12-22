@@ -91,6 +91,16 @@ function unknownRow(r) {
   return row;
 }
 
+// Stray scans happen: one line, the latest, until the packer asks for the rest.
+function renderUnmatched(rows) {
+  if (rows.length < 2) state.allUnknown = false;
+  const shown = state.allUnknown ? rows.slice().reverse() : rows.slice(-1);
+  shown.forEach(function (r) { els.unmatched.appendChild(unknownRow(r)); });
+  if (rows.length < 2) return;
+  const label = state.allUnknown ? t("Show last only") : t("Show all ({count})", {count: rows.length});
+  els.unmatched.firstChild.appendChild(button(label, "toggleUnknown", "ghost"));
+}
+
 function benchCard(r, qty, cls) {
   const card = el("div", "bench-card" + cls);
   card.appendChild(el("span", "bench-card__qty", String(qty)));
@@ -212,13 +222,8 @@ function renderItems() {
   const rows = state.bridge.items || [];
   els.skuList.textContent = "";
   els.unmatched.textContent = "";
-  rows.forEach(function (r) {
-    if (r.state === "unknown") {
-      els.unmatched.appendChild(unknownRow(r));
-      return;
-    }
-    els.skuList.appendChild(itemRow(r));
-  });
+  lines().forEach(function (r) { els.skuList.appendChild(itemRow(r)); });
+  renderUnmatched(rows.filter(function (r) { return r.state === "unknown"; }));
   renderBench(lines());
   renderTiles(lines());
   renderCount();
@@ -418,6 +423,10 @@ const ACTIONS = {
   force: function (btn, bridge) { bridge.forceItem(Number(btn.dataset.row)); },
   map: function (btn, bridge) { bridge.mapSku(btn.dataset.sku); },
   mapBarcode: function (btn, bridge) { bridge.mapBarcode(btn.dataset.sku); },
+  toggleUnknown: function () {
+    state.allUnknown = !state.allUnknown;
+    renderItems();
+  },
   keep: function (btn, bridge) { bridge.keepExtra(btn.dataset.sku); },
   remove: function (btn, bridge) { bridge.removeExtra(btn.dataset.sku); },
   reopen: function (btn, bridge) { bridge.reopenOrder(); },

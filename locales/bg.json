@@ -334,6 +334,8 @@
   "Sessions, packing lists and SKU mapping all belong to one client.": "Сесиите, списъците за опаковане и съпоставянето на SKU принадлежат към един клиент.",
   "Set by a person": "Зададено от човек",
   "Set by the system": "Зададено от системата",
+  "Show all ({count})": "Покажи всички ({count})",
+  "Show last only": "Само последното",
   "Showing {shown} of {total} recorded orders": "Показани са {shown} от {total} записани поръчки",
   "Signed-in worker": "Влязъл работник",
   "Simulate scan": "Симулирай сканиране",

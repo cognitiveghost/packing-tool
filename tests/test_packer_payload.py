@@ -260,7 +260,8 @@ def test_an_unmatched_scan_becomes_a_row_that_offers_only_mapping():
 
 def test_the_same_barcode_scanned_twice_is_one_row_to_map():
     rows = unknown_rows(["999", "888", "999", " 999 ", ""])
-    assert [r["sku"] for r in rows] == ["999", "888"]
+    # Last scanned comes last: the page shows that one.
+    assert [r["sku"] for r in rows] == ["888", "999"]
 
 
 def test_unknown_rows_carry_every_key_an_item_row_does():

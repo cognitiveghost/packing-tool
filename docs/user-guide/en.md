@@ -90,7 +90,7 @@ Two warnings look alike, but they mean different things.
 
 ![Packer Mode with the Extra panel under the items, showing a SKU scanned again with Keep and Remove](img/en/packer-extra.png)
 
-**No match** means the barcode is not an item of this order, and the SKU mapping does not turn it into one. The banner says **Unknown SKU 0000000000000 — scan again or map it**, and the scan appears as a row marked **No match** with the text **Not a SKU or barcode this client knows**.
+**No match** means the barcode is not an item of this order, and the SKU mapping does not turn it into one. The banner says **Unknown SKU 0000000000000 — scan again or map it**, and the scan appears as a row marked **No match** with the text **Not a SKU or barcode this client knows**. Only the latest unmatched code is shown. **Show all** lists the others.
 
 1. Look at the product. If it is the wrong product, or a product from another order, set it aside.
 2. If it is an item of this order, but its barcode is not in the mapping, click **Map barcode…** on the row. Add the barcode in Part 2, "Map a SKU from Packer Mode". Then scan the item again.

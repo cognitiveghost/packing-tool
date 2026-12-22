@@ -88,7 +88,7 @@ def item_rows(
 
 
 def unknown_rows(scans: list[str]) -> list[dict[str, Any]]:
-    """One row per unmatched scan, in scan order, each barcode once.
+    """One row per unmatched barcode, the last scanned one last.
 
     PackerLogic.unknown_scans appends every scan in this order that matched no
     item and no mapping. The same wrong barcode scanned three times is one
@@ -99,8 +99,11 @@ def unknown_rows(scans: list[str]) -> list[dict[str, Any]]:
     seen: list[str] = []
     for scan in scans or []:
         text = str(scan).strip()
-        if text and text not in seen:
-            seen.append(text)
+        if not text:
+            continue
+        if text in seen:
+            seen.remove(text)
+        seen.append(text)
     return [
         {
             "row": -1,

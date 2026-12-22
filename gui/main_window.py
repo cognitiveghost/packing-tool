@@ -2071,6 +2071,16 @@ class MainWindow(QMainWindow):
         else:
             switch()
 
+    def _restore_extras(self):
+        """An order left with extras comes back with them: they still hold it open."""
+        if not self.logic.current_extra_items:
+            return
+        self.packer_mode_widget.show_extras_panel(self.logic.current_extra_items)
+        if all(s["packed"] >= s["required"] for s in self.logic.current_order_state):
+            self.packer_mode_widget.show_notification(
+                _("Review the extra items before this order can close"), "status_warning"
+            )
+
     def on_scanner_input(self, text: str, confirmation_method: str = "scanned"):
         """
         Handles input from the barcode scanner in Packer Mode.
@@ -2108,6 +2118,7 @@ class MainWindow(QMainWindow):
                     ),
                     "status_info",
                 )
+                self._restore_extras()
                 completed = len(
                     self.logic.session_packing_state.get("completed_orders", [])
                 )
