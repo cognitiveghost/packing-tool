@@ -42,6 +42,24 @@ _GROUPS = (
 _LIST_FAILED = N_("Packing list could not be loaded")
 _OPEN_FAILED = N_("Session could not be opened")
 
+# A packing list's keys and columns, in words a packer can read.
+_FIELD_NAMES = {
+    "order_number": N_("order number"),
+    "items": N_("items"),
+    "courier": N_("courier"),
+    "sku": N_("SKU"),
+    "quantity": N_("quantity"),
+    "product_name": N_("product name"),
+}
+
+
+def _readable(names: list) -> str:
+    words = []
+    for name in names:
+        key = str(name).lower()
+        words.append(_(_FIELD_NAMES[key]) if key in _FIELD_NAMES else str(name).replace("_", " "))
+    return ", ".join(words)
+
 
 def _item_state(packed: int, required: int) -> str:
     if packed >= required:
@@ -259,25 +277,41 @@ def start_failure(error: Exception, list_name: str) -> tuple[str, str]:
             ),
         )
     if isinstance(error, PackingListInvalidError):
-        missing = ", ".join(error.missing)
-        found = ", ".join(error.found) or _("nothing")
+        missing = _readable(error.missing)
+        found = _readable(error.found) or _("nothing")
         if error.kind == "column":
             text = _(
-                "{list_name} has no {missing} column. Found: {found}.",
+                "{list_name} has no {missing} column. Columns in the list: {found}. "
+                "Create the list again in Fulfilment Tool.",
                 list_name=list_name, missing=missing, found=found,
             )
             return _(_LIST_FAILED), text
         text = _(
-            "{list_name} has an order with no {missing}. Found: {found}.",
+            "{list_name} has an order with no {missing}. That order has: {found}. "
+            "Create the list again in Fulfilment Tool.",
             list_name=list_name, missing=missing, found=found,
         )
         return _(_LIST_FAILED), text
     if isinstance(error, FileNotFoundError):
-        text = _("{list_name} is no longer in the session's folder.", list_name=list_name)
+        text = _(
+            "{list_name} is no longer in the session's folder. Refresh Sessions and pick it again.",
+            list_name=list_name,
+        )
         return _(_LIST_FAILED), text
-    if isinstance(error, ValueError):  # json.JSONDecodeError is one
-        # Backend detail stays English (rule 4); only the framing is translated.
-        text = _("{list_name} could not be read: {error}.", list_name=list_name, error=error)
+    if isinstance(error, OSError):
+        text = _(
+            "{list_name} could not be read. Check the connection to the server and open it again.",
+            list_name=list_name,
+        )
+        return _(_LIST_FAILED), text
+    # json.JSONDecodeError is a ValueError. The detail is in the log: it is
+    # English and full of key names, no help to a packer.
+    if isinstance(error, ValueError | KeyError | TypeError):
+        text = _(
+            "{list_name} could not be read. The file is missing or damaged. "
+            "Create the list again in Fulfilment Tool.",
+            list_name=list_name,
+        )
         return _(_LIST_FAILED), text
     return _(_OPEN_FAILED), str(error)
 

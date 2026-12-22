@@ -161,7 +161,10 @@ def test_a_failed_start_is_shown_in_the_page_and_not_in_a_message_box(
     assert seen[0] == "opening" and seen[-1] == "failed"
     session = bridge.session
     assert session["title"] == "Packing list could not be loaded"
-    assert session["text"] == "DHL_Orders has an order with no courier. Found: items, order_number."
+    assert session["text"] == (
+        "DHL_Orders has an order with no courier. That order has: items, order number. "
+        "Create the list again in Fulfilment Tool."
+    )
     assert session["list"] == "DHL_Orders"
     assert main_window.logic is None
     assert main_window.current_work_dir is None

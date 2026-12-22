@@ -318,8 +318,7 @@ class ProfileManager:
             }
 
             packer_config_path = client_dir / "packer_config.json"
-            with open(packer_config_path, 'w', encoding='utf-8') as f:
-                json.dump(default_packer_config, f, indent=2, ensure_ascii=False)
+            atomic_write_json(packer_config_path, default_packer_config)
 
             logger.debug(f"Created packer_config: {packer_config_path}")
 
@@ -331,8 +330,7 @@ class ProfileManager:
             }
 
             client_config_path = client_dir / "client_config.json"
-            with open(client_config_path, 'w', encoding='utf-8') as f:
-                json.dump(client_config, f, indent=2, ensure_ascii=False)
+            atomic_write_json(client_config_path, client_config)
 
             logger.debug(f"Created client_config: {client_config_path}")
 
@@ -420,8 +418,7 @@ class ProfileManager:
             config['updated_by'] = os.environ.get('COMPUTERNAME', 'Unknown')
 
             # Save new config
-            with open(packer_config_path, 'w', encoding='utf-8') as f:
-                json.dump(config, f, indent=2, ensure_ascii=False)
+            atomic_write_json(packer_config_path, config)
 
             # Invalidate cache
             cache_key = f"config_{client_id}"

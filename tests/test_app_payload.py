@@ -218,23 +218,28 @@ def test_start_failure_names_the_missing_field_and_what_was_found():
     error = PackingListInvalidError("x", ["courier"], ["items", "order_number"], "field")
     assert start_failure(error, "DHL_Orders") == (
         "Packing list could not be loaded",
-        "DHL_Orders has an order with no courier. Found: items, order_number.",
+        ("DHL_Orders has an order with no courier. That order has: items, order number. "
+        "Create the list again in Fulfilment Tool."),
     )
 
 
 def test_start_failure_names_a_missing_column():
     error = PackingListInvalidError("x", ["Quantity"], ["Order_Number", "SKU"], "column")
     assert start_failure(error, "DHL_Orders")[1] == (
-        "DHL_Orders has no Quantity column. Found: Order_Number, SKU."
+        "DHL_Orders has no quantity column. Columns in the list: order number, SKU. "
+        "Create the list again in Fulfilment Tool."
     )
 
 
 def test_start_failure_for_the_other_errors():
     assert start_failure(ValueError("bad JSON at line 3"), "L") == (
-        "Packing list could not be loaded", "L could not be read: bad JSON at line 3.",
+        "Packing list could not be loaded",
+        ("L could not be read. The file is missing or damaged. "
+        "Create the list again in Fulfilment Tool."),
     )
     assert start_failure(FileNotFoundError("gone"), "L") == (
-        "Packing list could not be loaded", "L is no longer in the session's folder.",
+        "Packing list could not be loaded",
+        "L is no longer in the session's folder. Refresh Sessions and pick it again.",
     )
     title, text = start_failure(PackingStateUnreadableError("state.json: boom"), "L")
     assert title == "Saved progress could not be read"
@@ -244,4 +249,21 @@ def test_start_failure_for_the_other_errors():
     )
     assert start_failure(RuntimeError("Locked by PACK-02"), "L") == (
         "Session could not be opened", "Locked by PACK-02",
+    )
+
+
+def test_no_load_error_shows_a_raw_key_name():
+    errors = [
+        PackingListInvalidError("x", ["order_number", "courier"], ["ship_to_name"], "field"),
+        PackingListInvalidError("x", ["Order_Number", "Product_Name"], [], "column"),
+        KeyError("order_number"),
+        ValueError("Missing order_number"),
+    ]
+    for error in errors:
+        assert "_" not in start_failure(error, "L")[1]
+
+
+def test_a_share_error_does_not_tell_the_packer_to_recreate_the_list():
+    assert start_failure(PermissionError("locked"), "L")[1] == (
+        "L could not be read. Check the connection to the server and open it again."
     )

@@ -119,24 +119,14 @@ class SessionRegistryManager:
         """
         Load registry from disk.
 
-        Returns an empty registry structure if the file is missing or corrupt.
+        A missing file is an empty registry. A file that cannot be read raises
+        OSError: an empty answer showed an empty Sessions page, as if the
+        client had no sessions.
         """
-        path = self._get_registry_path(client_id)
-        try:
-            if path.exists():
-                with open(path, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-                if isinstance(data, dict) and data.get("version") == self.REGISTRY_VERSION:
-                    return data
-                logger.warning(
-                    f"Registry for client {client_id} has unexpected version/format, using empty."
-                )
-        except Exception as e:
-            logger.warning(f"Could not read registry for client {client_id}: {e}")
-        return self._empty_registry(client_id)
+        return self._read_for_update(client_id)
 
     def _read_for_update(self, client_id: str) -> dict:
-        """read_registry() for a locked read-modify-write.
+        """The one registry read, also used for a locked read-modify-write.
 
         Retries a failed read, then raises: an empty registry returned here would
         be written back over every entry (AUDIT-02-5). Missing means empty.
@@ -144,11 +134,13 @@ class SessionRegistryManager:
         path = self._get_registry_path(client_id)
         for attempt in range(REGISTRY_READ_ATTEMPTS):
             try:
-                if not path.exists():
-                    return self._empty_registry(client_id)
+                # Not path.exists(): on Python 3.14 it answers False for any
+                # OSError, a network blip included.
                 with open(path, "r", encoding="utf-8") as f:
                     data = json.load(f)
                 break
+            except FileNotFoundError:
+                return self._empty_registry(client_id)
             except (OSError, ValueError) as e:
                 if attempt == REGISTRY_READ_ATTEMPTS - 1:
                     raise OSError(f"Registry for client {client_id} could not be read: {e}") from e
