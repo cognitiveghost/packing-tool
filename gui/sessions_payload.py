@@ -26,7 +26,8 @@ STATUS = {
     "paused": {"label": N_("Paused"), "tone": "warning", "manual": True},
     "stale": {"label": N_("Stale"), "tone": "warning", "manual": False},
     "completed": {"label": N_("Packed"), "tone": "success", "manual": False},
-    "incomplete": {"label": N_("Incomplete"), "tone": "danger", "manual": True},
+    # Fulfilment calls the same unfinished list "Paused".
+    "incomplete": {"label": N_("Paused"), "tone": "warning", "manual": True},
     "abandoned": {"label": N_("Abandoned"), "tone": "neutral", "manual": False},
 }
 

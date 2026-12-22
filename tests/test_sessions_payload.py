@@ -129,7 +129,7 @@ def test_the_tones_are_the_mockups():
         "paused": "warning",
         "stale": "warning",
         "completed": "success",
-        "incomplete": "danger",
+        "incomplete": "warning",
         "abandoned": "neutral",
     }
 

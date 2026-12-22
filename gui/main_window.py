@@ -64,6 +64,7 @@ from packing_tool.session_lock_manager import SessionLockManager
 from packing_tool.session_manager import SessionManager
 from packing_tool.session_registry_manager import SessionRegistryManager
 from packing_tool.session_stats import orders_by_worker
+from packing_tool.view_prefs import DEFAULT_VIEW, load_view, save_view
 from packing_tool.worker_manager import WorkerManager
 from shared.components.confirm_dialog import ConfirmDialog
 from shared.components.language_segment import switch_language
@@ -99,6 +100,8 @@ RAIL_ITEMS = (
 
 # How long a finished order stays on screen before Packer Mode resets.
 ORDER_CLEAR_MS = 3000
+# How often the sidebar re-asks whether the file server answers.
+CONNECTION_POLL_MS = 30_000
 
 DEFAULT_CONFIG_PATH = "config.ini"
 
@@ -489,6 +492,8 @@ class MainWindow(QMainWindow):
         self.packer_mode_widget.reopen_requested.connect(self._on_reopen_order)
         self.packer_mode_widget.extra_removed.connect(self._on_extra_removed)
         self.packer_mode_widget.end_session_requested.connect(self.end_session)
+        self.packer_mode_widget.view_changed.connect(self._on_view_changed)
+        self._apply_view()
         self.packer_mode_widget.map_barcode_requested.connect(
             self._on_map_barcode_from_packer
         )
@@ -528,6 +533,10 @@ class MainWindow(QMainWindow):
         self.update_flow.start()
         self.sidebar.retryRequested.connect(self.check_connection)
         self._set_connection_state("ok")
+        self._polling = False
+        self._connection_timer = QTimer(self)
+        self._connection_timer.timeout.connect(self.poll_connection)
+        self._connection_timer.start(CONNECTION_POLL_MS)
 
     def _refresh_rail_icons(self, _theme_name=None):
         """Re-render the rail's glyphs at the new theme's text colour."""
@@ -767,12 +776,31 @@ class MainWindow(QMainWindow):
             )
         )
 
+    def _apply_view(self) -> None:
+        """Show the packing screen the way the current worker left it."""
+        view = DEFAULT_VIEW
+        if self.current_worker_id:
+            view = load_view(self.profile_manager.base_path, self.current_worker_id)
+        self.packer_mode_widget.set_view(view, self.current_worker_name or "")
+
+    def _on_view_changed(self, view: str) -> None:
+        if not self.current_worker_id:
+            return
+        # Off the UI thread: a dead share can block a write, mid-packing.
+        threading.Thread(
+            target=save_view,
+            args=(self.profile_manager.base_path, self.current_worker_id, view),
+            name="save-view",
+            daemon=True,
+        ).start()
+
     def _on_worker_chosen(self, worker_id: str, name: str) -> None:
         self.current_worker_id = worker_id
         self.current_worker_name = name
         if self.logic:
             self.logic.set_worker(worker_id, name)
         self.sidebar.set_worker(name)
+        self._apply_view()
         logger.info(f"Logged in as: {name} ({worker_id})")
         self._leave_setup()
 
@@ -927,6 +955,18 @@ class MainWindow(QMainWindow):
             return
         self._connection_was_down = self._connection_state == "down"
         self._set_connection_state("checking")
+        self._start_connection_check()
+
+    def poll_connection(self):
+        """check_connection() without the "Reconnecting…" card: the timer, and
+        a failed save, ask while the packer is working."""
+        if self._connection_state == "checking" or self._polling:
+            return
+        self._polling = True
+        self._connection_was_down = self._connection_state == "down"
+        self._start_connection_check()
+
+    def _start_connection_check(self):
         path = str(self.profile_manager.base_path)
         timeout = self.profile_manager.connection_timeout
 
@@ -940,6 +980,7 @@ class MainWindow(QMainWindow):
         threading.Thread(target=run, name="connection-check", daemon=True).start()
 
     def _on_connection_checked(self, reachable: bool):
+        self._polling = False
         if reachable:
             self._set_connection_state("ok")
             if self._connection_was_down:
@@ -954,6 +995,10 @@ class MainWindow(QMainWindow):
             # The time we found out; when the server stopped is not knowable.
             self._connection_down_since = datetime.now().astimezone().strftime("%H:%M")
         self._set_connection_state("down")
+
+    def _on_save_failed(self, failed: bool):
+        if failed:
+            self.poll_connection()
 
     def _set_connection_state(self, state: str):
         self._connection_state = state
@@ -1357,6 +1402,7 @@ class MainWindow(QMainWindow):
             self.logic.item_packed.connect(self._on_item_packed)
             self.logic.all_orders_complete.connect(self._on_all_orders_complete)
             self.logic.save_failed.connect(self.packer_mode_widget.set_unsaved)
+            self.logic.save_failed.connect(self._on_save_failed)
             self.logic.set_write_guard(
                 partial(self.lock_manager.owns_lock, Path(self.current_work_dir))
             )
@@ -2108,12 +2154,14 @@ class MainWindow(QMainWindow):
                 row = self.packer_mode_widget.row_at(result["row"])
                 self.packer_mode_widget.show_notification(
                     _(
-                        "{sku} confirmed — {packed} of {required} packed",
-                        sku=row.get("sku", ""),
+                        "{product} — {packed} of {required}",
+                        product=row.get("product") or row.get("sku", ""),
                         packed=result["packed"],
                         required=row.get("required", 0),
                     ),
                     "status_success",
+                    item=True,
+                    code=row.get("sku", ""),
                 )
                 self.flash_border("green")
                 _beep(1200, 80)
@@ -2179,7 +2227,7 @@ class MainWindow(QMainWindow):
         """Shared teardown for every order-complete path (scan, force confirm, extra resolve)."""
         self.packer_mode_widget.add_order_to_history(order_number)
         self.packer_mode_widget.show_notification(
-            _("Order #{order} packed. Scan the next order.", order=order_number),
+            _("Order {order} packed. Scan the next order.", order=order_label(order_number)),
             "status_success",
         )
         self.flash_border("green")

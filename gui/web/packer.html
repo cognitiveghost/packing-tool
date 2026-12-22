@@ -35,35 +35,68 @@
       </span>
     </div>
 
-    <div class="card pm-order" id="banner" hidden>
-      <span class="pm-order-chips" id="banner-chips"></span>
-      <span class="doc-banner-notes" id="banner-notes" hidden>
-        <svg class="glyph" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-        <span id="banner-notes-text"></span>
-      </span>
-      <span class="badge warning" id="banner-repeat" data-i18n hidden>Repeat</span>
+    <div class="pm-strip" id="strip">
+      <div class="pm-order" id="banner" hidden>
+        <span class="pm-order-chips" id="banner-chips"></span>
+        <span class="doc-banner-notes" id="banner-notes" hidden><span id="banner-notes-text"></span></span>
+        <span class="badge warning" id="banner-repeat" data-i18n hidden>Repeat</span>
+      </div>
+      <span class="pm-orders" id="progress-numbers"></span>
+      <span class="pm-viewer" id="viewer"></span>
+      <div class="pm-views" id="views" role="radiogroup">
+        <button type="button" class="pm-view" role="radio" data-action="view" data-view="table" data-i18n>Table</button>
+        <button type="button" class="pm-view" role="radio" data-action="view" data-view="bench" data-i18n>Bench to box</button>
+        <button type="button" class="pm-view" role="radio" data-action="view" data-view="tiles" data-i18n>Tiles</button>
+        <button type="button" class="pm-view" role="radio" data-action="view" data-view="count" data-i18n>Big count</button>
+      </div>
     </div>
 
     <div class="feedback feedback--info" id="feedback">
       <span class="feedback__text" id="feedback-text" data-i18n>Scan an order barcode</span>
       <button type="button" class="btn secondary" id="feedback-reopen" data-action="reopen" data-i18n hidden>Reopen order</button>
       <span class="feedback__raw" id="feedback-raw-box" hidden>
-        <span class="feedback__raw-label" data-i18n>Scanned</span>
         <span class="feedback__raw-code" id="feedback-raw"></span>
       </span>
     </div>
 
-    <div class="card pm-list" id="list">
+    <div class="pm-list" id="list">
       <div class="pm-empty" id="list-empty" data-i18n>No order open</div>
-      <div class="pm-head" id="list-head" hidden><span data-i18n>SKU</span><span data-i18n>Product</span><span data-i18n>Packed</span><span data-i18n>Status</span><span></span></div>
       <div class="pm-rows" id="list-scroll" hidden>
-        <div id="sku-list" hidden></div>
+        <div id="sku-list"></div>
+        <div id="bench">
+          <section class="bench-side">
+            <h2 class="bench-title"><span data-i18n>On the bench</span><span id="bench-left"></span></h2>
+            <div class="bench-cards" id="bench-cards"></div>
+          </section>
+          <section class="bench-side bench-side--box">
+            <h2 class="bench-title"><span data-i18n>In the box</span><span id="box-count"></span></h2>
+            <div class="bench-cards" id="box-cards"></div>
+          </section>
+        </div>
+        <div id="tiles"></div>
+        <div id="count">
+          <div class="count-main" id="count-main">
+            <span class="count-num" id="count-num"></span>
+            <span class="count-sku" id="count-sku"></span>
+            <span class="count-product" id="count-product"></span>
+          </div>
+          <div class="count-lines" id="count-lines"></div>
+        </div>
+      </div>
+      <div class="pm-attention" id="attention">
         <div id="extras" hidden>
           <div class="pm-extras-title" data-i18n>Extra items scanned</div>
           <div id="extras-rows"></div>
         </div>
         <div id="unmatched-rows"></div>
       </div>
+    </div>
+
+    <div class="pm-keys" id="keys">
+      <button type="button" class="pm-key" id="key-undo" data-action="undoLast"><kbd>F2</kbd><span id="key-undo-text" data-i18n>Undo last</span></button>
+      <button type="button" class="pm-key" id="key-confirm" data-action="confirmSelected"><kbd>F4</kbd><span data-i18n>Confirm selected</span></button>
+      <button type="button" class="pm-key" id="key-skip" data-action="skipOrder"><kbd>Esc</kbd><span data-i18n>Skip order</span></button>
+      <span class="pm-picked row-actions" id="picked"></span>
     </div>
 
     <div class="card state-panel" id="state-panel">
@@ -78,23 +111,8 @@
   </div>
 
   <aside class="side">
-    <div class="side-block">
-      <div class="side-block-title" data-i18n>Session progress</div>
-      <div class="progress-track"><div class="progress-fill" id="progress-fill"></div></div>
-      <div class="progress-numbers" id="progress-numbers" data-i18n>0 / 0 orders &middot; 0 / 0 items</div>
-    </div>
-    <div class="side-block">
-      <div class="side-block-title" data-i18n>History</div>
-      <div class="history" id="history-rows"></div>
-    </div>
-    <div class="side-block">
-      <div class="side-block-title" data-i18n>Items by SKU</div>
-      <div id="rollup-rows"></div>
-    </div>
-    <div class="side-block">
-      <div class="side-block-title" data-i18n>Summary</div>
-      <div class="summary-line"><span data-i18n>Unique SKUs packed</span><strong id="summary-skus">0 / 0</strong></div>
-    </div>
+    <div class="side-title" data-i18n>History</div>
+    <div class="history" id="history-rows"></div>
   </aside>
 
   <div class="scrim" id="question" hidden>

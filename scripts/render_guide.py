@@ -189,6 +189,7 @@ def main(argv: list[str]) -> int:
         def end_run() -> None:
             # The "Session ended" toast carries the report path, which is in the temp copy. It is shown for 4 s, so
             # the frames wait for it to clear.
+            window._ask_end = lambda _body: True  # the end-of-list check is a modal; say "End anyway"
             window.end_session()
             pump(4.5)
 

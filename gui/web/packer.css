@@ -1,27 +1,56 @@
-/* Packer Mode's own sheet (UI refresh phase 2). Buttons, badges, cards,
-   the banner and the taking-over panel come from shared/web/kit.css and
-   floor.css; this file is the page's layout and the parts only it has.
-   Mockup: docs/design/ui-refresh/mockups/Packer Mode.html, frames 6a-6j.
-   Spec: docs/superpowers/specs/2026-10-08-ui-refresh-phase2-packer-mode-design.md
+/* Packer Mode's own sheet: the quiet table and the three other views of the
+   same order. Buttons, badges, the banner and the taking-over panel come from
+   shared/web/kit.css and floor.css; this file is the page's layout and the
+   parts only it has.
    Web-tier rules (ADR 0001): var(--...) only, pt font sizes, one mono face,
    no transition/transform/opacity. @keyframes over border-color is allowed. */
 
 :root {
-  /* Off the type scale, which has no rung between 17 and 28pt: read from
-     across a packing bench. */
-  --pm-raw-size: 20pt;
-  --pm-numeral-size: 26pt;
-  --pm-band-size: 30pt;
-  /* SKU, product, packed, status, actions. The head and every row share it. */
-  --pm-cols: 150px minmax(0, 1fr) 128px 116px 456px;
+  /* Read from across a packing bench, so off the type scale. The smaller set
+     below is for a 1366 wide screen. */
+  --pm-sku-size: 27pt;
+  --pm-name-size: 24pt;
+  --pm-numeral-size: 45pt;
+  --pm-of-size: 24pt;
+  --pm-band-size: 36pt;
+  --pm-raw-size: 27pt;
+  --pm-note-size: 17pt;
+  --pm-count-size: 220pt;
+  --pm-tile-w: 150px;
+  --pm-tile-h: 104px;
+  --pm-name-col: 340px;
+  /* SKU, product, packed of required, done. */
+  --pm-cols: 280px minmax(0, 1fr) 170px 100px;
 }
+@media (max-width: 1500px) {
+  :root {
+    --pm-sku-size: 21pt;
+    --pm-name-size: 18pt;
+    --pm-numeral-size: 34pt;
+    --pm-of-size: 18pt;
+    --pm-band-size: 27pt;
+    --pm-raw-size: 20pt;
+    --pm-note-size: 14pt;
+    --pm-count-size: 150pt;
+    --pm-tile-w: 98px;
+    --pm-tile-h: 80px;
+    --pm-name-col: 260px;
+    --pm-cols: 210px minmax(0, 1fr) 130px 90px;
+  }
+}
+
+/* A class that sets display beats the hidden attribute's own rule. */
+.pm [hidden] { display: none; }
 
 .pm {
   position: relative;
   height: 100%;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 248px;
+  grid-template-columns: minmax(0, 1fr) 300px;
 }
+/* Only the table has room for the history beside it. */
+.pm:not([data-view="table"]) { grid-template-columns: minmax(0, 1fr); }
+.pm:not([data-view="table"]) > .side { display: none; }
 
 .doc-main {
   position: relative;
@@ -29,8 +58,6 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 16px 20px 20px;
   overflow: hidden;
 }
 
@@ -54,29 +81,50 @@
 .doc-main[data-flash="warning"] { --flash: var(--status-warning); }
 .doc-main[data-flash="danger"] { --flash: var(--status-danger-dot); }
 
-/* --- order card ---------------------------------------------------------- */
+/* --- the strip: courier, note, orders left, views ------------------------ */
 
-.pm-order {
+.pm-strip {
   flex: none;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 14px;
-  min-width: 0;
-  min-height: 56px;
-  padding: 8px 20px;
+  column-gap: 20px;
+  row-gap: 8px;
+  min-height: 68px;
+  padding: 8px 24px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
 }
-.pm-order-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.pm-order { flex: 1 1 420px; min-width: 0; display: flex; align-items: center; gap: 16px; }
+.pm-order-chips { display: flex; flex-wrap: wrap; column-gap: 16px; row-gap: 2px; }
+.pm-chip { font-size: var(--type-heading-size); font-weight: 700; white-space: nowrap; }
+/* Wraps, never cut: a note is an instruction. */
 .doc-banner-notes {
-  flex: 1;
   min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--text-secondary);
+  padding: 6px 14px;
+  background: var(--status-warning-bg);
+  font-size: var(--pm-note-size);
+  overflow-wrap: anywhere;
 }
-.doc-banner-notes .glyph { width: 18px; height: 18px; }
-.doc-banner-notes > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#banner-repeat { margin-left: auto; }
+.pm-orders { margin-left: auto; color: var(--text-secondary); white-space: nowrap; }
+.pm-viewer { color: var(--text-secondary); white-space: nowrap; }
+.pm-views { display: flex; flex-wrap: wrap; gap: 4px; }
+.pm-view {
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--kit-radius-card);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.pm-view[aria-checked="true"] {
+  border-color: var(--text);
+  background: var(--text);
+  color: var(--surface);
+}
 
 /* --- feedback band: a solid status fill, one large sentence -------------- */
 
@@ -85,16 +133,18 @@
   display: flex;
   align-items: center;
   gap: 24px;
-  min-height: 96px;
-  padding: 10px 28px;
-  border-radius: var(--kit-radius-card);
+  min-height: 130px;
+  padding: 10px 32px;
   background: var(--surface-raised);
   color: var(--text);
 }
+@media (max-width: 1500px) { .feedback { min-height: 100px; } }
 .feedback--info { background: var(--status-info); color: var(--on-accent); }
 .feedback--success { background: var(--status-success); color: var(--on-accent); }
 .feedback--warning { background: var(--status-warning); color: var(--on-accent); }
 .feedback--danger { background: var(--status-danger); color: var(--on-accent); }
+/* These three views show a confirmed unit in their own drawing. */
+.pm:not([data-view="table"]) .doc-main.item-scan > .feedback { display: none; }
 
 /* The band paints its own text white; the button keeps the page's. */
 .feedback .btn { flex: none; color: var(--text); }
@@ -108,15 +158,7 @@
   line-height: 1.15;
   overflow-wrap: anywhere;
 }
-.feedback__raw {
-  flex: none;
-  max-width: 40%;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 2px;
-}
-.feedback__raw-label { font-size: var(--type-caption-size); font-weight: 700; }
+.feedback__raw { flex: none; max-width: 40%; display: flex; }
 .feedback__raw-code {
   max-width: 100%;
   font-family: var(--font-family-mono);
@@ -127,7 +169,7 @@
   text-overflow: ellipsis;
 }
 
-/* --- the list ------------------------------------------------------------ */
+/* --- the order ----------------------------------------------------------- */
 
 .pm-list {
   flex: 1;
@@ -144,115 +186,223 @@
   font-size: var(--type-heading-size);
   color: var(--text-secondary);
 }
-.pm-head {
-  flex: none;
-  display: grid;
-  grid-template-columns: var(--pm-cols);
-  column-gap: 12px;
-  align-items: center;
-  height: 36px;
-  padding: 0 16px;
-  background: var(--surface-raised);
-  border-bottom: 1px solid var(--border);
-  font-size: var(--type-caption-size);
-  font-weight: 700;
-  color: var(--text-secondary);
-}
 .pm-rows { flex: 1; min-height: 0; overflow-y: auto; }
+#sku-list, #bench, #tiles, #count { display: none; }
+.pm[data-view="table"] #sku-list { display: flex; flex-direction: column; height: 100%; }
+.pm[data-view="bench"] #bench { display: grid; grid-template-columns: 1fr 1fr; min-height: 100%; }
+.pm[data-view="tiles"] #tiles { display: flex; flex-direction: column; justify-content: safe center; min-height: 100%; }
+.pm[data-view="count"] #count { display: flex; flex-direction: column; min-height: 100%; }
 
-.sku-row,
-.extras-row {
+/* A line a click selected: its actions are in the key bar. */
+.picked { outline: 3px solid var(--selection-border); outline-offset: -3px; }
+
+/* --- view: table --------------------------------------------------------- */
+
+.sku-row {
+  flex: 1 0 64px;
+  max-height: 128px;
   display: grid;
   grid-template-columns: var(--pm-cols);
-  column-gap: 12px;
+  column-gap: 16px;
   align-items: center;
-  min-height: 64px;
-  padding: 0 16px;
-  border-bottom: 1px solid var(--border-subtle);
-  font-size: var(--type-heading-size);
+  padding: 0 24px 0 12px;
+  border-left: 12px solid transparent;
+  border-bottom: 1px solid var(--border);
 }
 .sku-row__sku {
   font-family: var(--font-family-mono);
+  font-size: var(--pm-sku-size);
   font-weight: 700;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* Two lines before it is cut: the column is narrow at 1366 and a packer
-   checks the product against the box in their hands. */
+/* Two lines before it is cut: a packer checks the product against the box in
+   their hands. */
 .sku-row__product {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
   overflow-wrap: anywhere;
+  font-size: var(--pm-name-size);
   line-height: 1.2;
 }
-.sku-row__qty { display: flex; align-items: baseline; gap: 6px; white-space: nowrap; }
+.sku-row__qty { display: flex; align-items: baseline; gap: 8px; white-space: nowrap; }
 .sku-row__num { font-size: var(--pm-numeral-size); font-weight: 700; line-height: 1; }
-.sku-row__of { color: var(--text-secondary); }
+.sku-row__of { font-size: var(--pm-of-size); }
+.sku-row__done { font-weight: 700; color: var(--status-success); font-size: var(--type-heading-size); }
 
 /* A finished line goes quiet. */
-.sku-row--complete { background: var(--surface-raised); color: var(--text-secondary); }
-.sku-row--complete .sku-row__sku,
-.sku-row--complete .sku-row__num { font-weight: 400; }
+.sku-row--complete { color: var(--text-secondary); }
 
 /* The row a scan just landed on. After --complete, so it wins on the last
-   scan of a line. The padding gives back the bar's 6px. */
+   scan of a line. */
 .sku-row--just-changed {
-  padding-left: 10px;
-  border-left: 6px solid var(--status-success-dot);
+  border-left-color: var(--status-success-dot);
   background: var(--status-success-bg);
   color: var(--text);
 }
-.sku-row--just-changed .sku-row__num { color: var(--status-success); }
 
-/* Wraps inside its own cell rather than spilling over the status chip when a
-   language's labels are wider than the track (Bulgarian). */
-.row-actions {
+/* --- view: bench to box --------------------------------------------------- */
+
+.bench-side { min-width: 0; display: flex; flex-direction: column; gap: 14px; padding: 24px 32px; }
+.bench-side--box { border-left: 6px solid var(--text); background: var(--surface-sunken); }
+.bench-title {
   display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  justify-content: flex-end;
-  min-width: 0;
+  justify-content: space-between;
+  margin: 0;
+  font-size: var(--pm-name-size);
 }
-/* An act that never applies to this row keeps its slot, so the buttons line
-   up down the list. */
-.btn[data-absent] { visibility: hidden; }
+.bench-cards { display: flex; flex-direction: column; gap: 12px; }
+.bench-card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 24px;
+  border: 2px solid var(--border);
+  background: var(--surface);
+}
+.bench-card--new { border-color: var(--status-success-dot); background: var(--status-success-bg); }
+.bench-card__qty { flex: none; min-width: 90px; font-size: var(--pm-numeral-size); font-weight: 700; }
+.bench-card__names { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.bench-card__sku { font-family: var(--font-family-mono); font-size: var(--pm-sku-size); font-weight: 700; overflow-wrap: anywhere; }
+.bench-card__product { color: var(--text-secondary); font-size: var(--type-heading-size); overflow-wrap: anywhere; }
 
+/* --- view: tiles ---------------------------------------------------------- */
+
+#tiles { gap: 16px; }
+.tile-line { display: flex; align-items: center; gap: 24px; padding: 6px 32px; }
+.tile-line--new { background: var(--status-success-bg); }
+.tile-line__name { flex: none; width: var(--pm-name-col); display: flex; flex-direction: column; gap: 2px; }
+.tile-line__product { font-size: var(--pm-name-size); font-weight: 700; line-height: 1.2; overflow-wrap: anywhere; }
+.tile-line__left { color: var(--text-secondary); font-size: var(--type-heading-size); }
+.tile-line__left--done { color: var(--status-success); font-weight: 700; }
+.tile-line__tiles { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.tile {
+  width: var(--pm-tile-w);
+  height: var(--pm-tile-h);
+  display: grid;
+  place-items: center;
+  padding: 0 4px;
+  border: 3px solid var(--text);
+  background: var(--surface);
+  font-family: var(--font-family-mono);
+  font-weight: 700;
+  text-align: center;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.tile--in { border-color: var(--status-success); background: var(--status-success); color: var(--on-accent); }
+.tile-count { font-size: var(--pm-numeral-size); font-weight: 700; white-space: nowrap; }
+.tile-line__sku { font-family: var(--font-family-mono); font-size: var(--pm-sku-size); font-weight: 700; }
+
+/* --- view: big count ------------------------------------------------------ */
+
+.count-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 16px 24px;
+  text-align: center;
+}
+.count-main--ok { background: var(--status-success); color: var(--on-accent); }
+.count-num { font-size: var(--pm-count-size); font-weight: 700; line-height: 1; white-space: nowrap; }
+.count-sku { font-family: var(--font-family-mono); font-size: var(--pm-numeral-size); font-weight: 700; overflow-wrap: anywhere; }
+.count-product { font-size: var(--pm-name-size); overflow-wrap: anywhere; }
+.count-lines { flex: none; display: flex; flex-wrap: wrap; border-top: 1px solid var(--border); }
+.count-line {
+  flex: 1 1 220px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 12px 24px;
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.count-line--complete { background: var(--status-success-bg); }
+.count-line__sku { font-family: var(--font-family-mono); font-weight: 700; font-size: var(--type-heading-size); }
+.count-line__product { color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.count-line__qty { font-size: var(--pm-numeral-size); font-weight: 700; }
+
+.doc-main.has-attention .count-num { font-size: var(--pm-numeral-size); }
+.doc-main.has-attention .count-lines { display: none; }
+.doc-main.has-attention .count-main { padding: 8px 24px; }
+
+/* --- what needs an answer: extras and unmatched scans, in every view ----- */
+
+.pm-attention { flex: none; max-height: 45%; overflow-y: auto; border-top: 1px solid var(--border); }
 .pm-extras-title {
   display: flex;
   align-items: center;
   height: 40px;
-  margin-top: 8px;
-  padding: 0 16px;
+  padding: 0 24px;
   background: var(--status-warning-bg);
-  border-top: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
   font-weight: 700;
   color: var(--status-warning);
 }
-
-/* An unmatched scan is not an item: a strip of its own under the list. */
+.extras-row,
 .sku-row--unknown {
   display: flex;
+  flex: none;
+  align-items: center;
   gap: 16px;
-  margin-top: 8px;
-  background: var(--status-danger-bg);
-  border-top: 1px solid var(--status-danger-border);
-  border-bottom: 1px solid var(--status-danger-border);
+  min-height: 64px;
+  max-height: none;
+  padding: 4px 24px;
+  border-left: 0;
+  border-bottom: 1px solid var(--border);
 }
+.extras-row .row-actions { margin-left: auto; }
+.extras-row .sku-row__qty { font-size: var(--pm-of-size); font-weight: 700; }
+
+/* An unmatched scan is not an item: a strip of its own. */
+.sku-row--unknown { background: var(--status-danger-bg); border-bottom-color: var(--status-danger-border); }
 .sku-row__code {
   font-family: var(--font-family-mono);
   font-size: var(--type-display-size);
   font-weight: 700;
 }
-.sku-row__why {
-  flex: 1;
-  min-width: 0;
-  font-size: var(--type-body-size);
-  color: var(--status-danger);
+.sku-row__why { flex: 1; min-width: 0; color: var(--status-danger); }
+.row-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; min-width: 0; }
+
+/* --- the key bar ---------------------------------------------------------- */
+
+.pm-keys {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 24px;
+  min-height: 56px;
+  padding: 4px 24px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
 }
+.pm-key {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+}
+.pm-key:disabled { color: var(--text-disabled); }
+.pm-key kbd {
+  padding: 2px 8px;
+  border: 2px solid currentColor;
+  font-family: var(--font-family-mono);
+  font-weight: 700;
+}
+.pm-picked { margin-left: auto; align-items: center; }
+.pm-picked__sku { font-family: var(--font-family-mono); font-weight: 700; margin-right: 8px; }
 
 /* --- session complete: a panel in the main column's place ---------------- */
 
@@ -291,56 +441,21 @@
 /* Title over its sentence; floor.css stretches a title that shares a row. */
 #collisions .banner-title { flex: none; }
 
-/* --- side column: 248px, no cards, caption size -------------------------- */
+/* --- history: beside the table ------------------------------------------- */
 
 .side {
   min-height: 0;
-  overflow-y: auto;
   display: flex;
   flex-direction: column;
-  padding: 16px 16px 20px 4px;
-  font-size: var(--type-caption-size);
+  gap: 8px;
+  padding: 20px 24px;
+  border-left: 1px solid var(--border);
+  background: var(--surface);
 }
-.side-block {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 12px 0;
-  border-top: 1px solid var(--border);
-}
-.side-block:first-child { gap: 6px; padding-top: 0; border-top: 0; }
-.side-block-title { margin-bottom: 4px; font-weight: 700; color: var(--text-secondary); }
-.side-block:first-child .side-block-title { margin-bottom: 0; }
-
-.progress-track {
-  height: 8px;
-  border-radius: 4px;
-  background: var(--border);
-  overflow: hidden;
-}
-.progress-fill { height: 100%; background: var(--status-success-dot); }
-.progress-numbers, .side-empty { color: var(--text-secondary); }
-
-/* History scrolls inside its own block: a long session would otherwise push
-   Items by SKU off the screen. Every order stays reachable. */
-.history { max-height: 200px; overflow-y: auto; }
-
-.history-row, .rollup-row { display: flex; align-items: center; gap: 8px; min-height: 24px; }
-.history-row__order, .rollup-row__sku { flex: 1; font-family: var(--font-family-mono); }
-.history-row__status { color: var(--text-secondary); }
-.history-row__status--skipped { font-weight: 700; color: var(--status-warning); }
-.rollup-row__qty { font-family: var(--font-family-mono); color: var(--text-secondary); }
-
-.dot {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--border-strong);
-}
-.dot--partial { background: var(--status-info); }
-.dot--complete { background: var(--status-success-dot); }
-
-.summary-line { display: flex; align-items: baseline; gap: 8px; }
-.summary-line > span { flex: 1; color: var(--text-secondary); }
-.summary-line > strong { font-family: var(--font-family-mono); }
+.side-title { color: var(--text-secondary); }
+.history { flex: 1; min-height: 0; overflow-y: auto; }
+.history-row { display: flex; align-items: center; gap: 8px; min-height: 34px; }
+.history-row__order { flex: 1; font-family: var(--font-family-mono); font-size: var(--type-heading-size); }
+.history-row__status { color: var(--status-success); font-weight: 700; }
+.history-row__status--skipped { color: var(--status-warning); }
+.side-empty { color: var(--text-secondary); }

@@ -33,6 +33,8 @@ function renderFeedback() {
   els.feedbackRawBox.hidden = !fb.raw;
   els.feedbackReopen.hidden = fb.action !== "reopen";
   els.feedback.className = "feedback" + (fb.role ? " feedback--" + fb.role : "");
+  els.docMain.classList.toggle("item-scan", Boolean(fb.item));
+  renderCount();
 }
 
 function flash(role) {
@@ -43,12 +45,6 @@ function flash(role) {
   els.docMain.dataset.flash = role;
 }
 
-const BADGE = {
-  complete: { text: "Complete", cls: "badge success" },
-  partial: { text: "Partial", cls: "badge info" },
-  pending: { text: "Pending", cls: "badge neutral" },
-};
-
 function orderLabel(order) {
   // Same rule as packer_bridge.order_label, including the empty case.
   const text = String(order == null ? "" : order);
@@ -56,17 +52,17 @@ function orderLabel(order) {
   return text.startsWith("#") ? text : "#" + text;
 }
 
-// One of a row's four fixed slots. `present` false: the act never applies to
-// this row, and the slot is kept empty so the columns line up. `enabled`
-// false: it does not apply right now.
-function slot(label, action, r, kind, present, enabled, title) {
-  const btn = button(label, action, kind);
-  btn.dataset.row = r.row;
-  btn.dataset.sku = r.sku;
-  btn.disabled = !present || !enabled;
-  if (!present) btn.dataset.absent = "";
-  else if (title) btn.title = title;
-  return btn;
+// The order's own lines: unmatched scans ride in the same property.
+function lines() {
+  return (state.bridge.items || []).filter(function (r) { return r.state !== "unknown"; });
+}
+
+// A line a click selects, in whichever view draws it.
+function pick(node, r) {
+  node.dataset.action = "select";
+  node.dataset.row = r.row;
+  if (r.selected) node.classList.add("picked");
+  return node;
 }
 
 function itemRow(r) {
@@ -78,21 +74,10 @@ function itemRow(r) {
   row.appendChild(el("span", "sku-row__product", r.product));
   const qty = el("span", "sku-row__qty");
   qty.appendChild(el("span", "sku-row__num", String(r.packed)));
-  qty.appendChild(el("span", "sku-row__of", t("of {total}", {total: r.required})));
+  qty.appendChild(el("span", "sku-row__of", "/ " + r.required));
   row.appendChild(qty);
-  const badge = BADGE[r.state] || BADGE.pending;
-  const status = el("span", "sku-row__status");
-  status.appendChild(el("span", badge.cls, t(badge.text)));
-  row.appendChild(status);
-  const actions = el("span", "row-actions");
-  actions.appendChild(slot(t("Confirm"), "confirm", r, "secondary", true, r.confirm, t("Confirm one unit")));
-  actions.appendChild(
-    slot(t("Force confirm"), "force", r, "secondary", r.force_slot, r.force, t("Confirm all remaining units"))
-  );
-  actions.appendChild(slot(t("Undo"), "undo", r, "ghost", true, r.undo, t("Take one back")));
-  actions.appendChild(slot(t("Map SKU"), "map", r, "ghost", r.map, true, ""));
-  row.appendChild(actions);
-  return row;
+  row.appendChild(el("span", "sku-row__done", r.state === "complete" ? t("done") : ""));
+  return pick(row, r);
 }
 
 function unknownRow(r) {
@@ -106,20 +91,124 @@ function unknownRow(r) {
   return row;
 }
 
+function benchCard(r, qty, cls) {
+  const card = el("div", "bench-card" + cls);
+  card.appendChild(el("span", "bench-card__qty", String(qty)));
+  const names = el("span", "bench-card__names");
+  names.appendChild(el("span", "bench-card__sku", r.sku));
+  names.appendChild(el("span", "bench-card__product", r.product));
+  card.appendChild(names);
+  return pick(card, r);
+}
+
+function renderBench(rows) {
+  let left = 0;
+  let packed = 0;
+  els.benchCards.textContent = "";
+  els.boxCards.textContent = "";
+  // What the last scan moved is at the top of the box.
+  const boxed = rows.filter(function (r) { return r.packed > 0; });
+  boxed.sort(function (a, b) { return Number(b.just_changed) - Number(a.just_changed); });
+  rows.forEach(function (r) {
+    packed += r.packed;
+    const rest = Math.max(r.required - r.packed, 0);
+    left += rest;
+    if (rest) els.benchCards.appendChild(benchCard(r, rest, ""));
+  });
+  boxed.forEach(function (r) {
+    els.boxCards.appendChild(benchCard(r, r.packed, r.just_changed ? " bench-card--new" : ""));
+  });
+  els.benchLeft.textContent = String(left);
+  els.boxCount.textContent = String(packed);
+}
+
+// Above this many units a line is a number: the tiles stop being countable.
+const MAX_TILES = 12;
+
+function renderTiles(rows) {
+  els.tiles.textContent = "";
+  rows.forEach(function (r) {
+    const line = el("div", "tile-line" + (r.just_changed ? " tile-line--new" : ""));
+    const rest = r.required - r.packed;
+    const name = el("span", "tile-line__name");
+    name.appendChild(el("span", "tile-line__product", r.product || r.sku));
+    name.appendChild(el(
+      "span",
+      "tile-line__left" + (rest > 0 ? "" : " tile-line__left--done"),
+      rest > 0 ? t("{count} left", { count: rest }) : t("done")
+    ));
+    line.appendChild(name);
+    const tiles = el("span", "tile-line__tiles");
+    if (r.required > MAX_TILES) {
+      tiles.appendChild(el("span", "tile-count", r.packed + " / " + r.required));
+      tiles.appendChild(el("span", "tile-line__sku", r.sku));
+    } else {
+      for (let i = 0; i < r.required; i++) {
+        tiles.appendChild(el("span", "tile" + (i < r.packed ? " tile--in" : ""), r.sku));
+      }
+    }
+    line.appendChild(tiles);
+    els.tiles.appendChild(pick(line, r));
+  });
+}
+
+// The big number is the line the last scan or hand confirm touched; a clicked
+// line when nothing has moved yet.
+function renderCount() {
+  const rows = lines();
+  const fb = state.bridge.feedback || {};
+  const shown = rows.find(function (r) { return r.just_changed; })
+    || rows.find(function (r) { return r.selected; });
+  els.countNum.textContent = shown
+    ? t("{packed} of {required}", { packed: shown.packed, required: shown.required })
+    : "";
+  els.countSku.textContent = shown ? shown.sku : "";
+  els.countProduct.textContent = shown ? shown.product : t("Scan an item");
+  // Green only while the last thing that happened was a good item scan.
+  els.countMain.classList.toggle("count-main--ok", Boolean(shown && fb.item));
+  els.countLines.textContent = "";
+  rows.forEach(function (r) {
+    const cell = el("div", "count-line count-line--" + r.state);
+    cell.appendChild(el("span", "count-line__sku", r.sku));
+    cell.appendChild(el("span", "count-line__product", r.product));
+    cell.appendChild(el("span", "count-line__qty", r.packed + "/" + r.required));
+    els.countLines.appendChild(pick(cell, r));
+  });
+}
+
+// The selected line's own acts, at the end of the key bar.
+function renderPicked() {
+  const r = lines().find(function (line) { return line.selected; });
+  els.picked.textContent = "";
+  if (!r) return;
+  els.picked.appendChild(el("span", "pm-picked__sku", r.sku));
+  function act(label, action, enabled, title) {
+    const btn = button(label, action, "secondary");
+    btn.dataset.row = r.row;
+    btn.dataset.sku = r.sku;
+    btn.disabled = !enabled;
+    btn.title = title;
+    els.picked.appendChild(btn);
+  }
+  if (r.force_slot) act(t("Force confirm"), "force", r.force, t("Confirm all remaining units"));
+  act(t("Undo"), "undo", r.undo, t("Take one back"));
+  if (r.map) act(t("Map SKU"), "map", true, "");
+}
+
 // The card says "No order open" until it has a row of any kind.
 function syncList() {
   const empty =
-    els.skuList.children.length === 0 &&
+    lines().length === 0 &&
     els.unmatched.children.length === 0 &&
     els.extras.hidden;
   els.listEmpty.hidden = !empty;
-  els.listHead.hidden = empty;
-  els.listScroll.hidden = empty;
+  els.listScroll.hidden = lines().length === 0;
+  els.attention.hidden = els.extras.hidden && els.unmatched.children.length === 0;
+  // The big count gives up room to what needs an answer.
+  els.docMain.classList.toggle("has-attention", !els.attention.hidden);
 }
 
 function renderItems() {
-  // Unmatched scans ride in the same property with state "unknown"; they are
-  // drawn under the extras, not among the items.
   const rows = state.bridge.items || [];
   els.skuList.textContent = "";
   els.unmatched.textContent = "";
@@ -133,7 +222,10 @@ function renderItems() {
     if (r.just_changed) changed = row;
     els.skuList.appendChild(row);
   });
-  els.skuList.hidden = els.skuList.children.length === 0;
+  renderBench(lines());
+  renderTiles(lines());
+  renderCount();
+  renderPicked();
   syncList();
   if (changed) changed.scrollIntoView({ block: "nearest" });
 }
@@ -146,13 +238,8 @@ function renderExtras() {
     // An extra is a normalised SKU and a count: there is no product name.
     const row = el("div", "extras-row");
     row.appendChild(el("span", "sku-row__sku", r.sku));
-    row.appendChild(el("span", "sku-row__product", ""));
-    const qty = el("span", "sku-row__qty");
-    qty.appendChild(el("span", "sku-row__num", t("× {count}", {count: r.count})));
-    row.appendChild(qty);
-    const status = el("span", "sku-row__status");
-    status.appendChild(el("span", "badge warning", t("Extra")));
-    row.appendChild(status);
+    row.appendChild(el("span", "sku-row__qty", t("× {count}", {count: r.count})));
+    row.appendChild(el("span", "badge warning", t("Extra")));
     const actions = el("span", "row-actions");
     ["keep", "remove"].forEach(function (action) {
       const btn = button(action === "keep" ? t("Keep") : t("Remove"), action, "secondary");
@@ -165,13 +252,31 @@ function renderExtras() {
   syncList();
 }
 
+function renderView() {
+  const v = state.bridge.view || {};
+  const name = v.name || "table";
+  els.root.dataset.view = name;
+  els.viewer.textContent = v.worker ? t("{name}'s view", { name: v.worker }) : "";
+  Array.from(els.views.children).forEach(function (btn) {
+    btn.setAttribute("aria-checked", String(btn.dataset.view === name));
+  });
+  els.keyUndoText.textContent = name === "bench" ? t("Take last one out") : t("Undo last");
+}
+
+function renderFooter() {
+  const f = state.bridge.footer || {};
+  els.keyUndo.disabled = !f.undo;
+  els.keyConfirm.disabled = !f.confirm;
+  els.keySkip.disabled = !f.skip;
+}
+
 function renderBanner() {
   // The order number itself is in the Qt bar above the page.
   const b = state.bridge.banner || {};
   const chips = b.chips || [];
   els.bannerChips.textContent = "";
   chips.forEach(function (c) {
-    els.bannerChips.appendChild(el("span", "badge neutral", c));
+    els.bannerChips.appendChild(el("span", "pm-chip", c));
   });
   els.bannerNotesText.textContent = b.notes || "";
   els.bannerNotes.hidden = !b.notes;
@@ -181,15 +286,12 @@ function renderBanner() {
 
 function renderProgress() {
   const p = state.bridge.progress || {};
-  const done = p.orders_done || 0;
-  const total = p.orders_total || 0;
-  const pct = total > 0 ? (done / total) * 100 : 0;
-  // Trailing zeroes trimmed so a whole percentage reads as "50%".
-  els.progressFill.style.width = String(Number(pct.toFixed(4))) + "%";
-  els.progressNumbers.textContent = t("{done} / {total} orders · {packed} / {items} items", {
-    done: done, total: total, packed: p.items_packed || 0, items: p.items_total || 0,
+  els.progressNumbers.textContent = t("{done} of {total} orders", {
+    done: p.orders_done || 0, total: p.orders_total || 0,
   });
-  els.summarySkus.textContent = (p.skus_packed || 0) + " / " + (p.skus_total || 0);
+  els.progressNumbers.title = t("{packed} of {items} items", {
+    packed: p.items_packed || 0, items: p.items_total || 0,
+  });
 }
 
 function renderHistory() {
@@ -209,26 +311,10 @@ function renderHistory() {
       el(
         "span",
         "history-row__status" + (skipped ? " history-row__status--skipped" : ""),
-        skipped ? t("Skipped") : t("Packed")
+        skipped ? t("skipped") : t("packed")
       )
     );
     els.historyRows.appendChild(row);
-  });
-}
-
-function renderRollup() {
-  const rows = state.bridge.skuRollup || [];
-  els.rollupRows.textContent = "";
-  if (rows.length === 0) {
-    els.rollupRows.appendChild(el("span", "side-empty", t("No order open")));
-    return;
-  }
-  rows.forEach(function (r) {
-    const row = el("div", "rollup-row");
-    row.appendChild(el("span", "dot dot--" + r.state));
-    row.appendChild(el("span", "rollup-row__sku", r.sku));
-    row.appendChild(el("span", "rollup-row__qty", r.packed + " / " + r.required));
-    els.rollupRows.appendChild(row);
   });
 }
 
@@ -314,7 +400,11 @@ function renderTakeover() {
 
 // One entry per action a button can ask for.
 const ACTIONS = {
-  confirm: function (btn, bridge) { bridge.confirmItem(Number(btn.dataset.row)); },
+  select: function (btn, bridge) { bridge.selectRow(Number(btn.dataset.row)); },
+  view: function (btn, bridge) { bridge.setView(btn.dataset.view); },
+  undoLast: function (btn, bridge) { bridge.undoLast(); },
+  confirmSelected: function (btn, bridge) { bridge.confirmSelected(); },
+  skipOrder: function (btn, bridge) { bridge.skipOrder(); },
   undo: function (btn, bridge) { bridge.undoItem(Number(btn.dataset.row)); },
   force: function (btn, bridge) { bridge.forceItem(Number(btn.dataset.row)); },
   map: function (btn, bridge) { bridge.mapSku(btn.dataset.sku); },
@@ -347,11 +437,15 @@ const IDS = {
   feedbackReopen: "feedback-reopen",
   banner: "banner", bannerChips: "banner-chips", bannerNotes: "banner-notes",
   bannerNotesText: "banner-notes-text", bannerRepeat: "banner-repeat",
-  listEmpty: "list-empty", listHead: "list-head", listScroll: "list-scroll",
+  listEmpty: "list-empty", listScroll: "list-scroll", attention: "attention",
+  benchCards: "bench-cards", boxCards: "box-cards", benchLeft: "bench-left", boxCount: "box-count",
+  tiles: "tiles", countMain: "count-main", countNum: "count-num", countSku: "count-sku",
+  countProduct: "count-product", countLines: "count-lines",
+  viewer: "viewer", views: "views", picked: "picked",
+  keyUndo: "key-undo", keyUndoText: "key-undo-text", keyConfirm: "key-confirm", keySkip: "key-skip",
   skuList: "sku-list", extras: "extras", extrasRows: "extras-rows",
   unmatched: "unmatched-rows",
-  progressFill: "progress-fill", progressNumbers: "progress-numbers",
-  summarySkus: "summary-skus", historyRows: "history-rows", rollupRows: "rollup-rows",
+  progressNumbers: "progress-numbers", historyRows: "history-rows",
   stateTitle: "state-title", stateBody: "state-body", unsaved: "unsaved",
   collisions: "collisions", collisionsText: "collisions-text",
   question: "question", questionSku: "question-sku",
@@ -378,7 +472,8 @@ new QWebChannel(qt.webChannelTransport, function (channel) {
     [bridge.bannerChanged, renderBanner],
     [bridge.progressChanged, renderProgress],
     [bridge.historyChanged, renderHistory],
-    [bridge.skuRollupChanged, renderRollup],
+    [bridge.viewChanged, renderView],
+    [bridge.footerChanged, renderFooter],
     [bridge.sessionEndChanged, renderSessionEnd],
     [bridge.unsavedChanged, renderUnsaved],
     [bridge.collisionsChanged, renderCollisions],

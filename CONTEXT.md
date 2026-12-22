@@ -2,7 +2,11 @@
 
 **Packer Mode** — the full-screen packing flow: scan an order barcode, then scan each item until the order is complete.
 
-**Order document** — the web-rendered part of Packer Mode: the order card, the feedback band, the SKU list with its extras and unmatched scans, the side column (session progress, history, items by SKU, summary), the unsaved banner, and the two panels that take the page over (the Force confirm question, and "This list is open on another PC").
+**Order document** — the web-rendered part of Packer Mode: the strip (courier, order note, orders left, view buttons), the feedback band, the order in the worker's packing view with its extras and unmatched scans, the key bar, the history column (table view only), the unsaved banner, and the two panels that take the page over (the Force confirm question, and "This list is open on another PC").
+
+**Packing view** — how the order document draws the order: *table*, *bench to box*, *tiles* or *big count*. All four draw the same rows. Each worker's choice is saved in `Workers/views/<worker id>.json`.
+
+**Selected line** — the line a click picked; its actions are in the key bar and F4 confirms one unit of it.
 
 **Qt chrome** — the Qt part of Packer Mode around the order document: scanner capture, Skip order, Exit packing, dev scan simulator.
 
@@ -42,7 +46,7 @@
 
 **Sidebar** — the Qt column left of the pages: the app mark, the three destinations (Packing, Statistics, Sessions) and a footer with SKU mapping and *Switch worker…* (each opens a page of the setup document), Light/Dark and the connection card. 200px, collapsing to a 56px rail. With no client chosen its destinations are disabled.
 
-**Connection card** — the sidebar footer's statement of whether the file server answers: *Server connected*, *Reconnecting…* (while a check runs) or *Server unreachable* (with Retry). The server is checked on Retry and after a failed session action, never on a timer.
+**Connection card** — the sidebar footer's statement of whether the file server answers: *Server connected*, *Reconnecting…* (while a check runs) or *Server unreachable* (with Retry). The server is checked on Retry, after a failed session action or save, and every 30 seconds.
 
 **Connection banner** — the banner above the page while the server is unreachable: which path, since when, and Retry. While it shows, sessions cannot be opened or ended.
 
