@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QDialog, QLabel, QLineEdit, QPushButton
 
 from gui import main_window
 from gui.main_window import MainWindow
+from packing_tool import profile_manager as profile_manager_module
 from packing_tool.profile_manager import NotConfiguredError, ProfileManager
 from shared import i18n
 
@@ -114,3 +115,42 @@ def test_the_first_start_message_is_bulgarian_on_a_bulgarian_pc(qapp, fresh_pc, 
         MainWindow(skip_worker_selection=True, config_path=fresh_pc)
 
     assert "Не е зададен път до сървъра" in shown[0]
+
+
+def test_a_server_this_pc_cannot_write_to_asks_again(qapp, fresh_pc, tmp_path, monkeypatch, no_error_box):
+    # The path is already saved when this fails, so an error box here would
+    # repeat on every start with no way to pick another folder.
+    locked = tmp_path / "locked"
+    locked.mkdir()
+    (locked / "Clients").write_text("", encoding="utf-8")  # the folder can't be made
+    no_logs = tmp_path / "no-logs"
+    (no_logs / "Logs" / "PackingTool").mkdir(parents=True)
+
+    real_setup_logging = profile_manager_module.setup_logging
+
+    def _setup_logging(tool, base_path, **kwargs):
+        if base_path == str(no_logs):
+            raise PermissionError(13, "Permission denied")
+        real_setup_logging(tool, base_path, **kwargs)
+
+    monkeypatch.setattr(profile_manager_module, "setup_logging", _setup_logging)
+    server = tmp_path / "server"
+    server.mkdir()
+    shown = _answer_dialog(monkeypatch, str(no_logs), str(locked), str(server))
+
+    window = MainWindow(skip_worker_selection=True, config_path=fresh_pc)
+    try:
+        assert window.profile_manager.base_path == server
+    finally:
+        _close(window)
+    assert str(no_logs) in shown[1]
+    assert str(locked) in shown[2]
+    assert "config.ini" not in shown[1] + shown[2]
+
+
+def test_a_config_ini_saved_with_a_bom_is_read(fresh_pc, tmp_path):
+    server = tmp_path / "server"
+    with open(fresh_pc, "w", encoding="utf-8-sig") as f:  # Notepad's "UTF-8 with BOM"
+        f.write(f"[Network]\nFileServerPath = {server}\n")
+
+    assert ProfileManager(config_path=fresh_pc).base_path == server
