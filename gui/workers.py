@@ -124,9 +124,9 @@ class RegistryRefreshWorker(QThread):
 
     def run(self) -> None:
         try:
-            # read_registry answers an unreachable server with an empty
-            # registry. Listing the server's root first lets the real error
-            # out, so the page can say the refresh failed (frame 7f).
+            # A missing registry file reads as empty, and an unreachable server
+            # can look like that. Listing the server's root first lets the
+            # real error out, so the page can say the refresh failed (frame 7f).
             os.listdir(self._registry.profile_manager.base_path)
             with timed("sessions refresh"):
                 self._registry.ensure_registry(self._client_id)
