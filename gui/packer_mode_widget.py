@@ -634,6 +634,14 @@ class PackerModeWidget(QWidget):
         self._order_label.setText(_("Session complete"))
         self._sync_scanner()
 
+    def resume_after_complete(self):
+        """Take the session-complete panel down so an order can be reopened."""
+        if not self._session_over:
+            return
+        self._session_over = False
+        self.bridge.set_session_end({})
+        self.clear_screen()
+
     def reset_for_new_session(self):
         """Take the session-complete panel down and clear the whole document.
 

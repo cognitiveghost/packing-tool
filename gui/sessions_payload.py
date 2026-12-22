@@ -285,6 +285,15 @@ def _action(entry: dict, key: str, *, open_key: str, server_down: bool) -> dict:
     return made(action, label)
 
 
+def is_fully_packed(entry: dict) -> bool:
+    """Packed, or opened for reopening and then left without End session."""
+    if entry.get("status") == "completed":
+        return True
+    total = _count(entry.get("total_orders"))
+    return (entry.get("status") == "abandoned" and total > 0
+            and _count(entry.get("completed_orders")) >= total)
+
+
 def row_action(entry: dict, *, open_key: str = "", server_down: bool = False) -> dict:
     """A session's action as the page shows it: what gui/sessions_page.py acts on."""
     return _action(entry, session_key(entry), open_key=open_key, server_down=server_down)
@@ -805,7 +814,7 @@ def details_payload(
         "stamp": str(stamp),
         "facts": [{"label": label, "value": value} for label, value in facts],
         "canExport": False,
-        "canReopen": status == "completed" and bool(entry.get("work_dir")) and not open_key and not server_down,
+        "canReopen": is_fully_packed(entry) and bool(entry.get("work_dir")) and not open_key and not server_down,
         "query": str(query or ""),
     }
     if error:

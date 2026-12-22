@@ -1484,9 +1484,11 @@ class MainWindow(QMainWindow):
             logic = self.logic
             body = end_check_text(logic.end_check())
             if body and not self._ask_end(body):
+                self.packer_mode_widget.resume_after_complete()
                 self.packer_mode_widget.set_focus_to_scanner()
                 return
-            if self.logic is not logic:  # taken over while the box was open
+            # Taken over while the box was open: nothing below is ours to write.
+            if self.logic is not logic or logic.writing_stopped:
                 return
 
         try:
@@ -2229,7 +2231,7 @@ class MainWindow(QMainWindow):
         worker.start()
         while not worker.wait(50):
             QApplication.processEvents(QEventLoop.ExcludeUserInputEvents)
-        if self.logic is not logic:  # taken over while we waited
+        if self.logic is not logic or logic.writing_stopped:  # taken over while we waited
             return
         self._progress_publisher = ProgressPublisher(
             self.session_manager, getattr(self, "registry_manager", None),

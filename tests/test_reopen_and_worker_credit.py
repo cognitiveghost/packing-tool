@@ -7,7 +7,7 @@ import pytest
 from test_save_retry import open_list, share  # noqa: F401 -- fixtures
 
 from gui.main_window import end_check_dialog, end_check_text
-from gui.sessions_payload import details_payload
+from gui.sessions_payload import details_payload, is_fully_packed
 from packing_tool.session_stats import orders_by_worker
 from packing_tool.worker_manager import WorkerProfile
 
@@ -252,3 +252,38 @@ def test_item_progress_counts_the_whole_list(open_list):  # noqa: F811
 def test_a_worker_without_created_at_still_loads():
     worker = WorkerProfile.from_dict({"id": "worker_001", "name": "Ana"})
     assert (worker.name, worker.created_at) == ("Ana", "")
+
+
+# --- review findings ---------------------------------------------------------
+
+
+def test_back_to_packing_after_the_last_order_turns_the_scanner_on(open_list, monkeypatch):  # noqa: F811
+    window, logic = open_list
+    logic.start_order_packing("ORD-2")
+    logic.process_sku_scan("SKU-2", "manual")
+    logic.clear_current_order()
+    widget = window.packer_mode_widget
+    widget.show_session_complete({"title": "Done", "body": ""})
+    monkeypatch.setattr(window, "_ask_end", lambda _body: False)
+
+    window.end_session()
+
+    assert widget.scanner_input.isEnabled()
+
+
+def test_a_takeover_while_the_check_is_open_writes_nothing(open_list, monkeypatch):  # noqa: F811
+    window, logic = open_list
+    monkeypatch.setattr(window, "_ask_end", lambda _body: logic.stop_writing() or True)
+
+    window.end_session()
+
+    assert not (Path(window.current_work_dir) / "reports" / "packing_completed.xlsx").exists()
+    assert window.logic is logic
+
+
+@pytest.mark.parametrize(("status", "done", "expected"), [
+    ("completed", 2, True), ("abandoned", 2, True), ("abandoned", 1, False), ("paused", 2, False),
+])
+def test_a_finished_list_left_open_can_still_be_reopened(status, done, expected):
+    entry = {"status": status, "completed_orders": done, "total_orders": 2}
+    assert is_fully_packed(entry) is expected

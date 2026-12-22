@@ -22,6 +22,7 @@ from gui.sessions_payload import (
     default_range,
     detail_export_rows,
     details_payload,
+    is_fully_packed,
     refresh_failure,
     row_action,
     session_export_rows,
@@ -313,7 +314,7 @@ class SessionsPage(QObject):
     def _reopen_list(self) -> None:
         """Session details' button on a finished list: open it to reopen an order."""
         entry = self._entry(self._detail_key)
-        if entry is None or entry.get("status") != "completed" or self._open_key or self._server_down:
+        if entry is None or not is_fully_packed(entry) or self._open_key or self._server_down:
             return
         self._resume(entry)
 
