@@ -474,9 +474,23 @@ def test_the_widget_turns_the_extras_dict_into_rows(qtbot):
     qtbot.addWidget(widget)
     widget.show_extras_panel({"BX9910Z": 1, "TS1200A": 2})
     assert widget.bridge.extras == [
-        {"sku": "BX9910Z", "count": 1},
-        {"sku": "TS1200A", "count": 2},
+        {"sku": "BX9910Z", "label": "BX9910Z", "count": 1},
+        {"sku": "TS1200A", "label": "TS1200A", "count": 2},
     ]
+
+
+def test_an_extra_reads_as_the_packing_list_writes_its_sku(qtbot):
+    from gui.packer_mode_widget import PackerModeWidget
+
+    widget = PackerModeWidget()
+    qtbot.addWidget(widget)
+    widget.display_order(
+        [{"SKU": "01-FACE-1005", "Product_Name": "Eterna+", "Quantity": 1, "Order_Number": "#1"}],
+        [{"row": 0, "packed": 1, "required": 1}],
+    )
+    widget.show_extras_panel({"01face1005": 1})
+
+    assert widget.bridge.extras == [{"sku": "01face1005", "label": "01-FACE-1005", "count": 1}]
 
 
 def test_clearing_the_screen_returns_to_waiting_and_keeps_the_session(qtbot):

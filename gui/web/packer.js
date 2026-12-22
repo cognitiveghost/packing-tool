@@ -244,9 +244,9 @@ function renderExtras() {
   els.extrasRows.textContent = "";
   els.extras.hidden = rows.length === 0;
   rows.forEach(function (r) {
-    // An extra is a normalised SKU and a count: there is no product name.
+    // sku is normalised and names the extra to Python; label is what is read.
     const row = el("div", "extras-row");
-    row.appendChild(el("span", "sku-row__sku", r.sku));
+    row.appendChild(el("span", "sku-row__sku", r.label));
     row.appendChild(el("span", "sku-row__qty", t("× {count}", {count: r.count})));
     row.appendChild(el("span", "badge warning", t("Extra")));
     const actions = el("span", "row-actions");

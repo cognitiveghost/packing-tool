@@ -26,6 +26,7 @@ from gui.packer_bridge import (
     unknown_rows,
 )
 from gui.theme import current_tokens
+from packing_tool.packer_logic import normalize_sku
 from packing_tool.skip_reasons import MAX_TEXT, OTHER, clean_reason, reason_options
 from packing_tool.view_prefs import DEFAULT_VIEW, VIEWS
 from shared.i18n import _
@@ -885,6 +886,14 @@ class PackerModeWidget(QWidget):
         self._orders_total = total
         self._push_progress()
 
+    def _sku_label(self, norm_sku: str) -> str:
+        """The SKU as the packing list writes it: "01-FACE-1005", not "01face1005"."""
+        for item in self._items:
+            sku = str(item.get("SKU", ""))
+            if normalize_sku(sku) == norm_sku:
+                return sku
+        return norm_sku
+
     # [J] Feature J ────────────────────────────────────────────────────────────
 
     def show_extras_panel(self, extras: dict[str, int]):
@@ -902,6 +911,9 @@ class PackerModeWidget(QWidget):
                 self._forget_units(sku, -change)
         self._extra_counts = extras
         self.bridge.set_extras(
-            [{"sku": sku, "count": count} for sku, count in extras.items()]
+            [
+                {"sku": sku, "label": self._sku_label(sku), "count": count}
+                for sku, count in extras.items()
+            ]
         )
         self._push_footer()

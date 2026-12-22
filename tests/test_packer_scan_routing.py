@@ -66,7 +66,7 @@ def test_another_orders_barcode_mid_order_is_named_as_an_order(packing):
 def test_an_extra_item_shows_in_the_extras_panel(packing):
     window, _logic = packing
     _scan(window, "ORD-1", "SKU-A", "SKU-A")
-    assert window.packer_mode_widget.bridge.extras == [{"sku": normalize_sku("SKU-A"), "count": 1}]
+    assert window.packer_mode_widget.bridge.extras == [{"sku": normalize_sku("SKU-A"), "label": "SKU-A", "count": 1}]
     assert _feedback(window) == ("Extra item scanned — keep it or remove it", "warning")
 
 
@@ -117,7 +117,7 @@ def test_force_confirm_with_an_extra_pending_asks_for_the_extras(packing):
     assert logic.current_order_number == "ORD-3"
     assert "ORD-3" not in logic.session_packing_state["completed_orders"]
     assert _feedback(window) == ("Review the extra items before this order can close", "warning")
-    assert window.packer_mode_widget.bridge.extras == [{"sku": normalize_sku("SKU-D"), "count": 1}]
+    assert window.packer_mode_widget.bridge.extras == [{"sku": normalize_sku("SKU-D"), "label": "SKU-D", "count": 1}]
 
 
 def test_the_last_order_shows_session_complete_and_the_held_reset_keeps_it(packing, qtbot):
