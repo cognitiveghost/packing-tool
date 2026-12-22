@@ -157,7 +157,7 @@ def _under_pytest() -> bool:
 
 _END_CHECK = (
     ("unpacked", N_("Not packed")),
-    ("skipped", N_("Skipped")),
+    ("skipped", N_("Skipped orders")),
     ("manual", N_("Confirmed by hand or forced")),
     ("extra", N_("Extra items scanned")),
     ("unknown", N_("Unknown barcodes scanned")),
@@ -177,6 +177,20 @@ def end_check_text(found: dict[str, list[str]]) -> str:
             shown = _("{orders} and {count} more", orders=shown, count=len(numbers) - _END_CHECK_SHOWN)
         lines.append(f"{_(label)} ({len(numbers)}): {shown}")
     return "\n".join(lines)
+
+
+def end_check_dialog(parent, body: str) -> ConfirmDialog:
+    dialog = ConfirmDialog(
+        parent, title=_("Check before ending the session"), body=body, verb=_("End anyway")
+    )
+    dialog.cancel_button.setText(_("Back to packing"))
+    # A dialog does not grow for wrapped text by itself, so long lines were cut.
+    dialog.setFixedWidth(640)
+    label = dialog.body_label
+    label.ensurePolished()
+    margins = dialog.layout().contentsMargins()
+    label.setMinimumHeight(label.heightForWidth(640 - margins.left() - margins.right()))
+    return dialog
 
 
 class MainWindow(QMainWindow):
@@ -1815,11 +1829,7 @@ class MainWindow(QMainWindow):
     def _ask_end(self, body: str) -> bool:
         """The end-of-session check. Back to packing is the default, so a scan
         into the box ends nothing."""
-        dialog = ConfirmDialog(
-            self, title=_("Check before ending the session"), body=body, verb=_("End anyway")
-        )
-        dialog.cancel_button.setText(_("Back to packing"))
-        return bool(dialog.exec())
+        return bool(end_check_dialog(self, body).exec())
 
     def _confirm_saved_before_leaving(self) -> bool:
         """Save the open list before leaving it. False: the packer stays."""

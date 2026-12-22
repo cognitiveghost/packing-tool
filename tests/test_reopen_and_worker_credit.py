@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from test_save_retry import open_list, share  # noqa: F401 -- fixtures
 
-from gui.main_window import end_check_text
+from gui.main_window import end_check_dialog, end_check_text
 from gui.sessions_payload import details_payload
 from packing_tool.session_stats import orders_by_worker
 
@@ -223,3 +223,14 @@ def test_a_long_list_of_orders_is_cut():
     assert text.startswith("Not packed (12): #0, ")
     assert text.endswith("#7 and 4 more")
     assert end_check_text({"unpacked": []}) == ""
+
+
+def test_the_check_box_is_tall_enough_for_wrapped_lines(main_window):
+    numbers = [str(100000 + n) for n in range(8)]
+    body = end_check_text({"unpacked": numbers, "skipped": numbers, "manual": numbers})
+    dialog = end_check_dialog(main_window, body)
+    dialog.show()
+    label = dialog.body_label
+    assert label.height() >= label.heightForWidth(label.width())
+    assert dialog.cancel_button.isDefault()
+    dialog.close()
