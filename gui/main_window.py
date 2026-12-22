@@ -155,6 +155,30 @@ def _under_pytest() -> bool:
     return "pytest" in sys.modules
 
 
+_END_CHECK = (
+    ("unpacked", N_("Not packed")),
+    ("skipped", N_("Skipped")),
+    ("manual", N_("Confirmed by hand or forced")),
+    ("extra", N_("Extra items scanned")),
+    ("unknown", N_("Unknown barcodes scanned")),
+)
+_END_CHECK_SHOWN = 8
+
+
+def end_check_text(found: dict[str, list[str]]) -> str:
+    """One line per thing to look at, or "" when there is nothing."""
+    lines = []
+    for key, label in _END_CHECK:
+        numbers = found.get(key) or []
+        if not numbers:
+            continue
+        shown = ", ".join(order_label(n) for n in numbers[:_END_CHECK_SHOWN])
+        if len(numbers) > _END_CHECK_SHOWN:
+            shown = _("{orders} and {count} more", orders=shown, count=len(numbers) - _END_CHECK_SHOWN)
+        lines.append(f"{_(label)} ({len(numbers)}): {shown}")
+    return "\n".join(lines)
+
+
 class MainWindow(QMainWindow):
     """
     The main application window, acting as the central orchestrator.
@@ -1442,6 +1466,14 @@ class MainWindow(QMainWindow):
             # Another PC owns the list: none of the end-of-session writes are ours.
             self._on_lock_lost(Path(self.current_work_dir))
             return
+        if self.logic:
+            logic = self.logic
+            body = end_check_text(logic.end_check())
+            if body and not self._ask_end(body):
+                self.packer_mode_widget.set_focus_to_scanner()
+                return
+            if self.logic is not logic:  # taken over while the box was open
+                return
 
         try:
             report_dir = Path(self.current_work_dir) / "reports"
@@ -1779,6 +1811,15 @@ class MainWindow(QMainWindow):
         if clicked is retry:
             return "retry"
         return "leave" if clicked is leave else "stay"
+
+    def _ask_end(self, body: str) -> bool:
+        """The end-of-session check. Back to packing is the default, so a scan
+        into the box ends nothing."""
+        dialog = ConfirmDialog(
+            self, title=_("Check before ending the session"), body=body, verb=_("End anyway")
+        )
+        dialog.cancel_button.setText(_("Back to packing"))
+        return bool(dialog.exec())
 
     def _confirm_saved_before_leaving(self) -> bool:
         """Save the open list before leaving it. False: the packer stays."""

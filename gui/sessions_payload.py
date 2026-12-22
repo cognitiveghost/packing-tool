@@ -22,10 +22,10 @@ from shared.metadata_utils import parse_timestamp
 # here because exports write it; the page gets it translated (_row, details_payload).
 STATUS = {
     "not_started": {"label": N_("Not started"), "tone": "neutral", "manual": False},
-    "in_progress": {"label": N_("Active"), "tone": "info", "manual": False},
+    "in_progress": {"label": N_("Packing"), "tone": "info", "manual": False},
     "paused": {"label": N_("Paused"), "tone": "warning", "manual": True},
     "stale": {"label": N_("Stale"), "tone": "warning", "manual": False},
-    "completed": {"label": N_("Completed"), "tone": "success", "manual": False},
+    "completed": {"label": N_("Packed"), "tone": "success", "manual": False},
     "incomplete": {"label": N_("Incomplete"), "tone": "danger", "manual": True},
     "abandoned": {"label": N_("Abandoned"), "tone": "neutral", "manual": False},
 }

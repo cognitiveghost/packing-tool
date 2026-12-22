@@ -144,7 +144,7 @@ def test_an_unknown_status_still_makes_a_chip():
 
 def test_a_row_carries_its_chip():
     made = row(status="in_progress")
-    assert (made["label"], made["tone"], made["manual"]) == ("Active", "info", False)
+    assert (made["label"], made["tone"], made["manual"]) == ("Packing", "info", False)
     assert made["setBy"] == "Set by the system"
     assert row()["setBy"] == "Set by a person"
 

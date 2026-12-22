@@ -1018,6 +1018,38 @@ class PackerLogic(QObject):
         """Groups of orders that scan as the same number."""
         return list(self._order_collisions.values())
 
+    def end_check(self) -> dict[str, list[str]]:
+        """What the packer should look at before ending the list, as order numbers.
+
+        unpacked and skipped are disjoint. manual is Confirm or Force confirm;
+        extra and unknown are orders where such a scan happened.
+        """
+        state = self.session_packing_state
+        done = set(state.get('completed_orders', []))
+        skipped = [o for o in state.get('skipped_orders', []) if o not in done]
+        records: dict[str, tuple[list, int, int]] = {
+            o['order_number']: (o.get('items') or [], o.get('extra_scans_count', 0),
+                                o.get('unknown_scans_count', 0))
+            for o in self._on_list_metadata()
+        }
+        open_orders = dict(self._parked_timing)
+        if self.current_order_number in state.get('in_progress', {}):
+            open_orders[self.current_order_number] = self._timing_snapshot()
+        for number, timing in open_orders.items():
+            records[number] = (timing.get('items_scanned') or [], timing.get('extra_scan_count', 0),
+                               timing.get('unknown_scan_count', 0))
+        return {
+            "unpacked": [o for o in self.orders_data if o not in done and o not in skipped],
+            "skipped": skipped,
+            "manual": [
+                number for number, (items, _extra, _unknown) in records.items()
+                if any(item.get('confirmation_method') in ('manual', 'force_confirmed')
+                       for item in items if isinstance(item, dict))
+            ],
+            "extra": [number for number, (_items, extra, _unknown) in records.items() if extra],
+            "unknown": [number for number, (_items, _extra, unknown) in records.items() if unknown],
+        }
+
     def set_worker(self, worker_id: str | None, worker_name: str | None) -> None:
         """Orders completed from now on are theirs."""
         self.worker_id, self.worker_name = worker_id, worker_name

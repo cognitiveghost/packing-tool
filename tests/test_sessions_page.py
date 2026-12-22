@@ -589,7 +589,7 @@ def test_excel_export_writes_the_status_word(made, tmp_path, monkeypatch):
     assert asked == [("Save Excel", "sessions_TEST.xlsx", "Excel files (*.xlsx)")]
     frame = pd.read_excel(out)
     assert list(frame["Session ID"]) == ["a", "b"]
-    assert list(frame["Status"]) == ["Paused", "Completed"]
+    assert list(frame["Status"]) == ["Paused", "Packed"]
     assert made.toasts == ["Exported 2 sessions to out.xlsx"]
 
 

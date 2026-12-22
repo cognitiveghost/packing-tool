@@ -92,7 +92,7 @@ Two warnings look alike, but they mean different things.
 1. If an order cannot be finished now, click **Skip order**. The order goes into the history as **Skipped**. The units you already packed on it are kept, and you can scan the next order.
 2. Scan a skipped order again when you can finish it. It is packed as usual.
 3. When every order is packed, the panel says **Session complete** with the totals, for example "5 of 5 orders packed, 17 items.", and offers **End session** and **Exit packing**.
-4. Click **End session**, or press Ctrl+E. Packing Tool saves a report in the session's `reports` folder and closes the session.
+4. Click **End session**, or press Ctrl+E. If something is left to look at (orders not packed or skipped, lines confirmed by hand or forced, extra or unknown scans), Packing Tool lists it first. Click **Back to packing** to deal with it, or **End anyway**. Packing Tool then saves a report in the session's `reports` folder and closes the session.
 
 > **Note:** You can end a session before every order is packed. The session is then recorded as **Incomplete**.
 
@@ -120,7 +120,7 @@ Two warnings look alike, but they mean different things.
 
 1. Click **Sessions** in the sidebar.
 2. Use the tabs **All**, **Open**, **Finished** and **Abandoned** to filter the list. To find a session, type in **Search sessions**.
-3. The **Status** column says **Not started**, **Active**, **Paused**, **Stale**, **Completed**, **Incomplete** or **Abandoned**. A session is **Completed** when every order is packed. It is **Incomplete** when it was ended before that.
+3. The **Status** column says **Not started**, **Packing**, **Paused**, **Stale**, **Packed**, **Incomplete** or **Abandoned**. A session is **Packed** when every order is packed. It is **Incomplete** when it was ended before that.
 4. The legend at the bottom says **Set by a person** for a solid dot, and **Inferred by the system** for a hollow dot.
 5. Double-click a finished session, or select it and click **View details**. The details page shows the **Worker**, the **PC**, the times and the counts: **Orders packed**, **Items packed** and **Skipped orders**.
 6. To save the details as an Excel file, click **Export Excel**. To go back, click **Back to Sessions**.
@@ -161,7 +161,7 @@ Another PC has taken over the list. Click **Exit packing**. The orders you packe
 
 #### Order 100002149 is already packed
 
-The order was packed before. Do not pack it again. Scan the next order.
+The order was packed before. Do not pack it again. Scan the next order. If it has to be packed again, for example because something was wrong in the box, click **Reopen order**. It starts again from zero. In a list that is already packed, open **Sessions**, then **View details**, and click **Open to reopen an order** first.
 
 #### No order matches 123
 

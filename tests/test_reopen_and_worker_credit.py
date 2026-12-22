@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 from test_save_retry import open_list, share  # noqa: F401 -- fixtures
 
+from gui.main_window import end_check_text
 from gui.sessions_payload import details_payload
 from packing_tool.session_stats import orders_by_worker
 
@@ -169,3 +170,56 @@ def test_the_worker_survives_a_restart(open_list, packer_logic_factory):  # noqa
     again = packer_logic_factory("TESTCL", window.current_work_dir)
     again.load_packing_list_json(f"{window.current_session_path}/packing_lists/DHL_Orders.json")
     assert again.completed_orders_metadata[0]["worker_name"] == "Ana"
+
+
+# --- end-of-session check ----------------------------------------------------
+
+
+def test_the_check_lists_what_is_left_and_what_was_confirmed_by_hand(open_list):  # noqa: F811
+    _window, logic = open_list
+    assert logic.end_check()["unpacked"] == ["ORD-2"]
+    logic.start_order_packing("ORD-2")
+    logic.process_sku_scan("NOPE")
+    logic.process_sku_scan("SKU-2", "manual")
+
+    assert logic.end_check() == {
+        "unpacked": [], "skipped": [], "manual": ["ORD-2"], "extra": [], "unknown": ["ORD-2"],
+    }
+
+
+def test_a_skipped_order_is_listed_once(open_list):  # noqa: F811
+    _window, logic = open_list
+    logic.start_order_packing("ORD-2")
+    logic.skip_order("other", "no stock")
+    found = logic.end_check()
+    assert (found["unpacked"], found["skipped"]) == ([], ["ORD-2"])
+
+
+def test_back_to_packing_keeps_the_session(open_list, monkeypatch):  # noqa: F811
+    window, logic = open_list
+    bodies = []
+    monkeypatch.setattr(window, "_ask_end", lambda body: bodies.append(body) or False)
+
+    window.end_session()
+
+    assert window.logic is logic
+    assert bodies == ["Not packed (1): #ORD-2"]
+
+
+def test_a_clean_list_ends_without_asking(open_list, end_check_asked):  # noqa: F811
+    window, logic = open_list
+    logic.start_order_packing("ORD-2")
+    logic.process_sku_scan("SKU-2")
+    logic.clear_current_order()
+
+    window.end_session()
+
+    assert window.logic is None
+    assert end_check_asked == []
+
+
+def test_a_long_list_of_orders_is_cut():
+    text = end_check_text({"unpacked": [str(n) for n in range(12)]})
+    assert text.startswith("Not packed (12): #0, ")
+    assert text.endswith("#7 and 4 more")
+    assert end_check_text({"unpacked": []}) == ""
