@@ -29,6 +29,12 @@ from shared.i18n import _
 # Initialize module-level logger
 logger = logging.getLogger(__name__)
 
+# A failed state write is tried again this often until it lands.
+SAVE_RETRY_SECONDS = 5.0
+# A takeover needs our heartbeat (every 60 s) to be 120 s old, so ownership
+# confirmed more recently than this cannot have changed hands.
+OWNER_CHECK_SECONDS = 30.0
+
 # Required columns in the Excel packing list
 # These columns are mandatory for the application to function correctly
 # - Order_Number: Unique identifier for each order
@@ -279,7 +285,15 @@ class PackerLogic(QObject):
         # sync_mode=True is used in tests to keep writes synchronous.
         self._last_save_ok = True
         self._writing_stopped = False
-        self._state_writer = AsyncStateWriter(self._do_atomic_write)
+        # True once an order was completed whose save did not land (share down).
+        # The next order cannot start until the writer has caught up.
+        self._completion_unsaved = False
+        # Answers "is this PC still the list's owner?"; see set_write_guard().
+        self._write_guard = None
+        self._owner_seen_at = 0.0  # monotonic time the guard last said "yours"
+        self._state_writer = AsyncStateWriter(
+            self._do_atomic_write, retry_seconds=SAVE_RETRY_SECONDS
+        )
 
         logger.info(f"PackerLogic initialized for client {client_id}")
         logger.debug(f"Work directory: {self.work_dir}")
@@ -664,10 +678,28 @@ class PackerLogic(QObject):
 
         Called by AsyncStateWriter from a background thread.
         state_data must be a plain serialisable dict (no shared mutable objects).
+        Raises when the write fails, so the writer keeps the state and retries.
         """
         if self._writing_stopped:
             logger.warning("State write dropped: this PC no longer holds the session lock")
             return
+
+        # The share may have been away long enough for another PC to take the
+        # list over. Look before writing after a failure or a quiet spell: the
+        # heartbeat that notices a lost lock runs far less often than this.
+        if self._write_guard is not None and (
+            not self._last_save_ok
+            or time.monotonic() - self._owner_seen_at > OWNER_CHECK_SECONDS
+        ):
+            owner = self._write_guard()
+            if owner is False:
+                logger.error("State write dropped: another PC has taken this list over")
+                self._writing_stopped = True
+                return
+            if owner is None:
+                self._set_save_ok(False)
+                raise OSError("The session lock cannot be read; not writing yet")
+            self._owner_seen_at = time.monotonic()
 
         state_file = self._get_state_file_path()
         total_orders = state_data.get("progress", {}).get("total_orders", 0)
@@ -680,9 +712,39 @@ class PackerLogic(QObject):
         except Exception:
             logger.exception("CRITICAL: Failed to save session state")
             self._set_save_ok(False)
-            return
+            raise
         self._set_save_ok(True)
         logger.debug(f"Session state saved: {completed_orders_count}/{total_orders} orders, {packed_items}/{total_items} items")
+
+    def set_write_guard(self, guard) -> None:
+        """guard() -> True: still ours; False: taken over; None: cannot tell.
+
+        Asked before a write that follows a failed one or a quiet spell.
+        Set it while this PC holds the lock.
+        """
+        self._write_guard = guard
+        self._owner_seen_at = time.monotonic()
+
+    @property
+    def writing_stopped(self) -> bool:
+        """True once another PC owns the list: nothing here is written any more."""
+        return self._writing_stopped
+
+    def schedule_save(self) -> None:
+        """Hand the current state to the writer without waiting for it."""
+        self._save_session_state_async()
+
+    def has_unsaved(self) -> bool:
+        """True while some state has not reached disk."""
+        return self._state_writer.has_unsaved()
+
+    def wait_saved(self) -> bool:
+        """Wait for the write in flight. Blocks: keep it off the UI thread."""
+        return self._state_writer.flush()
+
+    def discard_unsaved(self) -> None:
+        """Give up on state that did not land: no further tries."""
+        self._state_writer.drop_all()
 
     def stop_writing(self) -> None:
         """Drop every state write from now on, pending ones included.
@@ -691,6 +753,7 @@ class PackerLogic(QObject):
         is the live one, and ours must not overwrite it (spec B3).
         """
         self._writing_stopped = True
+        self._state_writer.drop_all()  # also ends the retries
 
     def _set_save_ok(self, ok: bool) -> None:
         """Emit save_failed on a change only. Runs on the writer thread; Qt
@@ -708,21 +771,39 @@ class PackerLogic(QObject):
         """
         self._state_writer.schedule(self._build_state_dict())
 
-    def _save_session_state_sync(self) -> None:
+    def _save_session_state_sync(self) -> bool:
         """
-        Flush any pending async write, write the current state, and wait for it to land.
+        Flush any pending async write, write the current state, and wait for one
+        attempt to finish.
 
-        Use at order-complete and session-end checkpoints to guarantee the
-        file on disk is up-to-date before the next significant action.
+        Use at order-complete and session-end checkpoints. Returns True when the
+        state is on disk. False means the share refused it: the writer keeps
+        retrying every SAVE_RETRY_SECONDS and the save_failed banner is up.
         """
         with timed("order save"):
             self._state_writer.flush()
             self._state_writer.schedule(self._build_state_dict())
-            self._state_writer.flush()  # Wait for the just-scheduled write to complete
+            return self._state_writer.flush()
 
-    def save_state(self) -> None:
-        """Public API: flush any pending async write and save current state synchronously."""
-        self._save_session_state_sync()
+    def _checkpoint_order_complete(self) -> bool:
+        """Save right after an order completed; remember if it did not land."""
+        landed = self._save_session_state_sync()
+        if not landed:
+            self._completion_unsaved = True
+            logger.warning("Completed order is not saved yet; the next order waits")
+        return landed
+
+    @property
+    def completion_unsaved(self) -> bool:
+        """True while a completed order has not reached disk yet."""
+        return self._completion_unsaved and self._state_writer.has_unsaved()
+
+    def save_state(self) -> bool:
+        """Public API: flush any pending async write and save current state.
+
+        Returns True when the state landed on disk.
+        """
+        return self._save_session_state_sync()
 
     def close(self) -> None:
         """
@@ -933,7 +1014,8 @@ class PackerLogic(QObject):
             Tuple[List[Dict] | None, str]: A tuple containing the list of items
                                            for the order and a status string
                                            ("ORDER_LOADED", "ORDER_NOT_FOUND",
-                                           "ORDER_ALREADY_COMPLETED").
+                                           "ORDER_ALREADY_COMPLETED",
+                                           "SAVE_PENDING").
         """
         # STEP 1: Find order using normalized comparison
         scanned_normalized = self._normalize_order_number(scanned_text)
@@ -956,6 +1038,14 @@ class PackerLogic(QObject):
 
         if original_order_number in self.session_packing_state['completed_orders']:
             return None, "ORDER_ALREADY_COMPLETED"
+
+        # The last finished order must be on disk before the next one starts:
+        # a crash now would lose it from the file.
+        if self._completion_unsaved:
+            if self._state_writer.has_unsaved():
+                logger.info("Order start refused: the last completed order is not saved yet")
+                return None, "SAVE_PENDING"
+            self._completion_unsaved = False
 
         self.current_order_number = original_order_number
         self._unskip_current_order_if_needed()
@@ -1215,7 +1305,7 @@ class PackerLogic(QObject):
             # before the UI transitions away.
             # SKU_OK / other: async write — UI returns immediately, write happens in background.
             if status == "ORDER_COMPLETE":
-                self._save_session_state_sync()
+                self._checkpoint_order_complete()
             else:
                 self._save_session_state_async()
 
@@ -1380,7 +1470,7 @@ class PackerLogic(QObject):
                 self.session_packing_state['completed_orders'].append(self.current_order_number)
             self._unskip_current_order_if_needed()
             self._check_all_complete()
-            self._save_session_state_sync()  # Checkpoint: order now complete
+            self._checkpoint_order_complete()  # Checkpoint: order now complete
         else:
             self._save_session_state_async()
         return {
@@ -1450,7 +1540,7 @@ class PackerLogic(QObject):
             self.session_packing_state['completed_orders'].append(self.current_order_number)
         self._unskip_current_order_if_needed()
         self._check_all_complete()
-        self._save_session_state_sync()  # Checkpoint: order now complete
+        self._checkpoint_order_complete()  # Checkpoint: order now complete
         return {}, "ORDER_NOW_COMPLETE"
 
     def load_packing_list_json(self, packing_list_path: Path) -> tuple[int, str]:
