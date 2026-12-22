@@ -44,8 +44,8 @@ A session is one packing list for one client.
 Packer Mode has one order open at a time. Scan the order first, then its items.
 
 1. Scan the order barcode. The scanner types into the box **Order number or SKU**. If you type the number yourself, press Enter.
-2. The order opens. Each item line shows its state, **Pending**, **Partial** or **Complete**, and how many units are packed.
-3. Scan the barcode of each item. Each scan packs one unit. The banner says what happened, for example **01-FACE-1006 confirmed — 1 of 1 packed**.
+2. The order opens. Each line shows how many units are packed and how many are needed. A full line says **done**.
+3. Scan the barcode of each item. Each scan packs one unit. The banner names the product and its count, for example **Day cream 50 ml — 2 of 3**.
 4. When every line is complete, the banner says **Order 100002161 packed. Scan the next order.** Scan the next order.
 5. The dot beside the box says **Ready to scan**. It says **Scanner disabled** when scanning is paused, for example while a question is open.
 
@@ -53,12 +53,22 @@ Packer Mode has one order open at a time. Scan the order first, then its items.
 
 ![Order #100002161 with two items complete and two still pending](img/en/packer-scanning.png)
 
+### Choose how the order looks
+
+The four buttons above the order change only how it is drawn. Scanning and the keys work the same in all of them. The app remembers the choice for each worker.
+
+- **Table**: one line per product, with your history beside it.
+- **Bench to box**: what is still on the bench on the left, what is in the box on the right.
+- **Tiles**: one tile per unit. A line with more than 12 units shows a number instead.
+- **Big count**: the count of the last product in very large type, with all lines below.
+
 ### 5. Confirm by hand, undo, and Force confirm
 
-Some items cannot be scanned. Use the buttons at the end of the item's line.
+Some items cannot be scanned. Click the item's line. Its buttons appear in the bar at the bottom.
 
-- **Confirm** packs one unit without a scan. Use it only when the barcode cannot be scanned.
-- **Undo** takes one unit back. It is dimmed when nothing is packed on that line.
+- **Confirm selected** (or F4) packs one unit of that line without a scan. Use it only when the barcode cannot be scanned.
+- **Undo** takes one unit of that line back. It is dimmed when nothing is packed on it.
+- **Undo last** (or F2) takes back the last unit you packed, without clicking a line.
 - **Force confirm** packs all the remaining units of the line at once. It appears only on lines with more than 5 units. The app asks first, with the question **Force confirm** and the number of units. Click **Force confirm** to agree, or **Cancel** to stop. The scanner is off until you answer. The app says it cannot be undone.
 
 ![The Force confirm question for 01-FACE-1002, with Cancel and Force confirm](img/en/packer-force.png)
@@ -80,7 +90,7 @@ Two warnings look alike, but they mean different things.
 
 ![Packer Mode with the Extra panel under the items, showing a SKU scanned again with Keep and Remove](img/en/packer-extra.png)
 
-**No match** means the barcode is not an item of this order, and the SKU mapping does not turn it into one. The banner says **Unknown SKU 0000000000000 — scan again or map it**, and the scan appears as a row marked **No match** with the text **Not a SKU or barcode this client knows**.
+**No match** means the barcode is not an item of this order, and the SKU mapping does not turn it into one. The banner says **Unknown SKU 0000000000000 — scan again or map it**, and the scan appears as a row marked **No match** with the text **Not a SKU or barcode this client knows**. Only the latest unmatched code is shown. **Show all** lists the others.
 
 1. Look at the product. If it is the wrong product, or a product from another order, set it aside.
 2. If it is an item of this order, but its barcode is not in the mapping, click **Map barcode…** on the row. Add the barcode in Part 2, "Map a SKU from Packer Mode". Then scan the item again.
@@ -89,12 +99,12 @@ Two warnings look alike, but they mean different things.
 
 ### 7. Skip an order and end the session
 
-1. If an order cannot be finished now, click **Skip order**. The order goes into the history as **Skipped**. The units you already packed on it are kept, and you can scan the next order.
+1. If an order cannot be finished now, click **Skip order** or press Esc. The order goes into the history as **Skipped**. The units you already packed on it are kept, and you can scan the next order.
 2. Scan a skipped order again when you can finish it. It is packed as usual.
 3. When every order is packed, the panel says **Session complete** with the totals, for example "5 of 5 orders packed, 17 items.", and offers **End session** and **Exit packing**.
 4. Click **End session**, or press Ctrl+E. If something is left to look at (orders not packed or skipped, lines confirmed by hand or forced, extra or unknown scans), Packing Tool lists it first. Click **Back to packing** to deal with it, or **End anyway**. Packing Tool then saves a report in the session's `reports` folder and closes the session.
 
-> **Note:** You can end a session before every order is packed. The session is then recorded as **Incomplete**.
+> **Note:** You can end a session before every order is packed. The session is then recorded as **Paused**.
 
 ![The Session complete panel with End session and Exit packing](img/en/packer-complete.png)
 
@@ -120,12 +130,12 @@ Two warnings look alike, but they mean different things.
 
 1. Click **Sessions** in the sidebar.
 2. Use the tabs **All**, **Open**, **Finished** and **Abandoned** to filter the list. To find a session, type in **Search sessions**.
-3. The **Status** column says **Not started**, **Packing**, **Paused**, **Stale**, **Packed**, **Incomplete** or **Abandoned**. A session is **Packed** when every order is packed. It is **Incomplete** when it was ended before that.
+3. The **Status** column says **Not started**, **Packing**, **Paused**, **Stale**, **Packed** or **Abandoned**. A session is **Packed** when every order is packed. It is **Paused** when it was left or ended before that.
 4. The legend at the bottom says **Set by a person** for a solid dot, and **Inferred by the system** for a hollow dot.
 5. Double-click a finished session, or select it and click **View details**. The details page shows the **Worker**, the **PC**, the times and the counts: **Orders packed**, **Items packed** and **Skipped orders**.
 6. To save the details as an Excel file, click **Export Excel**. To go back, click **Back to Sessions**.
 
-![The Sessions page with a completed, an incomplete and a not started session](img/en/sessions.png)
+![The Sessions page with a completed, a paused and a not started session](img/en/sessions.png)
 
 ![Session details of a completed session, with the worker, the PC, the times and the counts](img/en/session-details.png)
 

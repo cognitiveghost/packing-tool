@@ -22,12 +22,13 @@ from gui.packer_bridge import (
     force_question,
     item_rows,
     order_label,
-    sku_rollup,
     summary_lines,
     unknown_rows,
 )
 from gui.theme import current_tokens
+from packing_tool.packer_logic import normalize_sku
 from packing_tool.skip_reasons import MAX_TEXT, OTHER, clean_reason, reason_options
+from packing_tool.view_prefs import DEFAULT_VIEW, VIEWS
 from shared.i18n import _
 from shared.theme import font_css, on_theme_changed
 
@@ -53,6 +54,8 @@ class OtherReasonDialog(QInputDialog):
         self.setLabelText(_("What happened?"))
         self.setInputMode(QInputDialog.InputMode.TextInput)  # builds the line edit
         self.findChild(QLineEdit).setMaxLength(MAX_TEXT)
+        # Qt's own button texts stay English: no Qt translator is installed.
+        self.setCancelButtonText(_("Cancel"))
 
     def keyPressEvent(self, event):
         if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
@@ -106,6 +109,7 @@ class PackerModeWidget(QWidget):
     reopen_requested = Signal()  # beside "already packed"
     map_barcode_requested = Signal(str)  # raw barcode from an unmatched scan
     manual_confirm_requested = Signal(str)  # a row's SKU, confirmed by hand (not a scan)
+    view_changed = Signal(str)  # the packer picked another view
 
     def __init__(self, parent: QWidget = None, sim_mode: bool = False):
         """
@@ -123,6 +127,14 @@ class PackerModeWidget(QWidget):
         self._feedback_role = "info"
         self._feedback_action = ""
         self._raw_scan = ""
+        self._feedback_code = ""  # shown in place of the raw scan, when set
+        self._feedback_item = False
+        self._view = DEFAULT_VIEW
+        self._worker = ""
+        self._selected = -1
+        # What F2 takes back, newest last: a row for a packed unit, a SKU for an extra.
+        self._packed_units: list[int | str] = []
+        self._extra_counts: dict[str, int] = {}
         self._items = []
         self._rows = []
         self._unknown = []
@@ -165,6 +177,11 @@ class PackerModeWidget(QWidget):
         self.bridge.questionAnswered.connect(self._on_question_answered)
         self.bridge.skipAnswered.connect(self._on_skip_answered)
         self.bridge.skipCancelled.connect(self._on_skip_cancelled)
+        self.bridge.viewRequested.connect(self._on_view_requested)
+        self.bridge.selectRequested.connect(self._on_select_row)
+        self.bridge.undoLastRequested.connect(self._on_undo_last)
+        self.bridge.confirmSelectedRequested.connect(self._on_confirm_selected)
+        self.bridge.skipRequested.connect(self._on_skip_clicked)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -218,8 +235,20 @@ class PackerModeWidget(QWidget):
         self._skip_escape = QShortcut(
             QKeySequence(Qt.Key.Key_Escape), self, context=Qt.ShortcutContext.WindowShortcut
         )
-        self._skip_escape.activated.connect(self._on_skip_cancelled)
+        self._skip_escape.setAutoRepeat(False)
+        self._skip_escape.activated.connect(self._on_escape)
         self._skip_escape.setEnabled(False)
+
+        # The key bar's keys. A scanner types characters, never F keys.
+        for key, slot in (
+            (Qt.Key.Key_F2, self._on_undo_last),
+            (Qt.Key.Key_F4, self._on_confirm_selected),
+        ):
+            shortcut = QShortcut(
+                QKeySequence(key), self, context=Qt.ShortcutContext.WindowShortcut
+            )
+            shortcut.setAutoRepeat(False)  # a held key must not pack or empty a line
+            shortcut.activated.connect(slot)
 
         self.exit_button = QPushButton(_("Exit packing"))
         self.exit_button.setFocusPolicy(Qt.NoFocus)
@@ -315,7 +344,9 @@ class PackerModeWidget(QWidget):
         self.scanner_input.setEnabled(not off)
         self._scanner_state.setText(_("Scanner disabled") if off else _("Ready to scan"))
         self.skip_order_button.setEnabled(self._order_open and not off)
-        self._skip_escape.setEnabled(bool(self._skip))
+        # Esc opens the reason dialog, and closes it again.
+        self._skip_escape.setEnabled(bool(self._skip) or (self._order_open and not off))
+        self._push_footer()
         self._restyle()
         if not off:
             self.set_focus_to_scanner()
@@ -402,6 +433,73 @@ class PackerModeWidget(QWidget):
         if confirmed and question:
             self.force_confirm_requested.emit(question["row"])
 
+    def _on_escape(self):
+        if self._skip:
+            self._on_skip_cancelled()
+        else:
+            self._on_skip_clicked()
+
+    # ─── Views, selection and the key bar ─────────────────────────────────────
+
+    def set_view(self, view: str, worker: str):
+        """Draw orders this way for this worker."""
+        self._view = view if view in VIEWS else DEFAULT_VIEW
+        self._worker = worker
+        self.bridge.set_view(self._view, worker)
+
+    def _on_view_requested(self, view: str):
+        if view not in VIEWS or view == self._view:
+            return
+        self.set_view(view, self._worker)
+        self.view_changed.emit(view)
+
+    def _on_select_row(self, row: int):
+        """A click on a line: its actions appear in the key bar."""
+        self._selected = row if 0 <= row < len(self._rows) else -1
+        self._push_rows()
+        self.set_focus_to_scanner()
+
+    def _keys_live(self) -> bool:
+        return self._order_open and self.scanner_input.isEnabled()
+
+    def _on_undo_last(self):
+        """F2: take the last unit back out, whichever line it went to. When the
+        last scan was an extra, that is the one to take back."""
+        if not (self._keys_live() and self._packed_units):
+            return
+        last = self._packed_units[-1]
+        if isinstance(last, str):
+            self._on_extra_removed(last)
+        else:
+            self._on_cancel_item(last)
+
+    def _on_confirm_selected(self):
+        """F4: one unit of the selected line, by hand."""
+        if (
+            self._keys_live()
+            and 0 <= self._selected < len(self._rows)
+            and self._rows[self._selected]["confirm"]
+        ):
+            self._on_manual_confirm(self._selected)
+
+    def _forget_units(self, entry: int | str, count: int):
+        """Drop `count` of one entry from the undo history, newest first."""
+        for _unit in range(count):
+            if entry not in self._packed_units:
+                return
+            del self._packed_units[len(self._packed_units) - 1 - self._packed_units[::-1].index(entry)]
+
+    def _push_footer(self):
+        live = self._order_open and self.scanner_input.isEnabled()
+        row = self.row_at(self._selected)
+        self.bridge.set_footer(
+            {
+                "undo": live and bool(self._packed_units),
+                "confirm": live and bool(row.get("confirm")),
+                "skip": live,
+            }
+        )
+
     def _drop_skip(self):
         """Close the skip reason dialog without skipping anything."""
         self._skip = {}
@@ -486,6 +584,9 @@ class PackerModeWidget(QWidget):
         self.bridge.set_question({})
         self._drop_skip()
         self._order_open = True
+        self._selected = -1
+        self._packed_units = []
+        self._extra_counts = {}
         self._items = list(items)
         self._unknown = []
         self._sku_map = dict(sku_map or {})
@@ -516,6 +617,10 @@ class PackerModeWidget(QWidget):
             logger.warning("Cannot update row %s: no such item in this order", row)
             return
         target = self._rows[row]
+        change = packed_count - target["packed"]
+        if change > 0:
+            self._packed_units += [row] * change
+        self._forget_units(row, -change)
         target["packed"] = packed_count
         self._rows = item_rows(
             self._items,
@@ -539,9 +644,11 @@ class PackerModeWidget(QWidget):
         one list in one scroll container. The progress numbers are built from
         the item rows alone -- an unmatched scan is not a line to pack.
         """
+        for index, item_row in enumerate(self._rows):
+            item_row["selected"] = index == self._selected
         self.bridge.set_items(self._rows + unknown_rows(self._unknown))
-        self.bridge.set_sku_rollup(sku_rollup(self._rows))
         self._push_progress()
+        self._push_footer()
 
     def _push_progress(self):
         """The side column's numbers: orders and items from the session, SKUs from the rows."""
@@ -561,7 +668,9 @@ class PackerModeWidget(QWidget):
         self._item_counts = source
         self._push_progress()
 
-    def show_notification(self, text: str, role: str, action: str = ""):
+    def show_notification(
+        self, text: str, role: str, action: str = "", item: bool = False, code: str = ""
+    ):
         """Show the scan outcome in the document's feedback band.
 
         Args:
@@ -573,6 +682,8 @@ class PackerModeWidget(QWidget):
                 existed.
         """
         self._feedback_text = text
+        self._feedback_item = item
+        self._feedback_code = code
         self._feedback_action = action if text else ""
         self._feedback_role = (
             "" if role == "transparent" or not text else role.removeprefix("status_")
@@ -609,12 +720,14 @@ class PackerModeWidget(QWidget):
         self._sku_map = {}
         self._order_open = False
         self._order_number = ""
+        self._selected = -1
+        self._packed_units = []
+        self._extra_counts = {}
         self._paused = False
         self._question = {}
         self.bridge.set_question({})
         self.bridge.set_banner(banner_payload("", None))
         self.bridge.set_extras([])
-        self.bridge.set_sku_rollup([])
         self._order_label.setText(_("No order"))
         self.scanner_input.clear()
         self._raw_scan = ""
@@ -730,7 +843,9 @@ class PackerModeWidget(QWidget):
 
     def _push_feedback(self):
         self.bridge.set_feedback(
-            self._feedback_text, self._feedback_role, self._raw_scan, self._feedback_action
+            self._feedback_text, self._feedback_role,
+            self._feedback_code or self._raw_scan,
+            self._feedback_action, self._feedback_item,
         )
 
     def add_order_to_history(self, order_number: str, status: str = ""):
@@ -771,6 +886,14 @@ class PackerModeWidget(QWidget):
         self._orders_total = total
         self._push_progress()
 
+    def _sku_label(self, norm_sku: str) -> str:
+        """The SKU as the packing list writes it: "01-FACE-1005", not "01face1005"."""
+        for item in self._items:
+            sku = str(item.get("SKU", ""))
+            if normalize_sku(sku) == norm_sku:
+                return sku
+        return norm_sku
+
     # [J] Feature J ────────────────────────────────────────────────────────────
 
     def show_extras_panel(self, extras: dict[str, int]):
@@ -779,6 +902,18 @@ class PackerModeWidget(QWidget):
         Args:
             extras: PackerLogic.current_extra_items -- normalised SKU to count.
         """
+        extras = dict(extras or {})
+        for sku in {*extras, *self._extra_counts}:
+            change = extras.get(sku, 0) - self._extra_counts.get(sku, 0)
+            if change > 0:
+                self._packed_units += [sku] * change
+            else:
+                self._forget_units(sku, -change)
+        self._extra_counts = extras
         self.bridge.set_extras(
-            [{"sku": sku, "count": count} for sku, count in (extras or {}).items()]
+            [
+                {"sku": sku, "label": self._sku_label(sku), "count": count}
+                for sku, count in extras.items()
+            ]
         )
+        self._push_footer()

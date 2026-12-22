@@ -66,7 +66,7 @@ def test_another_orders_barcode_mid_order_is_named_as_an_order(packing):
 def test_an_extra_item_shows_in_the_extras_panel(packing):
     window, _logic = packing
     _scan(window, "ORD-1", "SKU-A", "SKU-A")
-    assert window.packer_mode_widget.bridge.extras == [{"sku": normalize_sku("SKU-A"), "count": 1}]
+    assert window.packer_mode_widget.bridge.extras == [{"sku": normalize_sku("SKU-A"), "label": "SKU-A", "count": 1}]
     assert _feedback(window) == ("Extra item scanned — keep it or remove it", "warning")
 
 
@@ -117,7 +117,7 @@ def test_force_confirm_with_an_extra_pending_asks_for_the_extras(packing):
     assert logic.current_order_number == "ORD-3"
     assert "ORD-3" not in logic.session_packing_state["completed_orders"]
     assert _feedback(window) == ("Review the extra items before this order can close", "warning")
-    assert window.packer_mode_widget.bridge.extras == [{"sku": normalize_sku("SKU-D"), "count": 1}]
+    assert window.packer_mode_widget.bridge.extras == [{"sku": normalize_sku("SKU-D"), "label": "SKU-D", "count": 1}]
 
 
 def test_the_last_order_shows_session_complete_and_the_held_reset_keeps_it(packing, qtbot):
@@ -131,3 +131,18 @@ def test_the_last_order_shows_session_complete_and_the_held_reset_keeps_it(packi
     qtbot.waitUntil(lambda: bool(widget.bridge.sessionEnd), timeout=2000)
     qtbot.wait(150)  # past ORDER_CLEAR_MS: the order's reset must not wipe the panel
     assert widget.bridge.sessionEnd
+
+
+def test_reopening_an_order_left_with_an_extra_shows_the_extra_again(packing):
+    window, logic = packing
+    widget = window.packer_mode_widget
+    _scan(window, "ORD-1", "SKU-A", "SKU-A", "SKU-B")  # all packed, one extra
+    assert logic.current_order_number == "ORD-1"
+
+    window.switch_to_session_view()
+    _scan(window, "ORD-1")
+
+    assert [e["label"] for e in widget.bridge.extras] == ["SKU-A"]
+    assert _feedback(window) == ("Review the extra items before this order can close", "warning")
+    window._on_extra_removed(normalize_sku("SKU-A"))
+    assert "ORD-1" in logic.session_packing_state["completed_orders"]

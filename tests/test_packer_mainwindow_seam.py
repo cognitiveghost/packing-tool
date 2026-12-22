@@ -250,6 +250,7 @@ class OpeningLogic(StubLogic):
         super().__init__("ORDER_LOADED")
         self.current_order_number = None
         self.orders_data = {"1002": {"metadata": {}}}
+        self.current_extra_items = {}
         self.session_packing_state = {"completed_orders": [], "skipped_orders": []}
 
     def start_order_packing(self, text):

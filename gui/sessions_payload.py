@@ -26,7 +26,8 @@ STATUS = {
     "paused": {"label": N_("Paused"), "tone": "warning", "manual": True},
     "stale": {"label": N_("Stale"), "tone": "warning", "manual": False},
     "completed": {"label": N_("Packed"), "tone": "success", "manual": False},
-    "incomplete": {"label": N_("Incomplete"), "tone": "danger", "manual": True},
+    # Fulfilment calls the same unfinished list "Paused".
+    "incomplete": {"label": N_("Paused"), "tone": "warning", "manual": True},
     "abandoned": {"label": N_("Abandoned"), "tone": "neutral", "manual": False},
 }
 
@@ -35,7 +36,7 @@ TABS = (
     ("all", N_("All"), None),
     ("open", N_("Open"), ("not_started", "in_progress", "paused", "stale")),
     ("finished", N_("Finished"), ("completed", "incomplete")),
-    ("abandoned", N_("Abandoned"), ("abandoned",)),
+    ("abandoned", N_("Abandoned sessions"), ("abandoned",)),
 )
 
 DEFAULT_DAYS = 30
@@ -588,7 +589,7 @@ def _packed_order(order: dict, now: datetime) -> dict:
         items.append({
             "sku": line["sku"],
             "name": "" if line["name"] == line["sku"] else line["name"],
-            "offset": f"+{offset}s" if offset else "",
+            "offset": _("+{n}s", n=offset) if offset else "",
             "count": f"×{line['units']}",
             "time": _hms(first.get("scanned_at"), now),
             "flags": _method_flags(line["methods"]),
@@ -880,7 +881,7 @@ def details_payload(
         "cards": [
             {"value": str(done), "of": _("of {total}", total=total) if total else "",
              "label": _("Orders packed"),
-             "note": so_far or (_("{n} not packed", n=total - done) if total > done else "")},
+             "note": so_far or (_n("{n} not packed", "{n} not packed", total - done) if total > done else "")},
             {"value": str(units), "of": _("of {total}", total=list_units) if list_units else "",
              "label": _("Items packed"), "note": so_far},
             {"value": fmt_number(per_hour, 1) if timing and per_hour else NOTHING, "of": "",

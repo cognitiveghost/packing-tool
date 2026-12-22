@@ -24,6 +24,7 @@ ALLOW = {
     "CSV",               # export file format, named as the file type (exports are not translated)
     "Excel",             # export file format, named as the file type
     ".csv",              # file extension
+    "F2", "F4", "Esc",   # key caps
     ".xlsx",             # file extension
     "Ctrl+S",            # keyboard shortcut, shown as typed
     "Ctrl+E",            # keyboard shortcut, shown as typed

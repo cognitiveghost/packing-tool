@@ -169,7 +169,7 @@
 .su-m-desc { flex: 1; min-width: 0; color: var(--text-secondary); }
 
 .su-m-table {
-  --tbl-cols: 8px 240px 16px minmax(0, 1fr) 96px;
+  --tbl-cols: 8px 320px 16px minmax(0, 1fr) 112px;
   flex: 1;
   min-height: 0;
   display: flex;

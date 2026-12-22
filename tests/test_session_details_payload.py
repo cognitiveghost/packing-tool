@@ -131,7 +131,7 @@ def test_the_head_is_the_list_rows():
     made = ready()
     assert (made["key"], made["id"], made["list"]) == (
         "2026-10-06_1|Morning_wave", "2026-10-06_1", "Morning_wave")
-    assert (made["label"], made["tone"], made["manual"]) == ("Incomplete", "danger", True)
+    assert (made["label"], made["tone"], made["manual"]) == ("Paused", "warning", True)
     assert made["setBy"] == "Set by a person"
     assert made["why"] == "closed by Petya with 2 orders unpacked"
     assert made["state"] == "ready"

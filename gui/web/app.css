@@ -173,7 +173,7 @@
 .app-empty-line { padding: var(--spacing-md) 0; font-size: var(--type-caption-size); color: var(--text-secondary); }
 
 .app-skus {
-  --tbl-cols: 130px minmax(0, 1fr) 84px 84px 84px 120px;
+  --tbl-cols: 130px minmax(0, 1fr) 100px 108px 100px 120px;
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -274,9 +274,6 @@
 }
 /* With the rail open the page is 1166px wide: the From and To captions give
    way before the toolbar can (the box keeps its title, "Date range"). */
-@media (max-width: 1260px) {
-  .app-s-dates label > span { display: none; }
-}
 
 /* Chromium leaves 24px between the date and its picker button: the toolbar
    needs that width at 1366px. */
@@ -306,7 +303,7 @@
 .app-s-main { flex: 1; min-height: 0; display: flex; gap: 16px; }
 
 .app-s-list {
-  --tbl-cols: 180px 150px 64px minmax(0, 1fr) 170px 76px 230px;
+  --tbl-cols: 170px 150px 64px minmax(0, 1fr) 150px 76px 270px;
   flex: 1;
   min-width: 0;
   display: flex;

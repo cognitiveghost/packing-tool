@@ -283,7 +283,7 @@ const STATE_ORDER = { pending: 0, partial: 1, packed: 2 };
 function sortLabel(key) {
   return {
     sku: t("SKU"), product: t("Product"), total: t("Total qty"),
-    packed: t("Packed"), left: t("Left"), state: t("Status"),
+    packed: t("Packed qty"), left: t("Left"), state: t("Status"),
   }[key];
 }
 

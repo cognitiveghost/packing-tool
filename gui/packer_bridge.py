@@ -88,7 +88,7 @@ def item_rows(
 
 
 def unknown_rows(scans: list[str]) -> list[dict[str, Any]]:
-    """One row per unmatched scan, in scan order, each barcode once.
+    """One row per unmatched barcode, the last scanned one last.
 
     PackerLogic.unknown_scans appends every scan in this order that matched no
     item and no mapping. The same wrong barcode scanned three times is one
@@ -99,8 +99,11 @@ def unknown_rows(scans: list[str]) -> list[dict[str, Any]]:
     seen: list[str] = []
     for scan in scans or []:
         text = str(scan).strip()
-        if text and text not in seen:
-            seen.append(text)
+        if not text:
+            continue
+        if text in seen:
+            seen.remove(text)
+        seen.append(text)
     return [
         {
             "row": -1,
@@ -169,36 +172,6 @@ def order_label(order_number: str | None) -> str:
         return _("No order")
     text = str(order_number)
     return text if text.startswith("#") else f"#{text}"
-
-
-def sku_rollup(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """One entry per distinct SKU, summed across the order's lines.
-
-    The SKU list is per line; this is per SKU. An order that lists the same
-    SKU twice is two rows up there and one row here, which is the whole point
-    of the block.
-    """
-    totals: dict[str, dict[str, Any]] = {}
-    for row in rows:
-        sku = row.get("sku", "")
-        entry = totals.setdefault(
-            sku,
-            {"sku": sku, "product": row.get("product", ""), "packed": 0, "required": 0},
-        )
-        entry["packed"] += int(row.get("packed", 0) or 0)
-        entry["required"] += int(row.get("required", 0) or 0)
-
-    out = []
-    for sku in sorted(totals):
-        entry = totals[sku]
-        if entry["packed"] >= entry["required"]:
-            entry["state"] = "complete"
-        elif entry["packed"] > 0:
-            entry["state"] = "partial"
-        else:
-            entry["state"] = "pending"
-        out.append(entry)
-    return out
 
 
 def summary_lines(rows: list[dict[str, Any]]) -> dict[str, int]:
@@ -315,7 +288,8 @@ class PackerBridge(PageBridge):
     feedbackChanged = Signal()
     itemsChanged = Signal()
     extrasChanged = Signal()
-    skuRollupChanged = Signal()
+    viewChanged = Signal()
+    footerChanged = Signal()
     historyChanged = Signal()
     progressChanged = Signal()
     sessionEndChanged = Signal()
@@ -333,6 +307,11 @@ class PackerBridge(PageBridge):
     undoRequested = Signal(int)
     forceRequested = Signal(int)
     mapRequested = Signal(str)
+    viewRequested = Signal(str)
+    selectRequested = Signal(int)
+    undoLastRequested = Signal()
+    confirmSelectedRequested = Signal()
+    skipRequested = Signal()
     keepExtraRequested = Signal(str)
     reopenRequested = Signal()
     removeExtraRequested = Signal(str)
@@ -349,7 +328,8 @@ class PackerBridge(PageBridge):
         self._feedback: dict = {"text": "", "role": "", "raw": ""}
         self._items: list = []
         self._extras: list = []
-        self._sku_rollup: list = []
+        self._view: dict = {"name": "table", "worker": ""}
+        self._footer: dict = {}
         self._history: list = []
         self._progress: dict = {}
         self._session_end: dict = {}
@@ -381,10 +361,17 @@ class PackerBridge(PageBridge):
 
     extras = Property("QVariantList", _get_extras, notify=extrasChanged)
 
-    def _get_sku_rollup(self) -> list:
-        return self._sku_rollup
+    def _get_view(self) -> dict:
+        return self._view
 
-    skuRollup = Property("QVariantList", _get_sku_rollup, notify=skuRollupChanged)
+    # How the order is drawn: {"name": one of view_prefs.VIEWS, "worker"}.
+    view = Property("QVariantMap", _get_view, notify=viewChanged)
+
+    def _get_footer(self) -> dict:
+        return self._footer
+
+    # Which of the key bar's acts can be taken now: {"undo", "confirm", "skip"}.
+    footer = Property("QVariantMap", _get_footer, notify=footerChanged)
 
     def _get_history(self) -> list:
         return self._history
@@ -453,6 +440,26 @@ class PackerBridge(PageBridge):
     def mapSku(self, sku) -> None:
         self.mapRequested.emit(str(sku))
 
+    @Slot(str)
+    def setView(self, name) -> None:
+        self.viewRequested.emit(str(name))
+
+    @Slot(int)
+    def selectRow(self, row) -> None:
+        self.selectRequested.emit(int(row))
+
+    @Slot()
+    def undoLast(self) -> None:
+        self.undoLastRequested.emit()
+
+    @Slot()
+    def confirmSelected(self) -> None:
+        self.confirmSelectedRequested.emit()
+
+    @Slot()
+    def skipOrder(self) -> None:
+        self.skipRequested.emit()
+
     @Slot()
     def reopenOrder(self) -> None:
         self.reopenRequested.emit()
@@ -495,8 +502,15 @@ class PackerBridge(PageBridge):
         self._banner = dict(payload or {})
         self.bannerChanged.emit()
 
-    def set_feedback(self, text: str, role: str, raw: str, action: str = "") -> None:
-        self._feedback = {"text": str(text), "role": str(role), "raw": str(raw), "action": str(action)}
+    def set_feedback(
+        self, text: str, role: str, raw: str, action: str = "", item: bool = False
+    ) -> None:
+        # `item`: the message is one unit confirmed, which the bench, tiles and
+        # big count views already show in their own drawing.
+        self._feedback = {
+            "text": str(text), "role": str(role), "raw": str(raw),
+            "action": str(action), "item": bool(item),
+        }
         self.feedbackChanged.emit()
 
     def set_items(self, rows: list) -> None:
@@ -507,9 +521,13 @@ class PackerBridge(PageBridge):
         self._extras = list(rows or [])
         self.extrasChanged.emit()
 
-    def set_sku_rollup(self, rows: list) -> None:
-        self._sku_rollup = list(rows or [])
-        self.skuRollupChanged.emit()
+    def set_view(self, name: str, worker: str) -> None:
+        self._view = {"name": str(name), "worker": str(worker)}
+        self.viewChanged.emit()
+
+    def set_footer(self, payload: dict) -> None:
+        self._footer = dict(payload or {})
+        self.footerChanged.emit()
 
     def set_history(self, rows: list) -> None:
         self._history = list(rows or [])

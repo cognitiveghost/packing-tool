@@ -25,7 +25,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from PySide6.QtCore import QSettings
+from PySide6.QtCore import QLocale, QSettings
 from PySide6.QtWidgets import QApplication
 from render_args import parse_args
 
@@ -109,6 +109,7 @@ def main(argv: list[str]) -> int:
 
         load_saved_theme(app)
         i18n.set_language(lang, i18n.catalogue_files(ROOT, lang))
+        QLocale.setDefault(QLocale("bg_BG" if lang == "bg" else "en_GB"))  # as main.py does
         window = MainWindow(config_path=str(config))
         base = Path(window.profile_manager.base_path).resolve()
         if not base.is_relative_to(tmp.resolve()):
@@ -189,6 +190,7 @@ def main(argv: list[str]) -> int:
         def end_run() -> None:
             # The "Session ended" toast carries the report path, which is in the temp copy. It is shown for 4 s, so
             # the frames wait for it to clear.
+            window._ask_end = lambda _body: True  # the end-of-list check is a modal; say "End anyway"
             window.end_session()
             pump(4.5)
 

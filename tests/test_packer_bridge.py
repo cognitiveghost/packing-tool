@@ -202,19 +202,17 @@ def test_a_row_shows_product_sku_and_the_packed_count(page, qtbot):
         == "TS-4409-B"
     )
     assert _eval(qtbot, view, "document.querySelector('.sku-row__num').textContent") == "3"
-    assert _eval(qtbot, view, "document.querySelector('.sku-row__of').textContent") == "of 3"
+    assert _eval(qtbot, view, "document.querySelector('.sku-row__of').textContent") == "/ 3"
 
 
-def test_each_state_carries_the_artboard_s_chip(page, qtbot):
-
+def test_only_a_finished_line_says_done(page, qtbot):
     view, bridge = page
     bridge.set_items(item_rows(ITEMS, STATE, {}))
-    _until_js(qtbot, view, "document.querySelectorAll('.sku-row .badge').length === 2")
+    _until_js(qtbot, view, "document.querySelectorAll('.sku-row').length === 2")
     assert _eval(
-        qtbot,
-        view,
-        "Array.from(document.querySelectorAll('.sku-row .badge')).map(c => c.textContent)",
-    ) == ["Complete", "Partial"]
+        qtbot, view,
+        "Array.from(document.querySelectorAll('.sku-row__done')).map(c => c.textContent)",
+    ) == ["done", ""]
 
 
 def test_the_row_a_scan_landed_on_is_tinted(page, qtbot):
@@ -233,7 +231,7 @@ def test_the_row_a_scan_landed_on_is_tinted(page, qtbot):
 def test_an_empty_list_hides_the_section(page, qtbot):
     view, bridge = page
     bridge.set_items([])
-    _until_js(qtbot, view, "document.getElementById('sku-list').hidden === true")
+    _until_js(qtbot, view, "document.getElementById('list-scroll').hidden === true")
 
 
 def test_display_order_then_a_scan_updates_only_that_row(qtbot):
@@ -338,61 +336,37 @@ def test_a_map_click_carries_the_original_sku(qtbot):
     assert seen == ["BX-3311-A"]
 
 
-def test_clicking_a_row_action_in_the_page_calls_its_slot(page, qtbot):
-
+def test_clicking_a_line_selects_it_and_its_actions_call_their_slots(page, qtbot):
     view, bridge = page
-    calls = []
-    bridge.confirmRequested.connect(calls.append)
-    bridge.set_items(item_rows(ITEMS, STATE, {}))
-    _until_js(qtbot, view, "document.querySelectorAll('.sku-row').length === 2")
-    view.page().runJavaScript(
-        "document.querySelector('[data-action=\"confirm\"]:not(:disabled)').click()"
-    )
-    qtbot.waitUntil(lambda: calls == [1], timeout=5000)
+    picked, undone = [], []
+    bridge.selectRequested.connect(picked.append)
+    bridge.undoRequested.connect(undone.append)
+    bridge.set_items([_row()])
+    _until_js(qtbot, view, "document.querySelectorAll('.sku-row').length === 1")
+    view.page().runJavaScript("document.querySelector('.sku-row').click()")
+    qtbot.waitUntil(lambda: picked == [0], timeout=5000)
+    bridge.set_items([_row(selected=True)])
+    _until_js(qtbot, view, "document.querySelector('#picked [data-action=\\'undo\\']') !== null")
+    view.page().runJavaScript("document.querySelector('#picked [data-action=\\'undo\\']').click()")
+    qtbot.waitUntil(lambda: undone == [0], timeout=5000)
 
 
-def test_the_side_column_shows_orders_items_and_unique_skus(page, qtbot):
+def test_the_strip_counts_orders(page, qtbot):
     view, bridge = page
-    bridge.set_progress(
-        {
-            "orders_done": 8,
-            "orders_total": 13,
-            "items_packed": 41,
-            "items_total": 66,
-            "skus_packed": 19,
-            "skus_total": 34,
-        }
-    )
+    bridge.set_progress({"orders_done": 8, "orders_total": 13, "items_packed": 41, "items_total": 66})
     _until_js(
-        qtbot,
-        view,
-        "document.getElementById('progress-numbers').textContent.includes('8 / 13')",
+        qtbot, view,
+        "document.getElementById('progress-numbers').textContent === '8 of 13 orders'",
     )
-    assert (
-        _eval(qtbot, view, "document.getElementById('progress-numbers').textContent")
-        == "8 / 13 orders · 41 / 66 items"
-    )
-    assert (
-        _eval(qtbot, view, "document.getElementById('summary-skus').textContent")
-        == "19 / 34"
-    )
-    assert (
-        _eval(qtbot, view, "document.getElementById('progress-fill').style.width")
-        == "61.5385%"
-    )
+    assert _eval(qtbot, view, "document.getElementById('progress-numbers').title") == "41 of 66 items"
 
 
-def test_no_orders_yet_leaves_the_bar_empty_and_says_so(page, qtbot):
+def test_no_orders_yet_says_so(page, qtbot):
     view, bridge = page
-    bridge.set_progress({"orders_done": 0, "orders_total": 0})
+    bridge.set_history([])
     _until_js(
-        qtbot, view, "document.getElementById('progress-fill').style.width === '0%'"
-    )
-    assert (
-        _eval(
-            qtbot, view, "document.getElementById('history-rows').textContent"
-        ).strip()
-        == "No orders yet"
+        qtbot, view,
+        "document.getElementById('history-rows').textContent.trim() === 'No orders yet'",
     )
 
 
@@ -417,7 +391,7 @@ def test_history_lists_newest_first_with_a_status_chip(page, qtbot):
             view,
             "document.querySelectorAll('.history-row__status')[1].textContent",
         )
-        == "Skipped"
+        == "skipped"
     )
 
 
@@ -500,9 +474,23 @@ def test_the_widget_turns_the_extras_dict_into_rows(qtbot):
     qtbot.addWidget(widget)
     widget.show_extras_panel({"BX9910Z": 1, "TS1200A": 2})
     assert widget.bridge.extras == [
-        {"sku": "BX9910Z", "count": 1},
-        {"sku": "TS1200A", "count": 2},
+        {"sku": "BX9910Z", "label": "BX9910Z", "count": 1},
+        {"sku": "TS1200A", "label": "TS1200A", "count": 2},
     ]
+
+
+def test_an_extra_reads_as_the_packing_list_writes_its_sku(qtbot):
+    from gui.packer_mode_widget import PackerModeWidget
+
+    widget = PackerModeWidget()
+    qtbot.addWidget(widget)
+    widget.display_order(
+        [{"SKU": "01-FACE-1005", "Product_Name": "Eterna+", "Quantity": 1, "Order_Number": "#1"}],
+        [{"row": 0, "packed": 1, "required": 1}],
+    )
+    widget.show_extras_panel({"01face1005": 1})
+
+    assert widget.bridge.extras == [{"sku": "01face1005", "label": "01-FACE-1005", "count": 1}]
 
 
 def test_clearing_the_screen_returns_to_waiting_and_keeps_the_session(qtbot):
@@ -541,7 +529,7 @@ def test_the_waiting_document_shows_no_list_and_no_banner(page, qtbot):
     view, bridge = page
     bridge.set_items([])
     bridge.set_banner({"order": "", "chips": [], "notes": ""})
-    _until_js(qtbot, view, "document.getElementById('sku-list').hidden === true")
+    _until_js(qtbot, view, "document.getElementById('list-scroll').hidden === true")
     assert _eval(qtbot, view, "document.getElementById('banner').hidden") is True
 
 
@@ -771,13 +759,11 @@ def test_the_page_reports_the_revision_it_painted(page, qtbot):
 
 def test_the_kit_and_the_floor_sheet_are_loaded(page, qtbot):
     view, bridge = page
-    bridge.set_items([_row()])
-    _until_js(qtbot, view, "document.querySelectorAll('.sku-row').length === 1")
-    style = "getComputedStyle(document.querySelector('.sku-row %s')).%s"
-    assert _eval(qtbot, view, style % (".badge", "height")) == "28px"   # floor.css
-    assert _eval(qtbot, view, style % (".btn", "height")) == "40px"     # floor.css compact
-    assert _eval(qtbot, view, style % (".btn", "alignItems")) == "center"  # kit.css
-    assert _eval(qtbot, view, "getComputedStyle(document.querySelector('.sku-row')).minHeight") == "64px"
+    bridge.set_items([_row(selected=True)])
+    _until_js(qtbot, view, "document.querySelector('#picked .btn') !== null")
+    style = "getComputedStyle(document.querySelector('#picked .btn')).%s"
+    assert _eval(qtbot, view, style % "height") == "40px"  # floor.css compact
+    assert _eval(qtbot, view, style % "alignItems") == "center"  # kit.css
 
 
 def test_6a_waiting_shows_the_info_band_and_an_empty_list(page, qtbot):
@@ -786,12 +772,11 @@ def test_6a_waiting_shows_the_info_band_and_an_empty_list(page, qtbot):
     _until_js(qtbot, view, "document.getElementById('feedback').className === 'feedback feedback--info'")
     assert _eval(qtbot, view, "document.getElementById('list-empty').hidden") is False
     assert _eval(qtbot, view, "document.getElementById('list-empty').textContent") == "No order open"
-    assert _eval(qtbot, view, "document.getElementById('list-head').hidden") is True
     assert _eval(qtbot, view, "document.getElementById('banner').hidden") is True
     assert _eval(qtbot, view, "document.getElementById('feedback-raw-box').hidden") is True
 
 
-def test_6b_a_row_reads_sku_product_numeral_badge(page, qtbot):
+def test_6b_a_row_reads_sku_product_and_count(page, qtbot):
     view, bridge = page
     bridge.set_items([_row()])
     _until_js(qtbot, view, "document.querySelectorAll('.sku-row').length === 1")
@@ -799,47 +784,27 @@ def test_6b_a_row_reads_sku_product_numeral_badge(page, qtbot):
     assert _eval(qtbot, view, cell % ".sku-row__sku") == "SPF-50"
     assert _eval(qtbot, view, cell % ".sku-row__product") == "Sunscreen SPF 50"
     assert _eval(qtbot, view, cell % ".sku-row__num") == "3"
-    assert _eval(qtbot, view, cell % ".sku-row__of") == "of 8"
-    assert _eval(qtbot, view, "document.querySelector('.sku-row .badge').className") == "badge info"
-    assert _eval(qtbot, view, "document.getElementById('list-head').hidden") is False
-    assert _eval(
-        qtbot, view,
-        "Array.from(document.querySelectorAll('#list-head span')).map(e => e.textContent)",
-    ) == ["SKU", "Product", "Packed", "Status", ""]
+    assert _eval(qtbot, view, cell % ".sku-row__of") == "/ 8"
 
 
-def test_6b_the_four_slots_are_always_there_in_the_same_order(page, qtbot):
+def test_the_selected_line_offers_only_the_acts_that_apply(page, qtbot):
     view, bridge = page
-    bridge.set_items([
-        _row(row=0),
-        # complete: Confirm and Force are disabled, not gone
-        _row(row=1, state="complete", packed=8, confirm=False, force=False),
-        # a 2-unit, mapped line at zero: Force and Map SKU have no slot, Undo is disabled
-        _row(row=2, state="pending", required=2, packed=0, undo=False,
-             force=False, force_slot=False, map=False),
-    ])
-    _until_js(qtbot, view, "document.querySelectorAll('.sku-row').length === 3")
-    slots = _eval(
-        qtbot, view,
-        "Array.from(document.querySelectorAll('.sku-row')).map(r =>"
-        " Array.from(r.querySelectorAll('.row-actions .btn')).map(b =>"
-        " [b.textContent, b.disabled, 'absent' in b.dataset]))",
-    )
-    labels = ["Confirm", "Force confirm", "Undo", "Map SKU"]
-    assert [[s[0] for s in row] for row in slots] == [labels, labels, labels]
-    assert [(s[1], s[2]) for s in slots[0]] == [(False, False)] * 4
-    assert [(s[1], s[2]) for s in slots[1]] == [(True, False), (True, False), (False, False), (False, False)]
-    assert [(s[1], s[2]) for s in slots[2]] == [(False, False), (True, True), (True, False), (True, True)]
-    assert _eval(
-        qtbot, view,
-        "getComputedStyle(document.querySelector('.btn[data-absent]')).visibility",
-    ) == "hidden"
+    acts = ("Array.from(document.querySelectorAll('#picked .btn'))"
+            ".map(b => [b.textContent, b.disabled])")
+    bridge.set_items([_row(selected=True)])
+    _until_js(qtbot, view, "document.querySelectorAll('#picked .btn').length === 3")
+    assert _eval(qtbot, view, acts) == [["Force confirm", False], ["Undo", False], ["Map SKU", False]]
+    # a small, mapped line at zero: no Force, no Map SKU, nothing to undo
+    bridge.set_items([_row(selected=True, state="pending", required=2, packed=0, undo=False,
+                           force=False, force_slot=False, map=False)])
+    _until_js(qtbot, view, "document.querySelectorAll('#picked .btn').length === 1")
+    assert _eval(qtbot, view, acts) == [["Undo", True]]
 
 
 def test_6c_the_scanned_row_and_the_raw_scan(page, qtbot):
     view, bridge = page
     bridge.set_items([_row(just_changed=True)])
-    bridge.set_feedback("SPF-50 confirmed — 3 of 8 packed", "success", "SPF-50")
+    bridge.set_feedback("Sunscreen — 3 of 8", "success", "SPF-50", item=True)
     _until_js(qtbot, view, "document.querySelectorAll('.sku-row--just-changed').length === 1")
     assert _eval(qtbot, view, "document.getElementById('feedback').className") == "feedback feedback--success"
     assert _eval(qtbot, view, "document.getElementById('feedback-raw-box').hidden") is False
@@ -847,7 +812,7 @@ def test_6c_the_scanned_row_and_the_raw_scan(page, qtbot):
     assert _eval(
         qtbot, view,
         "getComputedStyle(document.querySelector('.sku-row--just-changed')).borderLeftWidth",
-    ) == "6px"
+    ) == "12px"
 
 
 def test_the_flash_frame_is_ten_pixels_on_the_main_column(page, qtbot):
@@ -870,9 +835,9 @@ def test_6d_extras_sit_below_the_items_inside_the_list(page, qtbot):
         "document.getElementById('sku-list').compareDocumentPosition("
         "document.getElementById('extras')) & Node.DOCUMENT_POSITION_FOLLOWING",
     ) != 0
-    assert _eval(qtbot, view, "document.getElementById('list-scroll').contains(document.getElementById('extras'))") is True
+    assert _eval(qtbot, view, "document.getElementById('list').contains(document.getElementById('extras'))") is True
     assert _eval(qtbot, view, "document.querySelector('.extras-row .badge').textContent") == "Extra"
-    assert _eval(qtbot, view, "document.querySelector('.extras-row .sku-row__num').textContent") == "× 2"
+    assert _eval(qtbot, view, "document.querySelector('.extras-row .sku-row__qty').textContent") == "× 2"
 
 
 def test_6e_an_unmatched_scan_is_a_no_match_row_that_only_maps(page, qtbot):
@@ -890,6 +855,30 @@ def test_6e_an_unmatched_scan_is_a_no_match_row_that_only_maps(page, qtbot):
     with qtbot.waitSignal(bridge.mapBarcodeRequested, timeout=5000) as caught:
         view.page().runJavaScript("document.querySelector('.sku-row--unknown .btn').click()")
     assert caught.args == ["4006381333931"]
+
+
+def test_unmatched_scans_are_one_line_until_asked_for(page, qtbot):
+    view, bridge = page
+    bridge.set_items([_row()] + unknown_rows(["111", "222", "333"]))
+    codes = (
+        "Array.from(document.querySelectorAll('.sku-row--unknown .sku-row__code'))"
+        ".map(c => c.textContent)"
+    )
+    _until_js(qtbot, view, "document.querySelectorAll('.sku-row--unknown').length === 1")
+    assert _eval(qtbot, view, codes) == ["333"]
+    toggle = "document.querySelector('[data-action=toggleUnknown]')"
+    assert _eval(qtbot, view, toggle + ".textContent") == "Show all (3)"
+
+    view.page().runJavaScript(toggle + ".click()")
+    _until_js(qtbot, view, "document.querySelectorAll('.sku-row--unknown').length === 3")
+    assert _eval(qtbot, view, codes) == ["333", "222", "111"]
+    assert _eval(qtbot, view, toggle + ".textContent") == "Show last only"
+
+    # A later order starts collapsed again.
+    bridge.set_items([_row()])
+    _until_js(qtbot, view, "document.querySelectorAll('.sku-row--unknown').length === 0")
+    bridge.set_items([_row()] + unknown_rows(["444", "555"]))
+    _until_js(qtbot, view, "document.querySelectorAll('.sku-row--unknown').length === 1")
 
 
 def test_6f_the_question_shows_and_each_button_answers(page, qtbot):
@@ -924,10 +913,7 @@ def test_6g_a_complete_row_goes_quiet(page, qtbot):
     view, bridge = page
     bridge.set_items([_row(state="complete", packed=8, confirm=False, force=False)])
     _until_js(qtbot, view, "document.querySelectorAll('.sku-row--complete').length === 1")
-    assert _eval(qtbot, view, "document.querySelector('.sku-row .badge').className") == "badge success"
-    assert _eval(
-        qtbot, view, "getComputedStyle(document.querySelector('.sku-row__num')).fontWeight"
-    ) == "400"
+    assert _eval(qtbot, view, "document.querySelector('.sku-row__done').textContent") == "done"
 
 
 def test_6i_the_unsaved_banner_follows_its_own_state(page, qtbot):
@@ -993,22 +979,63 @@ def test_a_long_sentence_stays_inside_the_band(page, qtbot):
     ) is True
 
 
-def test_the_side_column_is_248_pixels_and_lists_skus_with_a_dot(page, qtbot):
+@pytest.mark.parametrize("name", ["bench", "tiles", "count"])
+def test_each_other_view_draws_the_order_and_hides_the_table(page, qtbot, name):
     view, bridge = page
-    bridge.set_sku_rollup([
-        {"sku": "CRM-50ML", "product": "", "packed": 1, "required": 3, "state": "partial"},
-        {"sku": "LIP-RED", "product": "", "packed": 2, "required": 2, "state": "complete"},
-    ])
-    _until_js(qtbot, view, "document.querySelectorAll('.rollup-row').length === 2")
-    assert _eval(qtbot, view, "document.querySelector('.side').getBoundingClientRect().width") == 248
-    assert _eval(
-        qtbot, view,
-        "Array.from(document.querySelectorAll('.rollup-row .dot')).map(d => d.className)",
-    ) == ["dot dot--partial", "dot dot--complete"]
-    assert _eval(
-        qtbot, view,
-        "Array.from(document.querySelectorAll('.rollup-row__qty')).map(e => e.textContent)",
-    ) == ["1 / 3", "2 / 2"]
+    bridge.set_items([_row(), _row(row=1, sku="LIP-RED", required=30, packed=12)])
+    bridge.set_view(name, "Petya")
+    shown = "getComputedStyle(document.getElementById('%s')).display"
+    _until_js(qtbot, view, f"document.getElementById('pm').dataset.view === '{name}'")
+    assert _eval(qtbot, view, shown % name) != "none"
+    assert _eval(qtbot, view, shown % "sku-list") == "none"
+    assert _eval(qtbot, view, "getComputedStyle(document.querySelector('.side')).display") == "none"
+    assert "SPF-50" in _eval(qtbot, view, f"document.getElementById('{name}').textContent")
+    assert _eval(qtbot, view, "document.getElementById('viewer').textContent") == "Petya's view"
+
+
+def test_bench_to_box_splits_the_units(page, qtbot):
+    view, bridge = page
+    bridge.set_items([_row(), _row(row=1, sku="LIP-RED", required=2, packed=2)])
+    _until_js(qtbot, view, "document.getElementById('box-count').textContent === '5'")
+    assert _eval(qtbot, view, "document.getElementById('bench-left').textContent") == "5"
+    assert _eval(qtbot, view, "document.querySelectorAll('#bench-cards .bench-card').length") == 1
+
+
+def test_tiles_draw_one_per_unit_and_a_number_over_twelve(page, qtbot):
+    view, bridge = page
+    bridge.set_items([_row(), _row(row=1, sku="LIP-RED", required=30, packed=12)])
+    _until_js(qtbot, view, "document.querySelectorAll('.tile').length === 8")
+    assert _eval(qtbot, view, "document.querySelectorAll('.tile--in').length") == 3
+    assert _eval(qtbot, view, "document.querySelector('.tile-count').textContent") == "12 / 30"
+
+
+def test_big_count_is_green_only_after_a_good_item_scan(page, qtbot):
+    view, bridge = page
+    bridge.set_view("count", "Petya")
+    bridge.set_items([_row(just_changed=True)])
+    bridge.set_feedback("Sunscreen — 3 of 8", "success", "SPF-50", item=True)
+    ok = "document.getElementById('count-main').classList.contains('count-main--ok')"
+    _until_js(qtbot, view, ok)
+    assert _eval(qtbot, view, "document.getElementById('count-num').textContent") == "3 of 8"
+    band = "getComputedStyle(document.getElementById('feedback')).display"
+    assert _eval(qtbot, view, band) == "none"
+    bridge.set_feedback("Unknown SKU X — scan again or map it", "danger", "X")
+    _until_js(qtbot, view, ok + " === false")
+    assert _eval(qtbot, view, band) != "none"
+
+
+def test_a_view_button_and_the_key_bar_call_their_slots(page, qtbot):
+    view, bridge = page
+    calls = []
+    bridge.viewRequested.connect(calls.append)
+    bridge.undoLastRequested.connect(lambda: calls.append("undo"))
+    bridge.confirmSelectedRequested.connect(lambda: calls.append("confirm"))
+    bridge.skipRequested.connect(lambda: calls.append("skip"))
+    bridge.set_footer({"undo": True, "confirm": True, "skip": True})
+    _until_js(qtbot, view, "document.getElementById('key-undo').disabled === false")
+    for selector in ("[data-view=\\'tiles\\']", "#key-undo", "#key-confirm", "#key-skip"):
+        view.page().runJavaScript(f"document.querySelector(\"{selector}\").click()")
+    qtbot.waitUntil(lambda: calls == ["tiles", "undo", "confirm", "skip"], timeout=5000)
 
 
 SKIP_REASONS = [
@@ -1087,5 +1114,5 @@ def test_reopening_starts_empty(page, qtbot):
     bridge.set_skip({})
     _until_js(qtbot, view, "document.getElementById('skip').hidden === true")
     _open_skip(qtbot, view, bridge)
-    assert _eval(qtbot, view, "document.querySelectorAll('[aria-checked=\"true\"]').length") == 0
+    assert _eval(qtbot, view, "document.querySelectorAll('#skip [aria-checked=\"true\"]').length") == 0
     assert _eval(qtbot, view, "document.getElementById('skip-yes').disabled") is True

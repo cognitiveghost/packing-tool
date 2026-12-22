@@ -1,8 +1,8 @@
 """The connection card, the banner and what an outage disables
 (spec 2026-10-08 section 6.5, frames 2d and 2e).
 
-The server is checked on Retry and after a failed session action, never on a
-timer. test_path_reachable is replaced, so no test waits on a real share.
+The server is checked on Retry, after a failed session action or save, and by a
+slow poll. test_path_reachable is replaced, so no test waits on a real share.
 """
 
 import pytest
@@ -214,3 +214,17 @@ def test_a_check_that_outlives_the_window_does_not_raise(
         if thread.name == "connection-check":
             thread.join(3)
     assert errors == []
+
+
+def test_a_poll_notices_an_outage_without_showing_reconnecting(main_window, qtbot, reach):
+    reach["ok"] = False
+    main_window.poll_connection()
+    assert main_window.sidebar.connection_label.text() == "Server connected"
+    qtbot.waitUntil(lambda: main_window._connection_state == "down", timeout=3000)
+
+
+def test_a_failed_save_asks_the_server_at_once(main_window, qtbot, reach):
+    reach["ok"] = False
+    main_window._on_save_failed(True)
+    qtbot.waitUntil(lambda: main_window._connection_state == "down", timeout=3000)
+    assert reach["calls"] == 1

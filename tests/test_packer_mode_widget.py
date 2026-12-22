@@ -388,15 +388,23 @@ def test_escape_cancels_an_open_skip(qtbot, widget):
     assert widget.scanner_input.isEnabled()
 
 
-def test_escape_without_a_skip_does_nothing(qtbot, widget):
+def test_escape_asks_for_a_reason_and_skips_nothing_yet(qtbot, widget):
     _show_active(qtbot, widget)
     widget.display_order(ORDER, [])
     emitted = _skipped(widget)
-    assert widget.bridge.skip == {}
 
     QTest.keyClick(widget.window(), Qt.Key.Key_Escape)
 
     assert emitted == []
+    assert widget.bridge.skip["order"]
+    assert not widget.scanner_input.isEnabled()
+
+
+def test_escape_with_no_order_open_does_nothing(qtbot, widget):
+    _show_active(qtbot, widget)
+
+    QTest.keyClick(widget.window(), Qt.Key.Key_Escape)
+
     assert widget.bridge.skip == {}
     assert widget.scanner_input.isEnabled()
 

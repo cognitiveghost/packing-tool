@@ -166,7 +166,7 @@ def test_7a_the_toolbar_the_rows_and_the_foot(listed, qtbot):
     assert _eval(qtbot, view,
                  "Array.from(document.querySelectorAll('#s-tabs .segment'))"
                  ".map(function (n) { return n.textContent; })") == [
-        "All5", "Open4", "Finished1", "Abandoned0"]
+        "All5", "Open4", "Finished1", "Abandoned sessions0"]
     assert _eval(qtbot, view,
                  "document.querySelector('#s-tabs [aria-checked=\"true\"]').dataset.tab") == "all"
     assert _eval(qtbot, view,
