@@ -129,6 +129,7 @@ class PackerModeWidget(QWidget):
         self._sku_map = {}
         self._orders_done = 0
         self._orders_total = 0
+        self._item_counts = None
         self._history = []
         self._unsaved = False
         # Why the scanner is off, when it is: see _sync_scanner().
@@ -543,14 +544,22 @@ class PackerModeWidget(QWidget):
         self._push_progress()
 
     def _push_progress(self):
-        """The side column's numbers: orders from the session, items from the rows."""
+        """The side column's numbers: orders and items from the session, SKUs from the rows."""
+        numbers = summary_lines(self._rows)
+        if self._item_counts is not None:
+            numbers["items_packed"], numbers["items_total"] = self._item_counts()
         self.bridge.set_progress(
             {
                 "orders_done": self._orders_done,
                 "orders_total": self._orders_total,
-                **summary_lines(self._rows),
+                **numbers,
             }
         )
+
+    def set_item_counts(self, source):
+        """Where the session's item numbers come from: a () -> (packed, total)."""
+        self._item_counts = source
+        self._push_progress()
 
     def show_notification(self, text: str, role: str, action: str = ""):
         """Show the scan outcome in the document's feedback band.
@@ -640,6 +649,7 @@ class PackerModeWidget(QWidget):
         self.bridge.set_history([])
         self._orders_done = 0
         self._orders_total = 0
+        self._item_counts = None
         self._unsaved = False
         self.bridge.set_unsaved(False)
         self.bridge.set_collisions("")

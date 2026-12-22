@@ -234,3 +234,15 @@ def test_the_check_box_is_tall_enough_for_wrapped_lines(main_window):
     assert label.height() >= label.heightForWidth(label.width())
     assert dialog.cancel_button.isDefault()
     dialog.close()
+
+
+# --- found on the Windows test build -----------------------------------------
+
+
+def test_item_progress_counts_the_whole_list(open_list):  # noqa: F811
+    window, logic = open_list
+    total = sum(int(float(i["Quantity"])) for o in logic.orders_data.values() for i in o["items"])
+    first = sum(int(float(i["Quantity"])) for i in logic.orders_data["ORD-1"]["items"])
+    window._open_packer_document()
+    progress = window.packer_mode_widget.bridge.progress
+    assert (progress["items_packed"], progress["items_total"]) == (first, total)

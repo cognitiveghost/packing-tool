@@ -1947,6 +1947,7 @@ class MainWindow(QMainWindow):
         self.packer_mode_widget.update_session_progress(
             len(state.get("completed_orders", [])), len(self.logic.orders_data)
         )
+        self.packer_mode_widget.set_item_counts(self.logic.session_item_counts)
         self.packer_mode_widget.set_collisions(self.logic.order_collisions())
 
     def switch_to_packer_mode(self):

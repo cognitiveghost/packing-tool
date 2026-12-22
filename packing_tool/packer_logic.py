@@ -1186,6 +1186,20 @@ class PackerLogic(QObject):
             })
         return state
 
+    def session_item_counts(self) -> tuple[int, int]:
+        """(packed, on the list) items over every order, not only the open one."""
+        done = set(self.session_packing_state.get('completed_orders', []))
+        in_progress = self.session_packing_state.get('in_progress', {})
+        packed = total = 0
+        for number, order in self.orders_data.items():
+            required = sum(row['required'] for row in self._fresh_order_state(order['items']))
+            total += required
+            if number in done:
+                packed += required
+            else:
+                packed += sum(row.get('packed', 0) for row in in_progress.get(number, []))
+        return packed, total
+
     def process_sku_scan(self, sku: str, confirmation_method: str = "scanned") -> tuple[dict | None, str]:
         """Process a scanned SKU; logs a timing line when a scan is slow."""
         with timed("scan", over_ms=100):
