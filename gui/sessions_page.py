@@ -89,6 +89,8 @@ class SessionsPage(QObject):
         self._server_down = False
         self._refresh_worker: RegistryRefreshWorker | None = None
         self._refresh_client: str | None = None
+        # A read for a client since left still runs: closing waits for it too.
+        self._running: set = set()
 
         self._detail_key = ""
         self._detail_entry: dict | None = None
@@ -154,6 +156,7 @@ class SessionsPage(QObject):
         worker.finished.connect(self._on_worker_finished)
         self._refresh_worker = worker
         self._refresh_client = self._client_id
+        self._running.add(worker)
         worker.start()
 
     def page_shown(self) -> None:
@@ -195,9 +198,8 @@ class SessionsPage(QObject):
     def wait(self, timeout_ms: int = 10000) -> None:
         """Block until the workers are done. Their answers are queued: the
         caller still has to let the event loop run."""
-        for worker in (self._refresh_worker, self._detail_worker):
-            if worker is not None:
-                worker.wait(timeout_ms)
+        for worker in list(self._running):
+            worker.wait(timeout_ms)
 
     def shutdown(self) -> None:
         self._timer.stop()
@@ -233,6 +235,7 @@ class SessionsPage(QObject):
         worker = self.sender()
         if worker is None:
             return
+        self._running.discard(worker)
         if self._refresh_worker is worker:
             self._refresh_worker = None
         if self._detail_worker is worker:
@@ -327,7 +330,7 @@ class SessionsPage(QObject):
             "session_id": entry.get("session_id", ""),
             "take_over": None,
         }
-        stale = self._stale_lock(entry.get("work_dir", ""))
+        stale = self._locks.takeable_lock(entry.get("work_dir", ""))
         if stale is not None:
             # Frame 7c: who had it and what comes along, before anything starts.
             self._pending = (info, stale)
@@ -335,32 +338,12 @@ class SessionsPage(QObject):
             return
         self.resumeRequested.emit(info)
 
-    def _stale_lock(self, work_dir: str) -> dict | None:
-        """The lock another process left on this session, if it can be taken.
-
-        A live lock, our own lock and no lock are all None: the start itself
-        deals with those.
-        """
-        if not work_dir:
-            return None
-        try:
-            locked, lock = self._locks.is_locked(Path(work_dir))
-        except OSError:
-            return None
-        if not locked or not lock:
-            return None
-        ours = (
-            lock.get("locked_by") == self._locks.hostname
-            and lock.get("process_id") == self._locks.process_id
-        )
-        if ours or not self._locks.is_lock_stale(lock):
-            return None
-        return lock
-
     def _on_take_over(self, yes: bool) -> None:
         pending, self._pending = self._pending, None
+        if pending is None:
+            return  # the question on screen is the work list's
         self._bridge.set_confirm({})
-        if yes and pending is not None:
+        if yes:
             info, stale = pending
             self.resumeRequested.emit({**info, "take_over": stale})
 
@@ -400,6 +383,7 @@ class SessionsPage(QObject):
         worker.failed.connect(self._on_details_failed)
         worker.finished.connect(self._on_worker_finished)
         self._detail_worker = worker
+        self._running.add(worker)
         worker.start()
 
     def _on_details(self, key: str, details: dict) -> None:

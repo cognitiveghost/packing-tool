@@ -24,11 +24,25 @@
     <button type="button" class="btn primary" id="choose-client" data-action="chooseClient" data-i18n>Choose a client</button>
   </section>
 
-  <section class="card state-card" id="no-session" hidden>
-    <h1 class="state-card-title" data-i18n>No session open</h1>
-    <p class="state-card-text" data-i18n>Open a session to see its orders here.</p>
-    <button type="button" class="btn primary" id="open-session" data-action="openSession" data-i18n>Open session</button>
-  </section>
+  <div class="app-page" id="work" hidden>
+    <div class="app-w-top">
+      <h1 class="app-title app-w-title" data-i18n>To pack</h1>
+      <button type="button" class="btn secondary icon" id="w-refresh" data-action="refreshWork" title="Refresh  F5" aria-label="Refresh" data-i18n-attr="title,aria-label">
+        <svg class="glyph" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
+      </button>
+    </div>
+    <div class="app-w-scroll" id="w-scroll">
+      <div class="app-w-failed" id="w-failed"></div>
+      <div class="card app-w-note" id="w-loading" hidden data-i18n>Reading lists…</div>
+      <section class="card state-card" id="w-empty" hidden>
+        <h2 class="state-card-title" data-i18n>Nothing to pack</h2>
+        <p class="state-card-text" data-i18n>New lists appear here when Fulfilment makes them.</p>
+        <button type="button" class="btn secondary" id="w-sessions" data-action="goSessions" data-i18n>Open Sessions</button>
+      </section>
+      <div id="w-groups"></div>
+      <div class="app-w-older" id="w-older" hidden></div>
+    </div>
+  </div>
 
   <section class="card state-card" id="stats-empty" hidden>
     <h1 class="state-card-title" data-i18n>No packing data yet</h1>

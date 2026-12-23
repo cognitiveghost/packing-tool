@@ -29,8 +29,9 @@ import logging
 import os
 import re
 import time
+from collections.abc import Callable
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 from packing_tool.session_lock_manager import SessionLockManager
@@ -55,6 +56,22 @@ ABANDONED_SECONDS = 86400  # 24 hours
 # A read inside a locked update is retried before it gives up (AUDIT-02-5)
 REGISTRY_READ_ATTEMPTS = 3
 REGISTRY_READ_RETRY_SECONDS = 0.2
+
+
+# Fulfilment names a session folder by the day it was made: 2026-12-23_1.
+_SESSION_FOLDER = re.compile(r"^(\d{4}-\d{2}-\d{2})_\d+$")
+
+
+def _older_than(folder: str, since: date) -> bool:
+    """True when the folder's name says it was made before `since`. A name
+    that says nothing is not older: it gets scanned."""
+    match = _SESSION_FOLDER.match(folder)
+    if not match:
+        return False
+    try:
+        return date.fromisoformat(match.group(1)) < since
+    except ValueError:
+        return False
 
 
 def _keep_paths_local(node, client_dir: Path) -> None:
@@ -757,13 +774,20 @@ class SessionRegistryManager:
     #  Incremental available-list discovery                               #
     # ------------------------------------------------------------------ #
 
-    def refresh_available_lists(self, client_id: str) -> int:
+    def refresh_available_lists(
+        self,
+        client_id: str,
+        since: date | None = None,
+        stop: Callable[[], bool] | None = None,
+    ) -> int:
         """
         Bring available_lists in line with the packing_lists/ folders.
 
         Registers new lists, re-reads an available list whose JSON changed (or has
         no stored mtime), and drops one whose JSON is gone (withdrawn). Started
-        lists (`sessions`) are never re-read here.
+        lists (`sessions`) are never re-read here. With `since`, session folders
+        named for an earlier day are not opened; `stop` is asked between folders.
+        Either way only a folder that was listed can lose a list.
 
         Returns the number of entries added or replaced (removals are not counted).
         """
@@ -781,6 +805,10 @@ class SessionRegistryManager:
                 if not s_entry.is_dir():
                     continue
                 session_id = s_entry.name
+                if since is not None and _older_than(session_id, since):
+                    continue
+                if stop is not None and stop():
+                    break
                 pl_dir = Path(s_entry.path) / "packing_lists"
                 packing_root = Path(s_entry.path) / "packing"
                 if not pl_dir.exists():

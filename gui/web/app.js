@@ -83,14 +83,16 @@ function renderFrame() {
   const client = !!shell.client;
   const on = function (condition) { return !bridge.covered && condition; };
 
-  show(els.noClient, on(!client));
+  // The work list is every client's, so it needs none chosen.
+  const list = packing && state === "none" && (client || !!shell.clients);
+  show(els.work, on(list));
+  show(els.wSessions, client);
+  show(els.noClient, on(!client && !list));
   show(els.chooseClient, !!shell.clients);
   els.noClientTitle.textContent = work ? t("Choose a client to begin") : t("Choose a client");
   els.noClientText.textContent = work
     ? t("Sessions, packing lists and SKU mapping all belong to one client.")
     : t("Pick a client in the bar above to see its sessions.");
-  show(els.noSession, on(client && state === "none" && packing));
-  els.openSession.disabled = !!shell.serverDown;
   show(els.statsEmpty, on(client && state === "none" && stats));
   show(els.head, on(client && work && state !== "none"));
   show(els.opening, on(client && work && state === "opening"));
@@ -124,6 +126,46 @@ function renderFrame() {
 
   els.failedTitle.textContent = session.title || "";
   els.failedText.textContent = session.text || "";
+}
+
+// --- the work list (no list open) ---------------------------------------------
+
+function workRow(row) {
+  const node = el("div", "app-w-row");
+  node.dataset.work = row.key;
+  // Long names and Bulgarian sentences wrap: nothing here is cut short.
+  node.append(el("span", "app-strong", row.client), el("span", "", row.list),
+    el("span", "", row.count), el("span", "app-secondary", row.when));
+  const cell = el("span", "app-w-action");
+  if (row.action) {
+    const button = el("button", "btn " + (row.primary ? "primary" : "secondary"), row.action);
+    button.type = "button";
+    button.dataset.action = "workAction";
+    button.dataset.key = row.key;
+    button.disabled = !row.enabled;
+    cell.appendChild(button);
+  }
+  node.appendChild(cell);
+  return node;
+}
+
+function renderWork() {
+  const work = view.bridge.work || {};
+  show(els.wLoading, !!work.loading);
+  show(els.wEmpty, !!work.empty);
+  els.wFailed.replaceChildren.apply(els.wFailed, (work.failed || []).map(function (line) {
+    return el("div", "banner danger", line);
+  }));
+  const built = document.createDocumentFragment();
+  (work.groups || []).forEach(function (group) {
+    const card = el("section", "card app-w-group");
+    card.appendChild(el("h2", "app-w-label", group.label));
+    group.rows.forEach(function (row) { card.appendChild(workRow(row)); });
+    built.appendChild(card);
+  });
+  rebuild(els.wGroups, built, "button", "key");
+  els.wOlder.textContent = work.older || "";
+  show(els.wOlder, !!work.older);
 }
 
 // --- Packing ------------------------------------------------------------------
@@ -588,6 +630,15 @@ function renderConfirm() {
 }
 
 function onDoubleClick(event) {
+  const line = event.target.closest("[data-work]");
+  if (line) {
+    // A double-click on the button itself has already clicked it.
+    const button = line.querySelector("button");
+    if (button && !button.disabled && !event.target.closest("button")) {
+      view.bridge.workAction(line.dataset.work);
+    }
+    return;
+  }
   const node = event.target.closest("[data-session]");
   if (!node) return;
   const row = sessionRows().find(function (r) { return r.key === node.dataset.session; });
@@ -604,6 +655,9 @@ function onKey(event) {
     else if (page === "sessions" && view.sel) { view.sel = null; renderPane(); }
     else return;
     event.preventDefault();
+  } else if (event.key === "F5" && !els.work.hidden) {
+    event.preventDefault();
+    bridge.refreshWork();
   } else if (event.key === "F5" && page === "sessions") {
     event.preventDefault();
     bridge.refreshSessions();
@@ -804,7 +858,9 @@ function toast(message) {
 
 const ACTIONS = {
   chooseClient: function (bridge) { bridge.chooseClient(); },
-  openSession: function (bridge) { bridge.openSession(); },
+  workAction: function (bridge, node) { bridge.workAction(node.dataset.key); },
+  refreshWork: function (bridge) { bridge.refreshWork(); },
+  goSessions: function (bridge) { bridge.showPage("sessions"); },
   goPacking: function (bridge) { bridge.showPage("packing"); },
   startPacking: function (bridge) { bridge.startPacking(); },
   endSession: function (bridge) { bridge.endSession(); },
@@ -847,7 +903,7 @@ function onClick(event) {
   }
   const action = event.target.closest("[data-action]");
   if (action) {
-    if (!action.disabled) ACTIONS[action.dataset.action](view.bridge);
+    if (!action.disabled) ACTIONS[action.dataset.action](view.bridge, action);
     return;
   }
   const order = event.target.closest("[data-order]");
@@ -881,7 +937,9 @@ const IDS = {
   root: "app", themeVars: "theme-vars",
   noClient: "no-client", noClientTitle: "no-client-title", noClientText: "no-client-text",
   chooseClient: "choose-client",
-  noSession: "no-session", openSession: "open-session", statsEmpty: "stats-empty",
+  work: "work", wFailed: "w-failed", wLoading: "w-loading", wEmpty: "w-empty",
+  wSessions: "w-sessions", wGroups: "w-groups", wOlder: "w-older",
+  statsEmpty: "stats-empty",
   head: "head", headTitle: "head-title", headBadge: "head-badge", headId: "head-id",
   headDot: "head-dot", headMeta: "head-meta", headStart: "head-start",
   opening: "opening", stepCount: "step-count", stepName: "step-name",
@@ -958,6 +1016,8 @@ new QWebChannel(qt.webChannelTransport, function (channel) {
   [bridge.pageChanged, bridge.coveredChanged, bridge.shellChanged, bridge.sessionChanged]
     .forEach(function (signal) { signal.connect(renderFrame); });
   renderFrame();
+  bridge.workChanged.connect(renderWork);
+  renderWork();
   bridge.packingChanged.connect(renderPacking);
   renderPacking();
   bridge.statisticsChanged.connect(renderStatistics);

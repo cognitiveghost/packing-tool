@@ -11,6 +11,7 @@ from packing_tool.session_details import (
     error_cause,
     load_session_details,
 )
+from packing_tool.session_manager import SessionManager
 from packing_tool.timing import timed
 from shared.i18n import _
 
@@ -138,6 +139,84 @@ class RegistryRefreshWorker(QThread):
             self.refresh_failed.emit(self._client_id, error_cause(error))
         else:
             self.refresh_complete.emit(self._client_id, entries)
+
+
+class WorkListWorker(QThread):
+    """Reads every client's lists off the UI thread, for the Packing page's
+    work list, in two passes so rows appear as they arrive.
+
+    Pass 1 reads each client's registry. Pass 2 goes client by client again:
+    it registers lists uploaded since `since` and finds the sessions that no
+    longer exist or that Fulfilment closed. requestInterruption() stops it at
+    the next client or session.
+    """
+
+    client_read = Signal(str, list, object)  # (client_id, entries, hidden ids or None)
+    client_failed = Signal(str)
+    unreachable = Signal()
+
+    def __init__(self, registry_manager, client_ids, since, wanted, parent=None):
+        """`wanted(entry)` says whether the page would show the entry."""
+        super().__init__(parent)
+        self._registry = registry_manager
+        self._client_ids = list(client_ids)
+        self._since = since
+        self._wanted = wanted
+
+    def run(self) -> None:
+        try:
+            # As RegistryRefreshWorker: a missing registry file reads as empty,
+            # and an unreachable server can look like that.
+            os.listdir(self._registry.profile_manager.base_path)
+        except OSError:
+            logger.exception("Work list: the server could not be listed")
+            self.unreachable.emit()
+            return
+        with timed("work list, pass 1"):
+            for client_id in self._client_ids:
+                if self.isInterruptionRequested():
+                    return
+                try:
+                    entries = self._registry.get_all_entries(client_id)
+                except Exception:
+                    logger.exception("Work list: client %s could not be read", client_id)
+                    self.client_failed.emit(client_id)
+                else:
+                    self.client_read.emit(client_id, entries, None)
+        with timed("work list, pass 2"):
+            for client_id in self._client_ids:
+                if self.isInterruptionRequested():
+                    return
+                try:
+                    if not self._registry.ensure_registry(client_id):
+                        raise OSError("the registry could not be built")
+                    self._registry.refresh_available_lists(
+                        client_id, since=self._since, stop=self.isInterruptionRequested
+                    )
+                    entries = self._registry.get_all_entries(client_id)
+                    hidden = self._hidden_sessions(client_id, entries)
+                except Exception:
+                    logger.exception("Work list: client %s could not be read", client_id)
+                    self.client_failed.emit(client_id)
+                else:
+                    if not self.isInterruptionRequested():
+                        self.client_read.emit(client_id, entries, hidden)
+
+    def _hidden_sessions(self, client_id: str, entries: list) -> set:
+        """Ids of shown sessions whose folder is gone, or that are closed."""
+        sessions = self._registry.profile_manager.get_sessions_root() / f"CLIENT_{client_id}"
+        try:
+            folders = set(os.listdir(sessions))
+        except OSError:
+            return set()  # keep the rows: nothing says they are gone
+        manager = SessionManager(client_id)
+        hidden = set()
+        for session_id in {str(e.get("session_id", "")) for e in entries if self._wanted(e)}:
+            if self.isInterruptionRequested():
+                break
+            if session_id not in folders or manager.closed_status(sessions / session_id):
+                hidden.add(session_id)
+        return hidden
 
 
 class SessionDetailsWorker(QThread):

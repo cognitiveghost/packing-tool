@@ -231,7 +231,7 @@ def test_a_session_ended_inside_packer_mode_leaves_no_trace_in_the_page(
     )
     _settle(qtbot, bridge)
     assert "#A-1001" not in _eval(qtbot, view, "document.body.textContent")
-    assert _eval(qtbot, view, "!document.getElementById('no-session').hidden") is True
+    assert _eval(qtbot, view, "!document.getElementById('work').hidden") is True
 
 
 def test_the_shortcuts_still_work_after_a_click_in_the_page(

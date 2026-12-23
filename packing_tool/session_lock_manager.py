@@ -473,6 +473,29 @@ class SessionLockManager:
 
         return False
 
+    def takeable_lock(self, work_dir: Path | str) -> dict | None:
+        """The stale lock another process left on this session, to ask about
+        before taking it over.
+
+        A live lock, our own lock and no lock are all None: the start itself
+        deals with those.
+        """
+        if not work_dir:
+            return None
+        try:
+            locked, lock = self.is_locked(Path(work_dir))
+        except OSError:
+            return None
+        if not locked or not lock:
+            return None
+        ours = (
+            lock.get("locked_by") == self.hostname
+            and lock.get("process_id") == self.process_id
+        )
+        if ours or not self.is_lock_stale(lock):
+            return None
+        return lock
+
     def is_lock_stale(self, lock_info: dict) -> bool:
         """
         Check if a lock is stale (no recent heartbeat).
