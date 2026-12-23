@@ -85,6 +85,11 @@ function renderFrame() {
   const work = packing || stats;  // the two pages of the session open here
   const client = !!shell.client;
   const on = function (condition) { return !bridge.covered && condition; };
+  // The sidebar is Qt, so a change of page is no click here: close the menus.
+  if (page !== "sessions" && (view.datesOpen || view.exportOpen)) {
+    view.datesOpen = view.exportOpen = false;
+    renderPane();
+  }
 
   show(els.noClient, on(!client));
   show(els.chooseClient, !!shell.clients);

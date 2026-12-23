@@ -536,16 +536,17 @@
 .app-d-metrics { display: flex; flex-direction: column; }
 .app-d-metrics-title { display: flex; align-items: baseline; gap: 12px; padding: 12px 20px 0; }
 /* A group that does not fit goes to a second row: the type is never shrunk. */
-.app-d-groups { display: flex; flex-wrap: wrap; row-gap: 16px; padding: 8px 0 16px; }
+.app-d-groups { display: flex; flex-wrap: wrap; row-gap: 16px; padding: 8px 0 16px; overflow: hidden; }
 .app-d-group {
   min-width: min-content;
   display: flex;
   flex-direction: column;
   gap: 8px;
   padding: 4px 20px;
+  /* The divider of a group that starts a row falls outside the card. */
+  margin-left: -1px;
   border-left: 1px solid var(--border);
 }
-.app-d-group:first-child { border-left: 0; }
 .app-d-group.n2 { flex: 2 1 auto; }
 .app-d-group.n3 { flex: 3 1 auto; }
 .app-d-group.n4 { flex: 4 1 auto; }

@@ -153,21 +153,27 @@ def _parse_day(text: Any) -> date | None:
         return None
 
 
-def _range_text(start: date | None, end: date | None) -> str:
+def _range_text(start: date | None, end: date | None, this_year: int | None = None) -> str:
+    """With `this_year`, both dates carry their year when either is from another one."""
+    years = this_year is not None and any(d and d.year != this_year for d in (start, end))
+
+    def _named(day: date) -> str:
+        return f"{_day(day)} {day.year}" if years else _day(day)
+
     if start and end:
-        return _("between {start} and {end}", start=_day(start), end=_day(end))
+        return _("between {start} and {end}", start=_named(start), end=_named(end))
     if start:
-        return _("since {start}", start=_day(start))
+        return _("since {start}", start=_named(start))
     if end:
-        return _("up to {end}", end=_day(end))
+        return _("up to {end}", end=_named(end))
     return ""
 
 
-def _dates_label(default: bool, start: date | None, end: date | None) -> str:
+def _dates_label(default: bool, start: date | None, end: date | None, today: date) -> str:
     """What the dates button says: the range in use."""
     if default:
         return _("Last {n} days", n=DEFAULT_DAYS)
-    span = _range_text(start, end)
+    span = _range_text(start, end, today.year)
     return span[:1].upper() + span[1:] if span else _("All dates")
 
 
@@ -452,7 +458,9 @@ def sessions_payload(
         "dateFrom": date_from,
         "dateTo": date_to,
         "defaultDates": default_dates,
-        "datesLabel": _dates_label(default_dates, _parse_day(date_from), _parse_day(date_to)),
+        "datesLabel": _dates_label(
+            default_dates, _parse_day(date_from), _parse_day(date_to), now.date()
+        ),
         "rows": [_row(e, now, open_key=open_key, server_down=server_down) for e in shown],
         "shown": len(shown),
         "inTab": len(in_tab),

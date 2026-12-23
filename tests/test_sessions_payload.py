@@ -521,3 +521,8 @@ def test_all_dates_shows_a_list_older_than_thirty_days():
 def test_a_picked_range_is_named_on_the_button():
     made = sessions_payload([], now=NOW, date_from="2026-10-01", date_to="2026-10-05")
     assert made["datesLabel"] == "Between 1 Oct and 5 Oct"
+
+
+def test_a_range_from_another_year_says_its_years():
+    made = sessions_payload([], now=NOW, date_from="2025-10-01", date_to="2026-10-05")
+    assert made["datesLabel"] == "Between 1 Oct 2025 and 5 Oct 2026"

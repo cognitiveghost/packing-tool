@@ -418,6 +418,16 @@ def test_escape_and_a_click_outside_close_the_dates_menu(listed, qtbot):
     assert _shown(view, qtbot, "s-export-menu")
 
 
+def test_leaving_the_page_closes_the_dates_menu(listed, qtbot):
+    view, bridge = listed
+    _click(view, qtbot, "s-dates")
+    bridge.set_page("packing")
+    _settle(qtbot, bridge)
+    bridge.set_page("sessions")
+    _settle(qtbot, bridge)
+    assert not _shown(view, qtbot, "s-dates-menu")
+
+
 def test_the_export_menu_offers_csv_and_excel(listed, qtbot):
     view, bridge = listed
     asked = []
