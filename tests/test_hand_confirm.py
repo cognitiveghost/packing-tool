@@ -252,3 +252,48 @@ def test_a_press_does_not_scroll_the_list(page, qtbot):  # noqa: F811
     bridge.set_items(rows[:5] + [_row(row=5, sku="S-5", packed=2, just_changed=True, hand_on=True)])
     _until_js(qtbot, view, "document.querySelectorAll('.bench-card--new').length === 1")
     assert _eval(qtbot, view, top) == before
+
+
+LONG = "An unusually long product name a shop might write, with every variant listed " * 3
+
+
+def _count_page(mounted, qtbot, size, just_changed):
+    view, bridge = mounted
+    view.resize(*size)
+    bridge.set_view("count", "")
+    rows = _lines()
+    rows[0] = _row(row=0, sku="S-0", product=LONG, hand_on=True, just_changed=just_changed)
+    bridge.set_items(rows)
+    bridge.set_feedback(f"{LONG} — 4 of 7, by hand", "success", "S-0", action="undo", item=True)
+    _until_js(qtbot, view, "document.querySelectorAll('.count-line .hand-one').length === 4")
+    return view, bridge, rows
+
+
+def _inside(inner, outer):
+    return (
+        f"Array.from(document.querySelectorAll('{inner}')).every(n => n.getBoundingClientRect().bottom"
+        f" <= document.querySelector('{outer}').getBoundingClientRect().bottom + 1)"
+    )
+
+
+@pytest.mark.parametrize("size", [(1366, 708), (1920, 960), (2560, 1250)])
+def test_long_names_cut_neither_the_count_nor_the_buttons(page, qtbot, size):  # noqa: F811
+    view, _bridge, _rows = _count_page(page, qtbot, size, just_changed=True)
+    assert _eval(qtbot, view, _inside(".count-line .btn", "#list"))
+    assert _eval(qtbot, view, _inside(".count-line__product", ".count-line"))
+    assert _eval(
+        qtbot, view,
+        "Array.from(document.querySelectorAll('.count-line__product'))"
+        ".every(n => n.clientHeight >= n.scrollHeight)",
+    )
+    assert _eval(qtbot, view, "document.querySelector('.feedback__tail').textContent") == " — 4 of 7, by hand"
+    assert _eval(qtbot, view, _inside(".feedback__tail", "#feedback"))
+
+
+def test_the_lines_stay_put_when_the_first_number_appears(page, qtbot):  # noqa: F811
+    view, bridge, rows = _count_page(page, qtbot, (1366, 610), just_changed=False)  # a tall strip
+    before = _eval(qtbot, view, SPOTS)
+    rows[0]["just_changed"] = True
+    bridge.set_items(rows)
+    _until_js(qtbot, view, "document.getElementById('count-num').textContent !== ''")
+    assert _eval(qtbot, view, SPOTS) == before

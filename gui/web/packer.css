@@ -19,6 +19,7 @@
   --pm-tile-w: 150px;
   --pm-tile-h: 104px;
   --pm-name-col: 340px;
+  --pm-count-line-h: 212px;
   /* SKU, product, packed of required, done or the hand confirm. */
   --pm-cols: 280px minmax(0, 1fr) 170px 300px;
 }
@@ -35,6 +36,7 @@
     --pm-tile-w: 98px;
     --pm-tile-h: 80px;
     --pm-name-col: 260px;
+    --pm-count-line-h: 176px;
     --pm-cols: 200px minmax(0, 1fr) 120px 290px;
   }
 }
@@ -160,6 +162,8 @@
   line-height: 1.15;
   overflow-wrap: anywhere;
 }
+.feedback__name { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.feedback__tail { display: block; }
 .feedback__raw { flex: none; max-width: 40%; display: flex; }
 .feedback__raw-code {
   max-width: 100%;
@@ -330,40 +334,45 @@
 /* --- view: big count ------------------------------------------------------ */
 
 .count-main {
-  flex: 1 0 auto;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: safe center;
   gap: 4px;
-  padding: 16px 24px;
+  padding: 8px 24px;
   text-align: center;
 }
 .count-main--ok { background: var(--status-success); color: var(--on-accent); }
-.count-num { font-size: min(var(--pm-count-size), 20vh); font-weight: 700; line-height: 1; white-space: nowrap; }
+.count-num { font-size: min(var(--pm-count-size), 18vh); font-weight: 700; line-height: 1; white-space: nowrap; }
 .count-sku { font-family: var(--font-family-mono); font-size: var(--pm-numeral-size); font-weight: 700; overflow-wrap: anywhere; }
-.count-product { font-size: var(--pm-name-size); overflow-wrap: anywhere; }
-.count-lines { flex: 0 1 auto; min-height: 176px; overflow-y: auto; display: flex; flex-wrap: wrap; align-content: flex-start; border-top: 1px solid var(--border); }
+.count-product { flex: none; max-width: 100%; font-size: var(--pm-name-size); line-height: 1.2; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.count-num, .count-sku { flex: none; }
+/* Sized by the order alone, so it does not move when a number appears above. */
+.count-lines { flex: none; max-height: max(var(--pm-count-line-h), 40%); overflow-y: auto; display: flex; flex-wrap: wrap; align-content: flex-start; border-top: 1px solid var(--border); }
 .count-line {
   flex: 1 1 220px;
   min-width: 0;
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
-  height: 176px;
+  height: var(--pm-count-line-h);
   padding: 8px 16px;
   border-right: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
   background: var(--surface);
 }
 .count-line--complete { background: var(--status-success-bg); }
-.count-line__sku { font-family: var(--font-family-mono); font-weight: 700; font-size: var(--type-heading-size); }
+.count-line > * { flex: none; }
+.count-line__sku { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: var(--font-family-mono); font-weight: 700; font-size: var(--type-heading-size); }
 .count-line__product { color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .count-line__qty { font-size: var(--pm-numeral-size); font-weight: 700; }
 
 .doc-main.has-attention .count-num { font-size: var(--pm-numeral-size); }
 /* The lines stay, to click: smaller, and scrolling if there are many. */
-.doc-main.has-attention .count-lines { min-height: 0; max-height: 150px; }
+.doc-main.has-attention .count-lines { max-height: 150px; }
 .doc-main.has-attention .count-line { height: auto; padding: 4px 16px; }
 .doc-main.has-attention .count-line__product { display: none; }
 .doc-main.has-attention .count-line__qty { font-size: var(--type-heading-size); }

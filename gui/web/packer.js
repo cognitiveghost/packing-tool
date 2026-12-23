@@ -28,7 +28,13 @@ function button(label, action, kind) {
 
 function renderFeedback() {
   const fb = state.bridge.feedback || {};
-  els.feedbackText.textContent = fb.text || "";
+  const text = fb.text || "";
+  // A confirmed unit reads "name — 2 of 3": the name may be cut, the count not.
+  const cut = fb.item ? text.lastIndexOf(" — ") : -1;
+  if (cut < 0) els.feedbackText.textContent = text;
+  else els.feedbackText.replaceChildren(
+    el("span", "feedback__name", text.slice(0, cut)),
+    el("span", "feedback__tail", text.slice(cut)));
   els.feedbackRaw.textContent = fb.raw || "";
   els.feedbackRawBox.hidden = !fb.raw;
   // One button in the band: take back a hand confirm, or reopen a packed order.
