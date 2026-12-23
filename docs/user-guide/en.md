@@ -49,6 +49,12 @@ Packer Mode has one order open at a time. Scan the order first, then its items.
 4. When every line is complete, the banner says **Order 100002161 packed. Scan the next order.** Scan the next order.
 5. The dot beside the box says **Ready to scan**. It says **Scanner disabled** when scanning is paused, for example while a question is open.
 
+While no order is open, the screen under the banner shows what is next:
+
+- **Left to pack**: the number of orders still to pack, one line per courier. Skipped orders are not counted.
+- **Come back to these**: skipped orders with their reason, and orders left half packed (**Started**). **Open order** does the same as scanning its barcode.
+- **Last packed**: the newest packed order. **Reopen order** asks first, then the order starts again from zero.
+
 ![Packer Mode waiting for an order, with the banner Scan an order barcode](img/en/packer-start.png)
 
 ![Order #100002161 with two items complete and two still pending](img/en/packer-scanning.png)
@@ -103,7 +109,7 @@ Two warnings look alike, but they mean different things.
 ### 7. Skip an order and end the session
 
 1. If an order cannot be finished now, click **Skip order** or press Esc. The order goes into the history as **Skipped**. The units you already packed on it are kept, and you can scan the next order.
-2. Scan a skipped order again when you can finish it. It is packed as usual.
+2. Scan a skipped order again when you can finish it, or click **Open order** beside it on the waiting screen. It is packed as usual.
 3. When every order is packed, the panel says **Session complete** with the totals, for example "5 of 5 orders packed, 17 items.", and offers **End session** and **Exit packing**.
 4. Click **End session**, or press Ctrl+E. If something is left to look at (orders not packed or skipped, lines confirmed by hand or forced, extra or unknown scans), Packing Tool lists it first. Click **Back to packing** to deal with it, or **End anyway**. Packing Tool then saves a report in the session's `reports` folder and closes the session.
 

@@ -61,6 +61,22 @@
 
     <div class="pm-list" id="list">
       <div class="pm-empty" id="list-empty" data-i18n>No order open</div>
+      <div class="pm-wait" id="waiting" hidden>
+        <section class="wait-col" id="wait-left">
+          <h2 class="wait-title" id="wait-left-title"></h2>
+          <div id="wait-couriers"></div>
+        </section>
+        <section class="wait-col" id="wait-right">
+          <div id="wait-back-box">
+            <h2 class="wait-title" data-i18n>Come back to these</h2>
+            <div id="wait-back"></div>
+          </div>
+          <div id="wait-last">
+            <h2 class="wait-title" data-i18n>Last packed</h2>
+            <div id="wait-last-row"></div>
+          </div>
+        </section>
+      </div>
       <div class="pm-rows" id="list-scroll" hidden>
         <div id="sku-list"></div>
         <div id="bench">

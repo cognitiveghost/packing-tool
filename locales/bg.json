@@ -50,6 +50,7 @@
   "Close (Esc)": "Затвори (Esc)",
   "Collapse all": "Свий всичко",
   "Collapse sidebar": "Свий страничния панел",
+  "Come back to these": "Върнете се към тези",
   "Complete": "Готово",
   "Completed": "Завършена",
   "Completed orders": "Завършени",
@@ -156,10 +157,15 @@
   "Last active {date}": "Последна активност: {date}",
   "Last active {date} {year}": "Последна активност: {date} {year}",
   "Last active {day}": "Последна активност: {day}",
+  "Last packed": "Последно опакована",
   "Last refreshed": "Обновено",
   "Last touched": "Последна промяна",
   "Leave without saving": "Излез без запазване",
   "Left": "Оставащи",
+  "Left to pack: {n} order": [
+    "Остава за опаковане: {n} поръчка",
+    "Остават за опаковане: {n} поръчки"
+  ],
   "Light": "Светла",
   "Loaded {count} orders from {packing_list}.": "Заредени са {count} поръчки от {packing_list}.",
   "Manual confirm": "Ръчно потвърждение",
@@ -215,9 +221,11 @@
   "Once you save, scanning this barcode on any PC will no longer count as {sku}.": "След запазване сканирането на този баркод на който и да е компютър повече няма да се брои за {sku}.",
   "Only data from completed orders is shown.": "Показани са само данни от завършени поръчки.",
   "Only data from completed orders is shown. Figures so far.": "Показани са само данни от завършени поръчки. Цифрите са до момента.",
+  "Only skipped orders are left": "Останаха само пропуснати поръчки",
   "Open": "Отворени",
   "Open a session to see its orders here.": "Отворете сесия, за да видите поръчките ѝ тук.",
   "Open on {where} right now. It can be taken over once that PC stops responding.": "В момента е отворена на {where}. Може да бъде поета, след като този компютър спре да отговаря.",
+  "Open order": "Отвори",
   "Open session": "Отвори сесия",
   "Open session · choose a client first": "Отвори сесия · първо изберете клиент",
   "Open session · server unreachable": "Отвори сесия · няма връзка със сървъра",
@@ -494,6 +502,10 @@
   "{count} session": [
     "{count} сесия",
     "{count} сесии"
+  ],
+  "{courier}, {n} item": [
+    "{courier}, {n} артикул",
+    "{courier}, {n} артикула"
   ],
   "{done} done": "{done} готови",
   "{done} of {total} orders": "{done} от {total} поръчки",
