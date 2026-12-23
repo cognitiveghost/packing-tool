@@ -520,8 +520,7 @@ def test_packing_still_draws_after_sessions(listed, qtbot):
     bridge.set_page("packing")
     _settle(qtbot, bridge)
     assert not _shown(view, qtbot, "sessions")
-    assert _shown(view, qtbot, "no-session")
-    assert _text(view, qtbot, "no-client-title") == "Choose a client to begin"
+    assert _shown(view, qtbot, "work")
 
 
 # --- Session details (frames 8a to 8f) ----------------------------------------------

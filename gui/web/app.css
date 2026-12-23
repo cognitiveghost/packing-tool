@@ -54,6 +54,37 @@
 
 .app-page { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 16px; }
 
+/* --- the work list: what to pack, when no list is open -------------------- */
+
+.app-w-top { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.app-w-title { margin: 0; }
+.app-w-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.app-w-failed, #w-groups { display: flex; flex-direction: column; gap: 12px; }
+.app-w-failed:empty, #w-groups:empty { display: none; }
+.app-w-group, .app-w-note { flex: none; }
+.app-w-note { padding: 16px; color: var(--text-secondary); }
+.app-w-label { margin: 0; padding: 12px 16px 8px; font-size: var(--type-body-size); font-weight: 700; }
+.app-w-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.6fr) 120px;
+  align-items: center;
+  gap: 16px;
+  min-height: 48px;
+  padding: 0 16px;
+  border-top: 1px solid var(--border-subtle);
+}
+.app-w-row > span { min-width: 0; overflow-wrap: anywhere; }
+.app-w-action { display: flex; justify-content: flex-end; }
+.app-w-action .btn { min-width: 96px; }
+.app-w-older { color: var(--text-secondary); }
+
 /* --- Packing: totals strip, complete banner, filter line, index ---------- */
 
 .app-strip-packing { grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.6fr); }

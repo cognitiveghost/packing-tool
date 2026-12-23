@@ -97,7 +97,7 @@ class CommandBar(QWidget):
         layout.addStretch(1)
 
         self.open_session_button = QPushButton(_("Open session"), self)
-        set_button_role(self.open_session_button, "primary")
+        set_button_role(self.open_session_button, "secondary")
         self.start_packing_button = QPushButton(_("Start packing"), self)
         set_button_role(self.start_packing_button, "primary")
         self.start_packing_button.setToolTip(_(_START_TIP))

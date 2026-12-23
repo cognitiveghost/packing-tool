@@ -14,7 +14,7 @@ from packing_tool.session_lock_manager import SessionLockManager
 ORDERS = [("#1", "DHL", [{"sku": "A", "quantity": 1, "product_name": "A"}])]
 STALE_SENTENCE = (
     "WH-PC-02 stopped responding while this list was open there. "
-    "Resume it from Sessions to take it over."
+    "Close this message and open the list again to take it over."
 )
 
 
@@ -145,6 +145,60 @@ def test_the_open_session_and_the_connection_reach_the_rows(main_window_with_lis
 def test_closing_the_window_stops_the_sessions_timer(main_window):
     main_window.closeEvent(QCloseEvent())
     assert not main_window.sessions._timer.isActive()
+    assert not main_window.work_list._timer.isActive()
+
+
+# --- the Packing page's work list ---------------------------------------------
+
+
+def _read_work(window, qtbot):
+    """One whole read, after whatever read the window had already begun."""
+    def finish():
+        window.work_list.wait()
+        qtbot.waitUntil(lambda: window.work_list._worker is None, timeout=10000)
+
+    finish()
+    window.work_list.refresh()
+    finish()
+
+
+def test_start_from_the_work_list_for_another_client_moves_the_picker(
+    main_window, session_factory, qtbot, no_boxes
+):
+    _session, _work_dir, list_path = session_factory(
+        client_id="TESTCL", session_id=datetime.now().strftime("%Y-%m-%d_1"),
+        list_name="Express", orders=ORDERS)
+    packing_list = json.loads(list_path.read_text(encoding="utf-8"))
+    packing_list["created_at"] = _stamp(minutes=5)
+    list_path.write_text(json.dumps(packing_list), encoding="utf-8")
+    work_dirs = main_window.profile_manager.get_sessions_root() / "CLIENT_TESTCL"
+    for folder in work_dirs.glob("*/packing/Express"):
+        folder.rmdir()  # nobody has started it
+        folder.parent.rmdir()
+    assert main_window.current_client_id != "TESTCL"
+    _read_work(main_window, qtbot)
+    groups = main_window.session_tabs.bridge.work["groups"]
+    assert [g["key"] for g in groups] == ["waiting"]
+    main_window.session_tabs.bridge.workAction(groups[0]["rows"][0]["key"])
+    assert main_window.current_client_id == "TESTCL"
+    assert main_window.current_packing_list == "Express"
+    # Nothing is read while a list is open.
+    main_window.work_list.refresh()
+    assert main_window.work_list._worker is None
+    main_window._teardown_session()
+    assert main_window.work_list._worker is not None
+    _read_work(main_window, qtbot)
+
+
+def test_closing_a_failed_start_reads_the_list_again(main_window, monkeypatch):
+    calls = []
+    monkeypatch.setattr(main_window.work_list, "refresh", lambda: calls.append(1))
+    main_window._close_failure()
+    assert calls == []
+    main_window._show_start_failure("T", "x", "Wave")
+    calls.clear()
+    main_window._close_failure()
+    assert calls == [1]
 
 
 # --- the lock step (section 6) -------------------------------------------------------

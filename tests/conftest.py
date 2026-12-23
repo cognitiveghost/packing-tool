@@ -273,6 +273,7 @@ def main_window(config_ini, server_root, qapp):
     yield window
     # The client picker started a registry read on a QThread: let it end
     # before the window goes.
+    window.work_list.shutdown()
     window.sessions.shutdown()
     window.deleteLater()
     # Destroyed now, not at interpreter exit: a web view still alive then

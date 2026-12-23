@@ -29,15 +29,24 @@ The bottom of the sidebar shows the connection, the language and the theme:
 
 ### 3. Open a session and start packing
 
-A session is one packing list for one client.
+A session is one packing list for one client. When no list is open, the **Packing** page shows **To pack**: the lists of every client.
+
+- **Continue** holds lists somebody started and did not finish. Click **Continue**. If the PC that had a list stopped responding, the button says **Take over…** and the app asks before it takes over.
+- **Waiting** holds lists nobody has packed yet. Click **Start**.
+- **Being packed** holds lists open on another PC. The row names the worker and the PC.
+
+You do not choose the client first: the button does it. You can also double-click a row. In each group the oldest list is at the top. The page reads the lists again every 2 minutes; click the refresh button or press **F5** to read them now.
+
+The page shows lists made or worked on in the last 14 days. Older ones are on the **Sessions** page, where you can find any session:
 
 1. Choose the client in the box at the top left of the window.
 2. Click **Open session**. The **Sessions** page opens.
 3. Find the session you need. A session that nobody has packed yet shows **Not started**.
 4. Double-click the session. You can also click it and then click **Start packing** in the panel on the right.
-5. Packer Mode opens and says **Scan an order barcode**.
 
-![The Packing page with client ALMA chosen and no session open](img/en/packing.png)
+After either way, Packer Mode opens and says **Scan an order barcode**.
+
+![The Packing page with no list open, showing the lists of every client](img/en/packing.png)
 
 ### 4. Pack an order
 

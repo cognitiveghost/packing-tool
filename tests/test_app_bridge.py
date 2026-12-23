@@ -60,6 +60,10 @@ def page(qtbot):
     return view, bridge
 
 
+def _js(qtbot, view, code):
+    return _eval(qtbot, view, f"(function () {{ {code}; return true; }})()")
+
+
 def _settle(qtbot, bridge):
     qtbot.waitUntil(lambda: bridge.painted_revision >= bridge.revision, timeout=20000)
 
@@ -87,7 +91,7 @@ def test_the_app_document_draws_in_bulgarian_when_the_language_is_bg(qtbot):
     bridge.set_shell(client=True, clients=True, server_down=False)
     _settle(qtbot, bridge)
     assert _eval(qtbot, view, "document.documentElement.lang") == "bg"
-    assert _text(view, qtbot, "open-session") == "Отвори сесия"
+    assert _eval(qtbot, view, "document.querySelector('#work h1').textContent") == "За опаковане"
 
 
 def test_the_page_reports_the_revision_it_painted(page, qtbot):
@@ -113,8 +117,12 @@ def test_with_no_client_the_page_asks_for_one(page, qtbot):
     bridge.chooseClientRequested.connect(lambda: chosen.append(1))
     bridge.set_shell(client=False, clients=True, server_down=False)
     _settle(qtbot, bridge)
+    # Packing lists every client's work, so only the other pages ask.
+    assert not _shown(view, qtbot, "no-client")
+    assert _shown(view, qtbot, "work")
+    bridge.set_page("statistics")
+    _settle(qtbot, bridge)
     assert _shown(view, qtbot, "no-client")
-    assert not _shown(view, qtbot, "no-session")
     assert _text(view, qtbot, "no-client-title") == "Choose a client to begin"
     _click(view, qtbot, "choose-client")
     qtbot.waitUntil(lambda: chosen == [1], timeout=5000)
@@ -128,23 +136,61 @@ def test_with_no_clients_at_all_there_is_no_button(page, qtbot):
     assert not _shown(view, qtbot, "choose-client")
 
 
-def test_3a_no_session_offers_open_session(page, qtbot):
+def _work(**over):
+    row = {"key": "A|s|L", "client": "Acme", "list": "Wave", "count": "96 orders",
+           "when": "Ready since 10:15", "action": "Start", "enabled": True, "primary": True}
+    busy = {**row, "key": "B|s|L", "client": "Nordic", "action": "", "enabled": False,
+            "primary": False}
+    return {"groups": [{"key": "waiting", "label": "Waiting", "rows": [row]},
+                       {"key": "busy", "label": "Being packed", "rows": [busy]}],
+            "failed": [], "loading": False, "empty": False, "older": "", **over}
+
+
+def test_3a_no_session_lists_the_work_and_a_row_acts(page, qtbot):
     view, bridge = page
-    opened = []
-    bridge.openSessionRequested.connect(lambda: opened.append(1))
+    asked, refreshed = [], []
+    bridge.workActionRequested.connect(asked.append)
+    bridge.refreshWorkRequested.connect(lambda: refreshed.append(1))
     bridge.set_shell(client=True, clients=True, server_down=False)
+    bridge.set_work(_work(older="3 older lists are in Sessions"))
     _settle(qtbot, bridge)
-    assert _shown(view, qtbot, "no-session")
+    assert _shown(view, qtbot, "work")
     assert not _shown(view, qtbot, "head")
-    _click(view, qtbot, "open-session")
-    qtbot.waitUntil(lambda: opened == [1], timeout=5000)
+    assert not _shown(view, qtbot, "w-empty")
+    assert _text(view, qtbot, "w-older") == "3 older lists are in Sessions"
+    assert _eval(qtbot, view, "document.querySelectorAll('#w-groups button').length") == 1
+    _js(qtbot, view, "document.querySelector('#w-groups button').click()")
+    qtbot.waitUntil(lambda: asked == ["A|s|L"], timeout=5000)
+    # A double-click on the row does what its button does; one on a row
+    # without a button does nothing.
+    for index in (0, 1):
+        _js(qtbot, view, f"document.querySelectorAll('[data-work]')[{index}].firstChild"
+                         ".dispatchEvent(new MouseEvent('dblclick', {bubbles: true}))")
+    _click(view, qtbot, "w-refresh")
+    _js(qtbot, view, "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'F5'}))")
+    qtbot.waitUntil(lambda: refreshed == [1, 1], timeout=5000)
+    assert asked == ["A|s|L", "A|s|L"]
 
 
-def test_3a_open_session_is_disabled_while_the_server_is_down(page, qtbot):
+def test_3a_the_empty_loading_and_failed_states(page, qtbot):
     view, bridge = page
-    bridge.set_shell(client=True, clients=True, server_down=True)
+    pages = []
+    bridge.pageRequested.connect(pages.append)
+    bridge.set_shell(client=True, clients=True, server_down=False)
+    bridge.set_work(_work(groups=[], loading=True))
     _settle(qtbot, bridge)
-    assert _eval(qtbot, view, "document.getElementById('open-session').disabled") is True
+    assert _shown(view, qtbot, "w-loading")
+    assert not _shown(view, qtbot, "w-empty")
+    bridge.set_work(_work(groups=[], empty=True))
+    _settle(qtbot, bridge)
+    assert _shown(view, qtbot, "w-empty")
+    assert not _shown(view, qtbot, "w-loading")
+    _click(view, qtbot, "w-sessions")
+    qtbot.waitUntil(lambda: pages == ["sessions"], timeout=5000)
+    bridge.set_work(_work(groups=[], failed=["Nordic: could not be read"]))
+    _settle(qtbot, bridge)
+    assert _text(view, qtbot, "w-failed") == "Nordic: could not be read"
+    assert not _shown(view, qtbot, "w-empty")
 
 
 def test_4a_statistics_with_no_session_points_back_to_packing(page, qtbot):
@@ -155,7 +201,7 @@ def test_4a_statistics_with_no_session_points_back_to_packing(page, qtbot):
     bridge.set_page("statistics")
     _settle(qtbot, bridge)
     assert _shown(view, qtbot, "stats-empty")
-    assert not _shown(view, qtbot, "no-session")
+    assert not _shown(view, qtbot, "work")
     _click(view, qtbot, "go-packing")
     qtbot.waitUntil(lambda: asked == ["packing"], timeout=5000)
 
