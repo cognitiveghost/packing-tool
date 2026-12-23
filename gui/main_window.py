@@ -495,7 +495,7 @@ class MainWindow(QMainWindow):
         self.packer_mode_widget = PackerModeWidget(sim_mode=self._sim_mode)
         self.packer_mode_widget.barcode_scanned.connect(self.on_scanner_input)
         self.packer_mode_widget.manual_confirm_requested.connect(
-            lambda sku: self.on_scanner_input(sku, "manual")
+            lambda sku, row: self.on_scanner_input(sku, "manual", row)
         )
         self.packer_mode_widget.exit_packing_mode.connect(self.switch_to_session_view)
         self.packer_mode_widget.skip_order_requested.connect(self._on_skip_order)
@@ -2162,7 +2162,9 @@ class MainWindow(QMainWindow):
                 _("Review the extra items before this order can close"), "status_warning"
             )
 
-    def on_scanner_input(self, text: str, confirmation_method: str = "scanned"):
+    def on_scanner_input(
+        self, text: str, confirmation_method: str = "scanned", row: int | None = None
+    ):
         """
         Handles input from the barcode scanner in Packer Mode.
 
@@ -2171,7 +2173,8 @@ class MainWindow(QMainWindow):
 
         Args:
             text (str): The decoded text from the barcode scanner.
-            confirmation_method: "manual" when the row's Confirm button sent it.
+            confirmation_method: "manual" for a hand confirm ("+1 by hand" or F4).
+            row: The line a hand confirm was pressed on.
         """
         self.packer_mode_widget.update_raw_scan_display(text)
         self.packer_mode_widget.show_notification("", "transparent")
@@ -2239,7 +2242,7 @@ class MainWindow(QMainWindow):
                 self.flash_border("red")
                 _beep(400, 350)
         else:
-            result, status = self.logic.process_sku_scan(text, confirmation_method)
+            result, status = self.logic.process_sku_scan(text, confirmation_method, row)
             if status == "ORDER_BARCODE":
                 self.packer_mode_widget.show_notification(
                     _(
@@ -2256,14 +2259,18 @@ class MainWindow(QMainWindow):
                     result["row"], result["packed"], result["is_complete"]
                 )
                 row = self.packer_mode_widget.row_at(result["row"])
+                by_hand = confirmation_method == "manual"
+                fields = {
+                    "product": row.get("product") or row.get("sku", ""),
+                    "packed": result["packed"],
+                    "required": row.get("required", 0),
+                }
                 self.packer_mode_widget.show_notification(
-                    _(
-                        "{product} — {packed} of {required}",
-                        product=row.get("product") or row.get("sku", ""),
-                        packed=result["packed"],
-                        required=row.get("required", 0),
-                    ),
+                    _("{product} — {packed} of {required}, by hand", **fields)
+                    if by_hand
+                    else _("{product} — {packed} of {required}", **fields),
                     "status_success",
+                    action="undo" if by_hand else "",
                     item=True,
                     code=row.get("sku", ""),
                 )
@@ -2280,7 +2287,7 @@ class MainWindow(QMainWindow):
             elif status == "SKU_AMBIGUOUS":
                 self.packer_mode_widget.show_notification(
                     _(
-                        "{scan} fits {skus}. Press Confirm on the right line.",
+                        "{scan} fits {skus}. Press “+1 by hand” on the right line.",
                         scan=text,
                         skus=", ".join(self.logic.matching_skus(text)),
                     ),

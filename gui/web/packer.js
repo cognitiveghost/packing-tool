@@ -6,7 +6,7 @@
 "use strict";
 
 const els = {};
-const state = { bridge: null, skipOrder: "", skipCode: "" };
+const state = { bridge: null, skipOrder: "", skipCode: "", pressedAt: 0 };
 
 function onTheme() {
   els.themeVars.textContent = state.bridge.themeCss;
@@ -28,12 +28,21 @@ function button(label, action, kind) {
 
 function renderFeedback() {
   const fb = state.bridge.feedback || {};
-  els.feedbackText.textContent = fb.text || "";
+  const text = fb.text || "";
+  // A confirmed unit reads "name — 2 of 3": the name may be cut, the count not.
+  const cut = fb.item ? text.lastIndexOf(" — ") : -1;
+  if (cut < 0) els.feedbackText.textContent = text;
+  else els.feedbackText.replaceChildren(
+    el("span", "feedback__name", text.slice(0, cut)),
+    el("span", "feedback__tail", text.slice(cut)));
   els.feedbackRaw.textContent = fb.raw || "";
   els.feedbackRawBox.hidden = !fb.raw;
-  els.feedbackReopen.hidden = fb.action !== "reopen";
+  // One button in the band: take back a hand confirm, or reopen a packed order.
+  const undo = fb.action === "undo";
+  els.feedbackReopen.hidden = !undo && fb.action !== "reopen";
+  els.feedbackReopen.textContent = undo ? t("Undo") : t("Reopen order");
+  els.feedbackReopen.dataset.action = undo ? "undoLast" : "reopen";
   els.feedback.className = "feedback" + (fb.role ? " feedback--" + fb.role : "");
-  els.docMain.classList.toggle("item-scan", Boolean(fb.item));
   renderCount();
 }
 
@@ -65,6 +74,31 @@ function pick(node, r) {
   return node;
 }
 
+// The line's own confirm, for what cannot be scanned. Nothing on a full line.
+function handButtons(r) {
+  const rest = r.required - r.packed;
+  if (rest <= 0 || !r.confirm) return null;
+  const box = el("span", "hand");
+  function add(label, action, cls) {
+    const btn = el("button", "btn secondary " + cls, label);
+    btn.type = "button";
+    btn.dataset.action = action;
+    btn.dataset.row = r.row;
+    btn.disabled = !r.hand_on;
+    box.appendChild(btn);
+  }
+  if (r.hand_last) add(t("Press again to finish"), "hand", "hand-one hand-last");
+  else add(t("+1 by hand"), "hand", "hand-one");
+  if (r.force && rest > 1) add(t("All {count}…", { count: rest }), "force", "hand-all");
+  return box;
+}
+
+function withHand(node, r) {
+  const box = handButtons(r);
+  if (box) node.appendChild(box);
+  return node;
+}
+
 function itemRow(r) {
   const row = el(
     "div",
@@ -76,8 +110,8 @@ function itemRow(r) {
   qty.appendChild(el("span", "sku-row__num", String(r.packed)));
   qty.appendChild(el("span", "sku-row__of", "/ " + r.required));
   row.appendChild(qty);
-  row.appendChild(el("span", "sku-row__done", r.state === "complete" ? t("done") : ""));
-  return pick(row, r);
+  if (r.state === "complete") row.appendChild(el("span", "sku-row__done", t("done")));
+  return pick(withHand(row, r), r);
 }
 
 function unknownRow(r) {
@@ -123,7 +157,11 @@ function renderBench(rows) {
     packed += r.packed;
     const rest = Math.max(r.required - r.packed, 0);
     left += rest;
-    if (rest) els.benchCards.appendChild(benchCard(r, rest, ""));
+    // A finished line keeps its place: the cards under it must not slide up
+    // to where the pointer is.
+    els.benchCards.appendChild(rest
+      ? withHand(benchCard(r, rest, ""), r)
+      : el("div", "bench-gap", r.sku + " · " + t("done")));
   });
   boxed.forEach(function (r) {
     els.boxCards.appendChild(benchCard(r, r.packed, r.just_changed ? " bench-card--new" : ""));
@@ -158,6 +196,7 @@ function renderTiles(rows) {
       }
     }
     line.appendChild(tiles);
+    line.appendChild(handButtons(r) || el("span", "hand"));
     els.tiles.appendChild(pick(line, r));
   });
 }
@@ -182,7 +221,7 @@ function renderCount() {
     cell.appendChild(el("span", "count-line__sku", r.sku));
     cell.appendChild(el("span", "count-line__product", r.product));
     cell.appendChild(el("span", "count-line__qty", r.packed + "/" + r.required));
-    els.countLines.appendChild(pick(cell, r));
+    els.countLines.appendChild(pick(withHand(cell, r), r));
   });
 }
 
@@ -239,6 +278,9 @@ function followChange() {
   const mark = r ? r.row + ":" + r.packed : "";
   if (mark === state.followed) return;
   state.followed = mark;
+  // Not after a press on the page: the line was under the pointer, and a
+  // scroll would put another one there.
+  if (Date.now() - state.pressedAt < 1000) return;
   const found = els.listScroll.querySelectorAll(".sku-row--just-changed, .bench-card--new, .tile-line--new");
   const node = Array.from(found).find(function (n) { return n.offsetParent; });
   if (node) node.scrollIntoView({ block: "nearest" });
@@ -419,6 +461,7 @@ const ACTIONS = {
   undoLast: function (btn, bridge) { bridge.undoLast(); },
   confirmSelected: function (btn, bridge) { bridge.confirmSelected(); },
   skipOrder: function (btn, bridge) { bridge.skipOrder(); },
+  hand: function (btn, bridge) { bridge.confirmItem(Number(btn.dataset.row)); },
   undo: function (btn, bridge) { bridge.undoItem(Number(btn.dataset.row)); },
   force: function (btn, bridge) { bridge.forceItem(Number(btn.dataset.row)); },
   map: function (btn, bridge) { bridge.mapSku(btn.dataset.sku); },
@@ -445,6 +488,7 @@ function onActionClick(event) {
   const btn = event.target.closest("[data-action]");
   if (!btn || btn.disabled) return;
   const run = ACTIONS[btn.dataset.action];
+  if (btn.dataset.action === "hand") state.pressedAt = Date.now();
   if (run) run(btn, state.bridge);
 }
 

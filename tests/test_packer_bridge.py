@@ -212,7 +212,7 @@ def test_only_a_finished_line_says_done(page, qtbot):
     assert _eval(
         qtbot, view,
         "Array.from(document.querySelectorAll('.sku-row__done')).map(c => c.textContent)",
-    ) == ["done", ""]
+    ) == ["done"]  # the other line has its confirm button there
 
 
 def test_the_row_a_scan_landed_on_is_tinted(page, qtbot):
@@ -258,7 +258,7 @@ def test_a_confirm_click_sends_the_row_s_sku_as_a_manual_confirm(qtbot):
     qtbot.addWidget(widget)
     widget.display_order(ITEMS, STATE)
     manual, scanned = [], []
-    widget.manual_confirm_requested.connect(manual.append)
+    widget.manual_confirm_requested.connect(lambda sku, _row: manual.append(sku))
     widget.barcode_scanned.connect(scanned.append)
     widget.bridge.confirmItem(1)
     assert (manual, scanned) == (["BX-3311-A"], [])  # a click is not a scan (AUDIT-02-9)
@@ -1018,10 +1018,9 @@ def test_big_count_is_green_only_after_a_good_item_scan(page, qtbot):
     _until_js(qtbot, view, ok)
     assert _eval(qtbot, view, "document.getElementById('count-num').textContent") == "3 of 8"
     band = "getComputedStyle(document.getElementById('feedback')).display"
-    assert _eval(qtbot, view, band) == "none"
+    assert _eval(qtbot, view, band) != "none"  # it stays, so no line moves
     bridge.set_feedback("Unknown SKU X — scan again or map it", "danger", "X")
     _until_js(qtbot, view, ok + " === false")
-    assert _eval(qtbot, view, band) != "none"
 
 
 def test_a_view_button_and_the_key_bar_call_their_slots(page, qtbot):

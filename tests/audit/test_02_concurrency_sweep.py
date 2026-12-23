@@ -271,7 +271,11 @@ def test_a_release_waits_for_a_renewal_already_on_the_share(main_window, tmp_pat
 def test_a_confirm_click_is_not_recorded_as_a_scan(main_window_with_list):
     window = main_window_with_list
     window.on_scanner_input("#10429")
-    window.packer_mode_widget._on_manual_confirm(0)
+    widget = window.packer_mode_widget
+    widget._on_manual_confirm(0)
+    if not window.logic.completed_orders_metadata:  # the last unit asks again
+        widget._hand_lock.stop()
+        widget._on_manual_confirm(0)
     record = window.logic.completed_orders_metadata[-1]["items"][0]
     assert record["confirmation_method"] != "scanned"
 

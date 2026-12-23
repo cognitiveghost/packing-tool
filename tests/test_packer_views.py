@@ -53,7 +53,7 @@ def _open(qtbot):
     widget.display_order(ITEMS, STATE)
     undone, confirmed = [], []
     widget.cancel_item_requested.connect(undone.append)
-    widget.manual_confirm_requested.connect(confirmed.append)
+    widget.manual_confirm_requested.connect(lambda sku, _row: confirmed.append(sku))
     return widget, undone, confirmed
 
 
