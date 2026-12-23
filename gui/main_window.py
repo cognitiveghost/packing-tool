@@ -2171,7 +2171,7 @@ class MainWindow(QMainWindow):
 
         Args:
             text (str): The decoded text from the barcode scanner.
-            confirmation_method: "manual" when the row's Confirm button sent it.
+            confirmation_method: "manual" for a hand confirm ("+1 by hand" or F4).
         """
         self.packer_mode_widget.update_raw_scan_display(text)
         self.packer_mode_widget.show_notification("", "transparent")
@@ -2256,14 +2256,18 @@ class MainWindow(QMainWindow):
                     result["row"], result["packed"], result["is_complete"]
                 )
                 row = self.packer_mode_widget.row_at(result["row"])
+                by_hand = confirmation_method == "manual"
+                fields = {
+                    "product": row.get("product") or row.get("sku", ""),
+                    "packed": result["packed"],
+                    "required": row.get("required", 0),
+                }
                 self.packer_mode_widget.show_notification(
-                    _(
-                        "{product} — {packed} of {required}",
-                        product=row.get("product") or row.get("sku", ""),
-                        packed=result["packed"],
-                        required=row.get("required", 0),
-                    ),
+                    _("{product} — {packed} of {required}, by hand", **fields)
+                    if by_hand
+                    else _("{product} — {packed} of {required}", **fields),
                     "status_success",
+                    action="undo" if by_hand else "",
                     item=True,
                     code=row.get("sku", ""),
                 )
@@ -2280,7 +2284,7 @@ class MainWindow(QMainWindow):
             elif status == "SKU_AMBIGUOUS":
                 self.packer_mode_widget.show_notification(
                     _(
-                        "{scan} fits {skus}. Press Confirm on the right line.",
+                        "{scan} fits {skus}. Press “+1 by hand” on the right line.",
                         scan=text,
                         skus=", ".join(self.logic.matching_skus(text)),
                     ),

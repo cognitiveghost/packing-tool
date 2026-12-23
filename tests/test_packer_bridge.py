@@ -212,7 +212,7 @@ def test_only_a_finished_line_says_done(page, qtbot):
     assert _eval(
         qtbot, view,
         "Array.from(document.querySelectorAll('.sku-row__done')).map(c => c.textContent)",
-    ) == ["done", ""]
+    ) == ["done"]  # the other line has its confirm button there
 
 
 def test_the_row_a_scan_landed_on_is_tinted(page, qtbot):

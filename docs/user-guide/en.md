@@ -64,9 +64,12 @@ The four buttons above the order change only how it is drawn. Scanning and the k
 
 ### 5. Confirm by hand, undo, and Force confirm
 
-Some items cannot be scanned. Click the item's line. Its buttons appear in the bar at the bottom.
+Some items cannot be scanned. Every line that is not full has a **+1 by hand** button. Click the line itself to get its other buttons in the bar at the bottom.
 
-- **Confirm selected** (or F4) packs one unit of that line without a scan. Use it only when the barcode cannot be scanned.
+- **+1 by hand** packs one unit of that line without a scan. Use it only when the barcode cannot be scanned. The buttons wait a second after each press, so a double click cannot pack two units. **Undo** beside the message takes the unit back.
+- The last unit of an order takes two presses. The button changes to **Press again to finish**, because a finished order cannot be undone, only reopened and packed again.
+- On a line with more than 5 units, **All** with the number left asks the same question as **Force confirm**.
+- **Confirm selected** (or F4) does the same as **+1 by hand** for the clicked line.
 - **Undo** takes one unit of that line back. It is dimmed when nothing is packed on it.
 - **Undo last** (or F2) takes back the last unit you packed, without clicking a line.
 - **Force confirm** packs all the remaining units of the line at once. It appears only on lines with more than 5 units. The app asks first, with the question **Force confirm** and the number of units. Click **Force confirm** to agree, or **Cancel** to stop. The scanner is off until you answer. The app says it cannot be undone.

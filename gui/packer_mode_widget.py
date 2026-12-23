@@ -38,6 +38,9 @@ SCANNER_WIDTH = 280
 SIM_INPUT_WIDTH = 160
 # Mockup frame 6b. The type scale has no rung between 17 and 28pt.
 ORDER_NUMBER_PT = 24
+# After a press of a hand confirm, the next one waits: a double click or a
+# second press on a line that moved under the pointer must not pack a unit.
+HAND_LOCK_MS = 1000
 
 
 class OtherReasonDialog(QInputDialog):
@@ -132,6 +135,12 @@ class PackerModeWidget(QWidget):
         self._view = DEFAULT_VIEW
         self._worker = ""
         self._selected = -1
+        # The row whose next hand confirm closes the order, once pressed; -1.
+        self._armed = -1
+        self._hand_lock = QTimer(self)
+        self._hand_lock.setSingleShot(True)
+        self._hand_lock.setInterval(HAND_LOCK_MS)
+        self._hand_lock.timeout.connect(lambda: self._push_rows())
         # What F2 takes back, newest last: a row for a packed unit, a SKU for an extra.
         self._packed_units: list[int | str] = []
         self._extra_counts: dict[str, int] = {}
@@ -346,7 +355,7 @@ class PackerModeWidget(QWidget):
         self.skip_order_button.setEnabled(self._order_open and not off)
         # Esc opens the reason dialog, and closes it again.
         self._skip_escape.setEnabled(bool(self._skip) or (self._order_open and not off))
-        self._push_footer()
+        self._push_rows()  # the lines' buttons follow the scanner too
         self._restyle()
         if not off:
             self.set_focus_to_scanner()
@@ -399,9 +408,26 @@ class PackerModeWidget(QWidget):
     # ─── Action button slots ──────────────────────────────────────────────────
 
     def _on_manual_confirm(self, row: int):
-        """Confirm one item by hand. Packs like a scan, but is recorded as manual (AUDIT-02-9)."""
-        if 0 <= row < len(self._rows):
-            self.manual_confirm_requested.emit(self._rows[row]["sku"])
+        """Confirm one item by hand. Packs like a scan, but is recorded as manual (AUDIT-02-9).
+
+        The unit that would close the order takes a second press: a closed
+        order cannot be undone, only reopened and packed again from zero.
+        """
+        if (
+            self._keys_live()
+            and not self._hand_lock.isActive()
+            and self.row_at(row).get("confirm")
+        ):
+            self._hand_lock.start()
+            left = sum(max(r["required"] - r["packed"], 0) for r in self._rows)
+            # With an extra item waiting, the order stays open for review.
+            if left == 1 and not self._extra_counts and self._armed != row:
+                self._armed = row
+                self._push_rows()
+            else:
+                self._armed = -1
+                self.manual_confirm_requested.emit(self._rows[row]["sku"])
+                self._push_rows()
         self.set_focus_to_scanner()
 
     def _on_cancel_item(self, row: int):
@@ -456,6 +482,8 @@ class PackerModeWidget(QWidget):
     def _on_select_row(self, row: int):
         """A click on a line: its actions appear in the key bar."""
         self._selected = row if 0 <= row < len(self._rows) else -1
+        if self._selected != self._armed:
+            self._armed = -1
         self._push_rows()
         self.set_focus_to_scanner()
 
@@ -495,7 +523,7 @@ class PackerModeWidget(QWidget):
         self.bridge.set_footer(
             {
                 "undo": live and bool(self._packed_units),
-                "confirm": live and bool(row.get("confirm")),
+                "confirm": live and bool(row.get("confirm")) and not self._hand_lock.isActive(),
                 "skip": live,
             }
         )
@@ -587,6 +615,8 @@ class PackerModeWidget(QWidget):
         self._selected = -1
         self._packed_units = []
         self._extra_counts = {}
+        self._armed = -1
+        self._hand_lock.stop()
         self._items = list(items)
         self._unknown = []
         self._sku_map = dict(sku_map or {})
@@ -621,6 +651,7 @@ class PackerModeWidget(QWidget):
         if change > 0:
             self._packed_units += [row] * change
         self._forget_units(row, -change)
+        self._armed = -1
         target["packed"] = packed_count
         self._rows = item_rows(
             self._items,
@@ -644,8 +675,11 @@ class PackerModeWidget(QWidget):
         one list in one scroll container. The progress numbers are built from
         the item rows alone -- an unmatched scan is not a line to pack.
         """
+        hand_on = self._keys_live() and not self._hand_lock.isActive()
         for index, item_row in enumerate(self._rows):
             item_row["selected"] = index == self._selected
+            item_row["hand_on"] = hand_on
+            item_row["hand_last"] = index == self._armed
         self.bridge.set_items(self._rows + unknown_rows(self._unknown))
         self._push_progress()
         self._push_footer()
@@ -681,6 +715,9 @@ class PackerModeWidget(QWidget):
                 main_window has called it both ways since before the band
                 existed.
         """
+        if self._armed >= 0:  # something else happened: ask again
+            self._armed = -1
+            self._push_rows()
         self._feedback_text = text
         self._feedback_item = item
         self._feedback_code = code
@@ -721,6 +758,8 @@ class PackerModeWidget(QWidget):
         self._order_open = False
         self._order_number = ""
         self._selected = -1
+        self._armed = -1
+        self._hand_lock.stop()
         self._packed_units = []
         self._extra_counts = {}
         self._paused = False

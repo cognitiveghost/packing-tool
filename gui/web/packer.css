@@ -19,8 +19,8 @@
   --pm-tile-w: 150px;
   --pm-tile-h: 104px;
   --pm-name-col: 340px;
-  /* SKU, product, packed of required, done. */
-  --pm-cols: 280px minmax(0, 1fr) 170px 100px;
+  /* SKU, product, packed of required, done or the hand confirm. */
+  --pm-cols: 280px minmax(0, 1fr) 170px 300px;
 }
 @media (max-width: 1500px) {
   :root {
@@ -35,7 +35,7 @@
     --pm-tile-w: 98px;
     --pm-tile-h: 80px;
     --pm-name-col: 260px;
-    --pm-cols: 210px minmax(0, 1fr) 130px 90px;
+    --pm-cols: 200px minmax(0, 1fr) 120px 300px;
   }
 }
 
@@ -144,7 +144,8 @@
 .feedback--warning { background: var(--status-warning); color: var(--on-accent); }
 .feedback--danger { background: var(--status-danger); color: var(--on-accent); }
 /* These three views show a confirmed unit in their own drawing. */
-.pm:not([data-view="table"]) .doc-main.item-scan > .feedback { display: none; }
+/* A hand confirm keeps the band: its Undo is there. */
+.pm:not([data-view="table"]) .doc-main.item-scan:not(.has-undo) > .feedback { display: none; }
 
 /* The band paints its own text white; the button keeps the page's. */
 .feedback .btn { flex: none; color: var(--text); }
@@ -195,6 +196,20 @@
 
 /* A line a click selected: its actions are in the key bar. */
 .picked { outline: 3px solid var(--selection-border); outline-offset: -3px; }
+
+/* --- the line's own confirm ---------------------------------------------- */
+
+.hand { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; }
+.hand .btn { height: 56px; border: 2px solid var(--border-strong); font-size: var(--type-heading-size); white-space: nowrap; }
+.hand .hand-one { min-width: 140px; border-color: var(--text); }
+.hand .hand-all { min-width: 88px; font-size: var(--type-body-size); }
+.hand .hand-last { border-color: var(--status-warning); background: var(--status-warning-bg); }
+.hand .btn:disabled { border-color: var(--border); color: var(--text-disabled); }
+.bench-card .hand,
+.tile-line .hand { flex: none; margin-left: auto; }
+.count-line .hand { justify-content: flex-start; margin-top: 6px; }
+.count-line .hand .btn { height: 44px; }
+.count-line .hand .hand-one { min-width: 120px; }
 
 /* --- view: table --------------------------------------------------------- */
 
@@ -331,7 +346,7 @@
 
 .doc-main.has-attention .count-num { font-size: var(--pm-numeral-size); }
 /* The lines stay, to click: smaller, and scrolling if there are many. */
-.doc-main.has-attention .count-lines { max-height: 110px; overflow-y: auto; }
+.doc-main.has-attention .count-lines { max-height: 150px; overflow-y: auto; }
 .doc-main.has-attention .count-line { padding: 4px 16px; }
 .doc-main.has-attention .count-line__product { display: none; }
 .doc-main.has-attention .count-line__qty { font-size: var(--type-heading-size); }

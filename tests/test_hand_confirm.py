@@ -1,0 +1,138 @@
+"""The "+1 by hand" button: one press packs a unit, with guards against a stray one."""
+
+from test_packer_bridge import _eval, _row, _until_js, page  # noqa: F401
+from test_packer_scanner_focus import _showing
+
+ITEMS = [
+    {"SKU": "A-1", "Product_Name": "Cream", "Quantity": 2, "Order_Number": "1"},
+    {"SKU": "B-1", "Product_Name": "Soap", "Quantity": 1, "Order_Number": "1"},
+]
+
+
+def _state(*packed):
+    return [{"row": row, "packed": n, "required": ITEMS[row]["Quantity"]} for row, n in enumerate(packed)]
+
+
+def _open(qtbot, *packed):
+    widget = _showing(qtbot)
+    widget.display_order(ITEMS, _state(*(packed or (0, 0))))
+    sent = []
+    widget.manual_confirm_requested.connect(sent.append)
+    return widget, sent
+
+
+def _press(widget, row):
+    widget.bridge.confirmItem(row)
+
+
+def _wait_over(widget):
+    widget._hand_lock.stop()
+    widget._push_rows()
+
+
+def test_a_second_press_within_the_pause_packs_nothing(qtbot):
+    widget, sent = _open(qtbot)
+    _press(widget, 0)
+    _press(widget, 0)
+    _press(widget, 1)
+    assert sent == ["A-1"]
+    assert not any(r["hand_on"] for r in widget.bridge.items)
+    assert not widget.bridge.footer["confirm"]
+
+
+def test_the_buttons_come_back_after_the_pause(qtbot):
+    widget, sent = _open(qtbot)
+    widget._hand_lock.setInterval(20)
+    _press(widget, 0)
+    qtbot.waitUntil(lambda: all(r["hand_on"] for r in widget.bridge.items), timeout=2000)
+    _press(widget, 0)
+    assert sent == ["A-1", "A-1"]
+
+
+def test_the_last_unit_of_an_order_takes_two_presses(qtbot):
+    widget, sent = _open(qtbot, 2, 0)
+    _press(widget, 1)
+    assert sent == []
+    assert widget.bridge.items[1]["hand_last"]
+    _press(widget, 1)  # a double click: still inside the pause
+    assert sent == []
+    _wait_over(widget)
+    _press(widget, 1)
+    assert sent == ["B-1"]
+
+
+def test_anything_else_happening_asks_for_the_last_unit_again(qtbot):
+    widget, sent = _open(qtbot, 2, 0)
+    for disturb in (
+        lambda: widget.show_notification("Unknown SKU X", "status_danger"),
+        lambda: widget.update_item_row(0, 2, True),
+        lambda: widget.bridge.selectRow(0),
+    ):
+        _press(widget, 1)
+        disturb()
+        assert not widget.bridge.items[1]["hand_last"]
+        _wait_over(widget)
+    assert sent == []
+
+
+def test_an_order_held_open_by_an_extra_item_needs_one_press(qtbot):
+    widget, sent = _open(qtbot, 2, 0)
+    widget.show_extras_panel({"c1": 1})
+    _press(widget, 1)
+    assert sent == ["B-1"]
+
+
+def test_a_hand_confirm_does_nothing_while_the_scanner_is_off(qtbot):
+    widget, sent = _open(qtbot)
+    widget.pause_scanner()
+    assert not any(r["hand_on"] for r in widget.bridge.items)
+    _press(widget, 0)
+    widget.resume_scanner()
+    assert sent == []
+    assert all(r["hand_on"] for r in widget.bridge.items)
+
+
+def test_every_view_draws_the_button_on_unfinished_lines_only(page, qtbot):  # noqa: F811
+    view, bridge = page
+    calls = []
+    bridge.confirmRequested.connect(calls.append)
+    bridge.forceRequested.connect(lambda row: calls.append(("all", row)))
+    bridge.set_items([
+        _row(hand_on=True, hand_last=False),
+        _row(row=1, sku="LIP-RED", required=2, packed=2, state="complete", hand_on=True),
+    ])
+    count = "document.querySelectorAll('#%s .hand-one').length"
+    _until_js(qtbot, view, count % "sku-list" + " === 1")
+    for holder in ("bench", "tiles", "count"):
+        assert _eval(qtbot, view, count % holder) == 1, holder
+    view.page().runJavaScript("document.querySelector('#sku-list .hand-one').click()")
+    view.page().runJavaScript("document.querySelector('#sku-list .hand-all').click()")
+    qtbot.waitUntil(lambda: calls == [0, ("all", 0)], timeout=5000)
+
+
+def test_the_band_offers_undo_after_a_hand_confirm(page, qtbot):  # noqa: F811
+    view, bridge = page
+    calls = []
+    bridge.undoLastRequested.connect(lambda: calls.append("undo"))
+    bridge.set_view("tiles", "")
+    bridge.set_feedback("Cream — 1 of 2, by hand", "success", "A-1", action="undo", item=True)
+    button = "document.getElementById('feedback-reopen')"
+    _until_js(qtbot, view, f"{button}.textContent === 'Undo' && !{button}.hidden")
+    assert _eval(qtbot, view, "getComputedStyle(document.getElementById('feedback')).display") != "none"
+    view.page().runJavaScript(f"{button}.click()")
+    qtbot.waitUntil(lambda: calls == ["undo"], timeout=5000)
+
+
+def test_a_hand_confirm_is_reported_as_one_and_can_be_undone(main_window, session_factory, packer_logic_factory):
+    orders = [("#10429", "DHL", [{"sku": "TS-4409-B", "quantity": 2, "product_name": "Widget A"}])]
+    _session_dir, work_dir, list_path = session_factory(client_id="TESTCL", orders=orders)
+    logic = packer_logic_factory("TESTCL", work_dir)
+    logic.load_packing_list_json(list_path)
+    main_window.logic = logic
+    main_window.on_scanner_input("#10429")
+    widget = main_window.packer_mode_widget
+    widget.bridge.confirmItem(0)
+    assert widget.bridge.feedback["action"] == "undo"
+    assert "by hand" in widget.bridge.feedback["text"]
+    widget._on_undo_last()
+    assert widget.bridge.items[0]["packed"] == 0

@@ -31,7 +31,12 @@ function renderFeedback() {
   els.feedbackText.textContent = fb.text || "";
   els.feedbackRaw.textContent = fb.raw || "";
   els.feedbackRawBox.hidden = !fb.raw;
-  els.feedbackReopen.hidden = fb.action !== "reopen";
+  // One button in the band: take back a hand confirm, or reopen a packed order.
+  const undo = fb.action === "undo";
+  els.feedbackReopen.hidden = !undo && fb.action !== "reopen";
+  els.feedbackReopen.textContent = undo ? t("Undo") : t("Reopen order");
+  els.feedbackReopen.dataset.action = undo ? "undoLast" : "reopen";
+  els.docMain.classList.toggle("has-undo", undo);
   els.feedback.className = "feedback" + (fb.role ? " feedback--" + fb.role : "");
   els.docMain.classList.toggle("item-scan", Boolean(fb.item));
   renderCount();
@@ -65,6 +70,31 @@ function pick(node, r) {
   return node;
 }
 
+// The line's own confirm, for what cannot be scanned. Nothing on a full line.
+function handButtons(r) {
+  const rest = r.required - r.packed;
+  if (rest <= 0) return null;
+  const box = el("span", "hand");
+  function add(label, action, cls) {
+    const btn = el("button", "btn secondary " + cls, label);
+    btn.type = "button";
+    btn.dataset.action = action;
+    btn.dataset.row = r.row;
+    btn.disabled = !r.hand_on;
+    box.appendChild(btn);
+  }
+  if (r.hand_last) add(t("Press again to finish"), "hand", "hand-one hand-last");
+  else add(t("+1 by hand"), "hand", "hand-one");
+  if (r.force && rest > 1) add(t("All {count}…", { count: rest }), "force", "hand-all");
+  return box;
+}
+
+function withHand(node, r) {
+  const box = handButtons(r);
+  if (box) node.appendChild(box);
+  return node;
+}
+
 function itemRow(r) {
   const row = el(
     "div",
@@ -76,8 +106,8 @@ function itemRow(r) {
   qty.appendChild(el("span", "sku-row__num", String(r.packed)));
   qty.appendChild(el("span", "sku-row__of", "/ " + r.required));
   row.appendChild(qty);
-  row.appendChild(el("span", "sku-row__done", r.state === "complete" ? t("done") : ""));
-  return pick(row, r);
+  if (r.state === "complete") row.appendChild(el("span", "sku-row__done", t("done")));
+  return pick(withHand(row, r), r);
 }
 
 function unknownRow(r) {
@@ -123,7 +153,7 @@ function renderBench(rows) {
     packed += r.packed;
     const rest = Math.max(r.required - r.packed, 0);
     left += rest;
-    if (rest) els.benchCards.appendChild(benchCard(r, rest, ""));
+    if (rest) els.benchCards.appendChild(withHand(benchCard(r, rest, ""), r));
   });
   boxed.forEach(function (r) {
     els.boxCards.appendChild(benchCard(r, r.packed, r.just_changed ? " bench-card--new" : ""));
@@ -158,7 +188,7 @@ function renderTiles(rows) {
       }
     }
     line.appendChild(tiles);
-    els.tiles.appendChild(pick(line, r));
+    els.tiles.appendChild(pick(withHand(line, r), r));
   });
 }
 
@@ -182,7 +212,7 @@ function renderCount() {
     cell.appendChild(el("span", "count-line__sku", r.sku));
     cell.appendChild(el("span", "count-line__product", r.product));
     cell.appendChild(el("span", "count-line__qty", r.packed + "/" + r.required));
-    els.countLines.appendChild(pick(cell, r));
+    els.countLines.appendChild(pick(withHand(cell, r), r));
   });
 }
 
@@ -419,6 +449,7 @@ const ACTIONS = {
   undoLast: function (btn, bridge) { bridge.undoLast(); },
   confirmSelected: function (btn, bridge) { bridge.confirmSelected(); },
   skipOrder: function (btn, bridge) { bridge.skipOrder(); },
+  hand: function (btn, bridge) { bridge.confirmItem(Number(btn.dataset.row)); },
   undo: function (btn, bridge) { bridge.undoItem(Number(btn.dataset.row)); },
   force: function (btn, bridge) { bridge.forceItem(Number(btn.dataset.row)); },
   map: function (btn, bridge) { bridge.mapSku(btn.dataset.sku); },
