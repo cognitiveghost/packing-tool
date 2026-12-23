@@ -163,6 +163,14 @@ def _range_text(start: date | None, end: date | None) -> str:
     return ""
 
 
+def _dates_label(default: bool, start: date | None, end: date | None) -> str:
+    """What the dates button says: the range in use."""
+    if default:
+        return _("Last {n} days", n=DEFAULT_DAYS)
+    span = _range_text(start, end)
+    return span[:1].upper() + span[1:] if span else _("All dates")
+
+
 def _started(entry: dict) -> Any:
     return entry.get("started_at") or entry.get("created_at")
 
@@ -342,10 +350,8 @@ def _row(entry: dict, now: datetime, *, open_key: str, server_down: bool) -> dic
         "label": _(chip["label"]),
         "tone": chip["tone"],
         "manual": chip["manual"],
-        "age": fmt_age(_started(entry), now),
         "orders": f"{done} / {total}" if total else NOTHING,
         "pct": int(done / total * 100) if total else 0,
-        "items": str(items) if items else NOTHING,
         "touched": fmt_touched(entry, now),
         "setBy": _("Set by a person") if chip["manual"] else _("Set by the system"),
         "why": _why(entry, key, now, open_key),
@@ -397,7 +403,6 @@ def sessions_payload(
     loaded: bool = True,
     refreshing: bool = False,
     stamp: str = "",
-    auto: bool = True,
     failure: dict | None = None,
     open_key: str = "",
     server_down: bool = False,
@@ -405,6 +410,7 @@ def sessions_payload(
     """The Sessions page. A date of None is the default; "" is no bound."""
     now = _now(now)
     default_from, default_to = default_range(now)
+    default_dates = date_from is None and date_to is None
     date_from = default_from if date_from is None else str(date_from)
     date_to = default_to if date_to is None else str(date_to)
     labels = {key: label for key, label, _held in TABS}
@@ -431,7 +437,6 @@ def sessions_payload(
         "mode": mode,
         "refreshing": bool(refreshing),
         "stamp": str(stamp),
-        "auto": bool(auto),
         "failed": bool(failure),
         "failure": dict(failure or {}),
         "tab": tab,
@@ -446,6 +451,8 @@ def sessions_payload(
         "query": query,
         "dateFrom": date_from,
         "dateTo": date_to,
+        "defaultDates": default_dates,
+        "datesLabel": _dates_label(default_dates, _parse_day(date_from), _parse_day(date_to)),
         "rows": [_row(e, now, open_key=open_key, server_down=server_down) for e in shown],
         "shown": len(shown),
         "inTab": len(in_tab),
@@ -626,6 +633,12 @@ def _packed_order(order: dict, now: datetime) -> dict:
         "completed": _hms(order.get("completed_at"), now),
         "flags": flags,
         "items": items,
+        # Worth a second look. From the record itself, not the flags' words:
+        # a hand confirm and a correction are normal packing.
+        "check": bool(
+            extra or unknown
+            or any(scan.get("confirmation_method") == "force_confirmed" for scan in scans)
+        ),
     }
 
 
@@ -637,6 +650,7 @@ def _open_order(number: str, entries: list) -> dict:
         "number": number,
         "label": order_label(number),
         "kind": "in_progress",
+        "check": False,
         "duration": NOTHING,
         "count": _("{packed} / {required} items", packed=packed, required=required),
         "started": NOTHING,
@@ -665,6 +679,7 @@ def _skipped_order(skip: dict, now: datetime) -> dict:
         "number": number,
         "label": order_label(number),
         "kind": "skipped",
+        "check": False,
         "duration": NOTHING,
         "count": NOTHING,
         "started": _hms(skip.get("skipped_at"), now),
@@ -746,6 +761,24 @@ def _shared_work(summary: dict) -> str:
     return ", ".join(f"{w.get('worker_name') or w.get('worker_id')} ({w.get('orders')})" for w in workers)
 
 
+def _summary_meta(
+    name: str, worker: str, pc: str, started: datetime | None, ended: datetime | None,
+    duration: str, live: bool, now: datetime,
+) -> str:
+    """List, worker, PC, when and how long, in one line. A missing part drops out."""
+    when = ""
+    if started and live:
+        when = _("since {start}", start=_clock(started, now))
+    elif started:
+        when = f"{_day(started)}, {started:%H:%M}"
+        if ended:
+            same_day = ended.date() == started.date()
+            end = f"{ended:%H:%M}" if same_day else f"{_day(ended)}, {ended:%H:%M}"
+            when = _("{start} to {end}", start=when, end=end)
+    parts = (name, worker, pc, when, "" if duration == NOTHING else duration)
+    return " · ".join(part for part in parts if part)
+
+
 def details_payload(
     entry: dict,
     details: dict | None = None,
@@ -814,6 +847,13 @@ def details_payload(
         "pc": pc or _("another PC"),
         "stamp": str(stamp),
         "facts": [{"label": label, "value": value} for label, value in facts],
+        "summary": {
+            "counts": [],
+            "meta": _summary_meta(
+                name, _shared_work(summary) or worker_name or worker_id, pc,
+                started, ended, duration, live, now,
+            ),
+        },
         "canExport": False,
         "canReopen": is_fully_packed(entry) and bool(entry.get("work_dir")) and not open_key and not server_down,
         "query": str(query or ""),
@@ -873,7 +913,24 @@ def details_payload(
 
     typed = str(query or "").strip().lstrip("#").strip()
     needle = typed.lower()
+    # Orders to check come first; the sort is stable, so each part keeps its order.
+    rows = sorted(rows, key=lambda row: not row["check"])
     listed = [row for row in rows if not needle or needle in row["number"].lstrip("#").lower()]
+
+    def showing(shown: int) -> str:
+        if not needle:
+            return ""
+        return _("Showing {shown} of {total} recorded orders", shown=shown, total=len(rows))
+
+    counts = [
+        _n("{done} of {n} order", "{done} of {n} orders", total, done=done)
+        if total else _n("{n} order", "{n} orders", done),
+        _n("{n} item", "{n} items", units),
+    ]
+    if timing and per_hour:
+        counts.append(_("{n} orders per hour", n=fmt_number(per_hour, 1)))
+    counts.append(_("{n} skipped", n=skipped) if skipped else _("none skipped"))
+    payload["summary"]["counts"] = counts
 
     payload.update({
         "state": "ready",
@@ -904,8 +961,9 @@ def details_payload(
         ],
         "orders": listed,
         "total": len(rows),
-        "showing": _("Showing {shown} of {total} recorded orders",
-                     shown=len(listed), total=len(rows)),
+        "checks": sum(row["check"] for row in rows),
+        "showing": showing(len(listed)),
+        "showingCheck": showing(sum(row["check"] for row in listed)),
         "noMatch": bool(needle) and not listed,
         "needle": typed,
     })

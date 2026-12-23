@@ -103,8 +103,8 @@ def test_a_list_with_no_orders_known_shows_a_dash_not_zero_over_zero():
 def test_packing_is_the_lists_name_and_items_the_units_on_it():
     made = row()
     assert made["list"] == "Afternoon_wave"
-    assert made["items"] == "402"
-    assert row(total_items=0)["items"] == "—"
+    assert {"label": "Items", "value": "402"} in made["facts"]
+    assert {"label": "Items", "value": "—"} in row(total_items=0)["facts"]
 
 
 def test_durations_read_in_two_units():
@@ -442,7 +442,6 @@ def test_a_bare_entry_still_makes_a_row():
                   "completed_orders": None, "metrics": None, "worker_name": None,
                   "pc_name": None, "started_at": None}])[0]
     assert made["key"] == "x|"
-    assert made["age"] == "—"
     assert made["touched"] == "—"
     assert made["orders"] == "—"
     assert made["why"] == "paused"
@@ -502,3 +501,23 @@ def test_an_export_row_of_a_bare_entry_has_blanks():
     assert session_export_rows([{"session_id": "x", "status": "not_started"}], labels=False) == [
         ["not_started", "", "x", "", "", "—", "", "", "", "", "", ""]
     ]
+
+
+def test_the_default_range_moves_over_midnight():
+    before = sessions_payload([], now=NOW)
+    after = sessions_payload([], now=NOW + timedelta(days=1))
+    assert (before["defaultDates"], after["defaultDates"]) == (True, True)
+    assert after["dateTo"] > before["dateTo"]
+    assert after["datesLabel"] == "Last 30 days"
+
+
+def test_all_dates_shows_a_list_older_than_thirty_days():
+    old = entry(started_at=(NOW - timedelta(days=90)).isoformat())
+    assert rows([old]) == []
+    assert len(rows([old], date_from="", date_to="")) == 1
+    assert sessions_payload([old], now=NOW, date_from="", date_to="")["datesLabel"] == "All dates"
+
+
+def test_a_picked_range_is_named_on_the_button():
+    made = sessions_payload([], now=NOW, date_from="2026-10-01", date_to="2026-10-05")
+    assert made["datesLabel"] == "Between 1 Oct and 5 Oct"

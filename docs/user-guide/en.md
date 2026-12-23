@@ -133,10 +133,13 @@ Two warnings look alike, but they mean different things.
 
 1. Click **Sessions** in the sidebar.
 2. Use the tabs **All**, **Open**, **Finished** and **Abandoned** to filter the list. To find a session, type in **Search sessions**.
-3. The **Status** column says **Not started**, **Packing**, **Paused**, **Stale**, **Packed** or **Abandoned**. A session is **Packed** when every order is packed. It is **Paused** when it was left or ended before that.
-4. The legend at the bottom says **Set by a person** for a solid dot, and **Inferred by the system** for a hollow dot.
-5. Double-click a finished session, or select it and click **View details**. The details page shows the **Worker**, the **PC**, the times and the counts: **Orders packed**, **Items packed** and **Skipped orders**.
-6. To save the details as an Excel file, click **Export Excel**. To go back, click **Back to Sessions**.
+3. The list shows the last 30 days. To change that, click **Last 30 days**, then pick **All dates** or set **From** and **To**.
+4. The list refreshes every 2 minutes. To refresh it now, click the arrows button or press **F5**. Its tooltip says when the list was last refreshed.
+5. The **Status** column says **Not started**, **Packing**, **Paused**, **Stale**, **Packed** or **Abandoned**. A session is **Packed** when every order is packed. It is **Paused** when it was left or ended before that.
+6. The legend at the bottom says **Set by a person** for a solid dot, and **Inferred by the system** for a hollow dot.
+7. Double-click a finished session, or select it and click **View details**. The details page starts with the number of orders and items, the worker, the PC and the times. Click **More numbers** for the timings and the scan counts.
+8. Orders that had a forced confirm, an extra scan or an unknown scan are listed first. Click **To check** to see only those.
+9. To save the details as an Excel file, click **Export Excel**. To go back, click **Sessions** at the top.
 
 ![The Sessions page with a completed, a paused and a not started session](img/en/sessions.png)
 
