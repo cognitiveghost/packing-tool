@@ -128,7 +128,7 @@ class ListCheck:
     order_changed: bool = False  # the open order has other lines now
     order_dropped: bool = False  # it is not on the list any more
     order_closed: bool = False  # it is packed again, as before the last export
-    take_out: dict[str, int] = field(default_factory=dict)  # packed units no line asks for
+    packed_changed: list[str] = field(default_factory=list)  # packed orders with other lines, not reopened
 
 
 def _list_contents(orders_data: dict) -> dict:
@@ -270,6 +270,7 @@ class PackerLogic(QObject):
         self._list_path: Path | None = None
         self._list_stamp: tuple | None = None
         self._list_reader: threading.Thread | None = None
+        self._list_found: list[tuple] = []
         self.list_check: ListCheck | None = None
         self.profile_manager = profile_manager
         self.work_dir = Path(work_dir)
@@ -622,6 +623,7 @@ class PackerLogic(QObject):
             self.session_packing_state['completed_off_list'] = list(state_data.get('completed_off_list', []))
             self.stats_recorded_orders = list(state_data.get('stats_recorded_orders', []))
             self.session_packing_state['reopened'] = dict(state_data.get('reopened', {}))
+            self.session_packing_state['take_out'] = dict(state_data.get('take_out', {}))
             # Load skipped orders timing (maps order_num -> ISO skip timestamp)
             self.session_packing_state['skipped_orders_timing'] = state_data.get('skipped_orders_timing', {})
             # Reasons for skips (absent in sessions written before reasons existed: legacy skips)
@@ -759,6 +761,7 @@ class PackerLogic(QObject):
             "skipped_orders_timing": dict(self.session_packing_state.get('skipped_orders_timing', {})),
             "skipped_orders_reasons": dict(self.session_packing_state.get('skipped_orders_reasons', {})),
             "completed_off_list": list(self.session_packing_state.get('completed_off_list', [])),
+            "take_out": dict(self.session_packing_state.get('take_out', {})),
             "stats_recorded_orders": list(self.stats_recorded_orders),
             # How a reopened order was packed, to put back if the list reverts.
             "reopened": dict(self.session_packing_state.get('reopened', {})),
@@ -1921,6 +1924,9 @@ class PackerLogic(QObject):
         status: "same", "read", "withdrawn", "invalid" or "unverified".
         """
         path, known = self._list_path, self._list_stamp
+        late, self._list_found = self._list_found, []
+        if late and late[0][0] == "read" and late[0][2] != known:
+            return late[0]
         found: list[tuple] = []
 
         def read():
@@ -1947,6 +1953,8 @@ class PackerLogic(QObject):
             self._list_reader = threading.Thread(target=read, name="list-check", daemon=True)
             self._list_reader.start()
             self._list_reader.join(LIST_CHECK_SECONDS)
+            if not found:
+                self._list_found = found  # the reader still fills it
         return found[0] if found else ("unverified", None, None)
 
     def refresh_list(self) -> ListCheck:
@@ -1972,7 +1980,8 @@ class PackerLogic(QObject):
             return self.list_check
 
         self._list_stamp = stamp
-        if _list_contents(parsed[1]) == _list_contents(self.orders_data):
+        old, new = _list_contents(self.orders_data), _list_contents(parsed[1])
+        if old == new:
             return ListCheck("same")
 
         number = self.current_order_number
@@ -1997,8 +2006,10 @@ class PackerLogic(QObject):
                 check.order_changed = _order_shape(before) != _order_shape(after)
                 if check.order_changed:
                     self._follow_lines(after)
-            if not check.order_closed:
-                check.take_out = _units_to_take_out(before, after or [])
+        check.packed_changed = [
+            o for o in self.session_packing_state['completed_orders']
+            if o != number and o in new and old.get(o) != new[o]
+        ]
         self._save_session_state_async()
         self.list_check = check
         return check
@@ -2030,6 +2041,9 @@ class PackerLogic(QObject):
         That is an order whose unpacked lines a new export removed.
         """
         if not self.current_order_number or self.current_extra_items:
+            return False
+        # Nothing packed is nothing to close: a list line without a SKU asks for no scan.
+        if not any(s['packed'] for s in self.current_order_state):
             return False
         if not all(s['packed'] >= s['required'] for s in self.current_order_state):
             return False
@@ -2198,6 +2212,7 @@ class PackerLogic(QObject):
         }
         gone = [o for o in state['in_progress'] if o not in on_list]
         for order in gone:
+            self._note_take_out(order, state['in_progress'][order], [])
             del state['in_progress'][order]
             self._parked_timing.pop(order, None)
 
@@ -2216,9 +2231,11 @@ class PackerLogic(QObject):
                 key = _line_key(row, alike)
                 row['packed'] = min(row['required'], packed.get(key, 0))
                 packed[key] = packed.get(key, 0) - row['packed']
+            self._note_take_out(order, saved, fresh)
             saved[:] = fresh  # in place: current_order_state may be this same list
             changed += 1
 
+        self.dropped_by_list = dropped
         self.list_changes = {
             k: v for k, v in
             {"packed_reopened": len(self.reopened_by_list), "packed_dropped": len(dropped),
@@ -2227,6 +2244,28 @@ class PackerLogic(QObject):
         }
         if self.list_changes:
             logger.warning(f"Packing list changed since packing started: {self.list_changes}")
+
+    def _note_take_out(self, order: str, before: list[dict], after: list[dict]) -> None:
+        """Remember the packed units a new list left no line for: they are still in the box."""
+        units = _units_to_take_out(before, after)
+        if units:
+            pending = self.session_packing_state.setdefault('take_out', {})
+            total = Counter(pending.get(order, {}))
+            total.update(units)
+            pending[order] = dict(total)
+
+    def take_out_to_tell(self) -> dict[str, dict[str, int]]:
+        """The units to take out that are due now, each told once.
+
+        Due: the open order, and orders no longer on the list. The others wait
+        until they are opened.
+        """
+        pending = self.session_packing_state.get('take_out', {})
+        due = [o for o in pending if o == self.current_order_number or o not in self.orders_data]
+        told = {o: pending.pop(o) for o in due}
+        if told:
+            self._save_session_state_async()
+        return told
 
     def _undo_untouched_reopenings(self) -> list[str]:
         """Pack again every reopened order nothing was scanned into since.

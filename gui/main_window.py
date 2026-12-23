@@ -199,13 +199,17 @@ def end_check_dialog(parent, body: str) -> ConfirmDialog:
         parent, title=_("Check before ending the session"), body=body, verb=_("End anyway")
     )
     dialog.cancel_button.setText(_("Back to packing"))
-    # A dialog does not grow for wrapped text by itself, so long lines were cut.
+    _fit_wrapped_body(dialog)
+    return dialog
+
+
+def _fit_wrapped_body(dialog: ConfirmDialog) -> None:
+    """A dialog does not grow for wrapped text by itself, so long lines were cut."""
     dialog.setFixedWidth(640)
     label = dialog.body_label
     label.ensurePolished()
     margins = dialog.layout().contentsMargins()
     label.setMinimumHeight(label.heightForWidth(640 - margins.left() - margins.right()))
-    return dialog
 
 
 class MainWindow(QMainWindow):
@@ -1565,7 +1569,7 @@ class MainWindow(QMainWindow):
             logic = self.logic
             # The report and the check below must be of the list as it is now.
             logic.refresh_list()
-            self._report_list_check()
+            self._report_list_check(ending=True)
             if self.logic is not logic or logic.writing_stopped:
                 return
             body = end_check_text(logic.end_check())
@@ -2355,17 +2359,22 @@ class MainWindow(QMainWindow):
                 self.logic.clear_current_order()
         self._report_list_check()
 
-    def _report_list_check(self):
-        """Tell the packer what a new export of the open list changed."""
+    def _report_list_check(self, ending: bool = False):
+        """Tell the packer what a new export of the open list changed.
+
+        ending: the list is being ended, so no session-complete panel is due.
+        """
         logic = self.logic
-        if not logic or logic.list_check is None:
+        if not logic:
             return
         check, logic.list_check = logic.list_check, None
         widget = self.packer_mode_widget
-        if check.status == "unverified":
-            said = widget.bridge.feedback["text"]
-            warning = _("The packing list could not be checked for changes.")
-            widget.show_notification(f"{said} {warning}" if said else warning, "status_warning")
+        if check is not None and check.status == "unverified":
+            widget.add_to_notification(_("The packing list could not be checked for changes."))
+            check = None
+        if check is None:
+            # An order opened now may hold units an earlier export took off it.
+            self._tell_of_a_new_list(self._take_out_lines(logic))
             return
         if check.status in ("withdrawn", "invalid"):
             text = (
@@ -2373,6 +2382,9 @@ class MainWindow(QMainWindow):
                 if check.status == "withdrawn"
                 else _("The new packing list cannot be read. Export it again in Fulfilment.")
             )
+            # The last scan counted: show it, or the packer scans it again.
+            for row in logic.current_order_state if logic.current_order_number else []:
+                widget.update_item_row(row["row"], row["packed"], row["packed"] >= row["required"])
             widget.show_notification(text, "status_danger")
             self.flash_border("red")
             _beep(400, 350)
@@ -2411,17 +2423,42 @@ class MainWindow(QMainWindow):
         elif check.order_closed:
             widget.clear_screen()
             lines.append(_("The open order is already packed."))
-        if check.take_out:
-            items = ", ".join(f"{sku} × {n}" for sku, n in check.take_out.items())
-            lines.append(_("Take out of the box: {items}.", items=items))
+        lines += self._take_out_lines(logic)
+        if logic.dropped_by_list:
+            orders = ", ".join(str(order_label(n)) for n in logic.dropped_by_list)
+            lines.append(_("Packed orders taken off the list: {orders}. Do not ship them.", orders=orders))
+        if check.packed_changed:
+            orders = ", ".join(str(order_label(n)) for n in check.packed_changed)
+            lines.append(_("Packed orders that changed: {orders}. Check each parcel.", orders=orders))
         if reopened:
             orders = ", ".join(str(order_label(n)) for n in reopened)
             lines.append(_("Packed orders with new items: {orders}. Scan each one again.", orders=orders))
         self._publish_progress()
         self._refresh_pages()
+        self._tell_of_a_new_list(lines)
+        # The export may have left nothing to pack.
+        if not ending and self.logic is logic and logic.current_order_number is None:
+            logic._check_all_complete()
+
+    def _take_out_lines(self, logic) -> list[str]:
+        lines = []
+        for number, units in logic.take_out_to_tell().items():
+            items = ", ".join(f"{sku} × {n}" for sku, n in units.items())
+            if number == logic.current_order_number:
+                lines.append(_("Take out of the box: {items}.", items=items))
+            else:
+                lines.append(_(
+                    "Order {order} is off the list. Take out of its box: {items}.",
+                    order=order_label(number), items=items,
+                ))
+        return lines
+
+    def _tell_of_a_new_list(self, lines: list[str]):
         if not lines:
             return
-        widget.show_notification(_("The packing list was exported again."), "status_warning")
+        self.packer_mode_widget.show_notification(
+            _("The packing list was exported again."), "status_warning"
+        )
         self.flash_border("orange")
         _beep(700, 200)
         self._acknowledge_list_change("\n\n".join(lines))
@@ -2435,6 +2472,7 @@ class MainWindow(QMainWindow):
             )
             dialog.cancel_button.hide()
             dialog.verb_button.setFocusPolicy(Qt.NoFocus)
+            _fit_wrapped_body(dialog)
             if dialog.exec() or self.logic is not logic:
                 break
         self.packer_mode_widget.set_focus_to_scanner()

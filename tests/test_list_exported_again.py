@@ -91,7 +91,7 @@ def test_a_removed_product_is_named_and_the_order_closes_by_its_barcode(opened):
     export_again(list_path, lambda by, _o: by["ORD-1"]["items"].pop(1))
 
     assert logic.process_sku_scan("SKU-A")[1] == "LIST_CHANGED"
-    assert logic.list_check.take_out == {"SKU-B": 1}
+    assert logic.take_out_to_tell() == {"ORD-1": {"SKU-B": 1}}
     assert logic.close_packed_order()
     assert logic.session_packing_state["completed_orders"] == ["ORD-1"]
     records = logic.completed_orders_metadata[0]["items"]
@@ -107,7 +107,7 @@ def test_an_open_order_taken_off_the_list_is_not_finished(opened):
     assert logic.process_sku_scan("SKU-B")[1] == "LIST_CHANGED"
     assert logic.current_order_number is None
     assert logic.list_check.order_dropped
-    assert logic.list_check.take_out == {"SKU-A": 1, "SKU-B": 1}
+    assert logic.take_out_to_tell() == {"ORD-1": {"SKU-A": 1, "SKU-B": 1}}
 
 
 def test_a_packed_order_that_gained_a_product_is_reopened(opened):
@@ -260,3 +260,99 @@ def test_a_scanners_enter_does_not_close_the_box(main_window, opened, qtbot):
     main_window._acknowledge_list_change("x")
 
     assert seen == [True]
+
+
+# --- orders that are not on screen ---------------------------------------------
+
+
+def test_a_parked_order_names_its_removed_units_when_opened_again(packing):
+    window, logic, list_path, told, _taken_out = packing
+    window.on_scanner_input("ORD-1")
+    window.on_scanner_input("SKU-B")
+    logic.skip_order("other", "later")
+    export_again(list_path, lambda by, _o: by["ORD-1"]["items"].pop(1))
+    window.on_scanner_input("ORD-2")
+    window.on_scanner_input("SKU-C")
+    assert told == []
+
+    window.on_scanner_input("ORD-1")
+
+    assert told == ["Take out of the box: SKU-B × 1."]
+
+
+def test_packed_orders_dropped_or_changed_are_named(packing):
+    window, _logic, list_path, told, _taken_out = packing
+    window.on_scanner_input("ORD-2")
+    window.on_scanner_input("SKU-C")
+    export_again(list_path, lambda _by, orders: orders.pop(1))
+
+    window.on_scanner_input("ORD-1")
+
+    assert "Packed orders taken off the list: #ORD-2." in told[0]
+
+
+def test_a_packed_order_with_fewer_units_is_named(packing):
+    window, _logic, list_path, told, _taken_out = packing
+    for scan in ("ORD-1", "SKU-A", "SKU-B"):
+        window.on_scanner_input(scan)
+    export_again(list_path, lambda by, _o: by["ORD-1"]["items"].pop(1))
+
+    window.on_scanner_input("ORD-2")
+
+    assert told == ["Packed orders that changed: #ORD-1. Check each parcel."]
+
+
+def test_a_withdrawn_list_still_shows_the_last_scan(packing):
+    window, _logic, list_path, _told, _taken_out = packing
+    window.on_scanner_input("ORD-2")
+    list_path.unlink()
+
+    window.on_scanner_input("SKU-C")
+
+    assert [r["packed"] for r in window.packer_mode_widget.bridge.items] == [1]
+
+
+def test_an_order_with_nothing_to_scan_is_not_closed_by_its_barcode(opened):
+    logic, list_path = opened
+    export_again(list_path, lambda by, _o: by["ORD-2"]["items"][0].update(sku=""))
+    logic.refresh_list()
+    logic.start_order_packing("ORD-2")
+
+    assert not logic.close_packed_order()
+
+
+def test_an_export_that_finishes_the_list_says_so(packing, qtbot):
+    window, logic, list_path, _told, _taken_out = packing
+    done = []
+    logic.all_orders_complete.connect(lambda: done.append(True))
+    window.on_scanner_input("ORD-2")
+    window.on_scanner_input("SKU-C")
+    window.on_scanner_input("ORD-1")
+    export_again(list_path, lambda _by, orders: orders.pop(0))
+
+    window.on_scanner_input("SKU-A")
+    window.on_scanner_input("SKU-B")
+
+    assert done == [True]
+
+
+def test_a_slow_read_is_used_by_the_next_check(opened, monkeypatch):
+    import threading
+
+    logic, list_path = opened
+    export_again(list_path, add_product)
+    release = threading.Event()
+    real_load = json.load
+
+    def slow_load(handle):
+        release.wait(5)
+        return real_load(handle)
+
+    monkeypatch.setattr("packing_tool.packer_logic.LIST_CHECK_SECONDS", 0.05)
+    monkeypatch.setattr("packing_tool.packer_logic.json.load", slow_load)
+    assert logic.refresh_list().status == "unverified"
+    release.set()
+    logic._list_reader.join(5)
+    monkeypatch.setattr("packing_tool.packer_logic.json.load", real_load)
+
+    assert logic.refresh_list().status == "changed"

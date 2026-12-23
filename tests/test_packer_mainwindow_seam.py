@@ -26,6 +26,9 @@ class StubLogic:
     def refresh_list(self):
         return ListCheck("same")
 
+    def take_out_to_tell(self):
+        return {}
+
     def __init__(self, status, result=None):
         self._status = status
         self._result = result
@@ -255,6 +258,9 @@ def test_a_window_that_is_not_showing_leaves_at_once(window):
 class OpeningLogic(StubLogic):
     def refresh_list(self):
         return ListCheck("same")
+
+    def take_out_to_tell(self):
+        return {}
 
     """An order barcode scanned with no order open."""
 
