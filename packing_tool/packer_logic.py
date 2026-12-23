@@ -77,6 +77,25 @@ def normalize_sku(sku: Any) -> str:
     """
     return ''.join(filter(str.isalnum, str(sku))).lower()
 
+def _raw_sku(row: dict) -> str:
+    return str(row.get('original_sku', row.get('normalized_sku', ''))).strip()
+
+
+def _look_alikes(rows: list[dict]) -> set[str]:
+    """Normalized SKUs that two differently written SKUs of one order share."""
+    seen: dict[str, set[str]] = {}
+    for row in rows:
+        seen.setdefault(normalize_sku(_raw_sku(row)), set()).add(_raw_sku(row))
+    return {key for key, raws in seen.items() if len(raws) > 1}
+
+
+def _line_key(row: dict, look_alikes: set[str]) -> str:
+    """What a line's packed count belongs to: the normalized SKU, or the SKU as
+    written where the order has look-alikes ("AB-1" and "AB1")."""
+    normalized = normalize_sku(_raw_sku(row))
+    return _raw_sku(row) if normalized in look_alikes else normalized
+
+
 # Filename for session state persistence
 # This file stores packing progress and is saved after every scan
 # to enable crash recovery and session restoration
@@ -273,6 +292,8 @@ class PackerLogic(QObject):
 
         # What changed in the packing list since packing started (AUDIT-01-3).
         self.list_changes: dict[str, int] = {}
+        # Packed orders the rewritten list added items to, unpacked again.
+        self.reopened_by_list: list[str] = []
 
         # Per-order counters for 1.7 metrics — reset by start_order_packing()
         self.current_order_corrections: int = 0           # cancel_item_scan() events
@@ -531,6 +552,8 @@ class PackerLogic(QObject):
                             'worker_id': item.get('worker_id'),
                             'worker_name': item.get('worker_name'),
                         }
+                        if item.get('lines'):
+                            metadata['lines'] = item['lines']
                         self.completed_orders_metadata.append(metadata)
 
                     logger.info(f"Restored {len(self.completed_orders_metadata)} orders with timing metadata")
@@ -916,6 +939,8 @@ class PackerLogic(QObject):
             "duration_seconds": duration_seconds,
             "items_count": items_count,
             "items": copy.deepcopy(self.current_order_items_scanned),
+            # What the order held when it was packed (_reopen_if_items_added).
+            "lines": [[_raw_sku(row), row['required']] for row in self.current_order_state],
             "worker_id": self.worker_id,
             "worker_name": self.worker_name,
             # 1.7 per-order counters
@@ -1253,6 +1278,7 @@ class PackerLogic(QObject):
                   * "SKU_OK" - Item packed successfully, order still in progress
                   * "ORDER_COMPLETE" - Item packed and order is now complete
                   * "SKU_NOT_FOUND" - Scanned SKU is not in this order
+                  * "SKU_AMBIGUOUS" - It fits two look-alike SKUs and is neither
                   * "SKU_EXTRA" - All items with this SKU are already packed
                   * "NO_ACTIVE_ORDER" - No order currently selected
                   * "ORDER_BARCODE" - Another order's barcode, not a product
@@ -1284,11 +1310,25 @@ class PackerLogic(QObject):
         #   If no mapping exists, use the scanned barcode directly
         #   This ensures backward compatibility with orders that use
         #   manufacturer barcodes directly in the packing list
-        final_sku = self.sku_map.get(normalized_scan, normalized_scan)
+        final_sku = str(self.sku_map.get(normalized_scan, sku)).strip()
 
         # Normalize the final SKU (whether mapped or direct)
         # This ensures consistent matching even if mapping returns non-normalized value
         normalized_final_sku = self._normalize_sku(final_sku)
+
+        # "AB-1" and "AB1" normalize alike: where the order has both, only the
+        # SKU as written says which one this is.
+        wanted = normalized_final_sku
+        candidates = [s for s in self.current_order_state if s['normalized_sku'] == normalized_final_sku]
+        written = self.matching_skus(sku)
+        if len(written) > 1:
+            wanted = final_sku
+            if wanted not in written:
+                folded = [w for w in written if w.casefold() == wanted.casefold()]
+                if len(folded) != 1:
+                    return None, "SKU_AMBIGUOUS"
+                wanted = folded[0]
+            candidates = [s for s in candidates if _raw_sku(s) == wanted]
 
         # === STEP 3: Find matching item in current order ===
         # Search through all items in the order for a match
@@ -1302,8 +1342,8 @@ class PackerLogic(QObject):
         # - Second scan: packed=1 -> packed=2
         # - Third scan: packed=2 -> packed=3 (complete!)
         found_item = None
-        for item_state in self.current_order_state:
-            if item_state['normalized_sku'] == normalized_final_sku and item_state['packed'] < item_state['required']:
+        for item_state in candidates:
+            if item_state['packed'] < item_state['required']:
                 found_item = item_state
                 break
 
@@ -1432,13 +1472,9 @@ class PackerLogic(QObject):
         # If we reach here, the scanned SKU didn't match any unpacked item
 
         # Check if SKU exists in order but all items are already packed
-        is_sku_in_order = any(s['normalized_sku'] == normalized_final_sku for s in self.current_order_state)
-
-        if is_sku_in_order:
+        if candidates:
             # SKU is in order, but all required quantity already packed — track as extra
-            self.current_extra_items[normalized_final_sku] = (
-                self.current_extra_items.get(normalized_final_sku, 0) + 1
-            )
+            self.current_extra_items[wanted] = self.current_extra_items.get(wanted, 0) + 1
             self.current_order_extra_scan_count += 1
             self._save_session_state_async()
             return None, "SKU_EXTRA"
@@ -1451,6 +1487,13 @@ class PackerLogic(QObject):
             self.unknown_scans.append(sku)
             self.current_order_unknown_scan_count += 1
             return None, "SKU_NOT_FOUND"
+
+    def matching_skus(self, scan: str) -> list[str]:
+        """The open order's SKUs, as written, that a scan could mean."""
+        normalized = self._normalize_sku(self.sku_map.get(self._normalize_sku(scan), scan))
+        return list(dict.fromkeys(
+            _raw_sku(s) for s in self.current_order_state if s['normalized_sku'] == normalized
+        ))
 
     def clear_current_order(self):
         """Clears the currently active order from memory, parking it if it is still open."""
@@ -1905,6 +1948,9 @@ class PackerLogic(QObject):
         dropped = [o for o in state['completed_orders'] if o not in on_list and o not in off_list]
         state['completed_orders'] = [o for o in state['completed_orders'] if o in on_list]
         off_list.extend(dropped)
+        self.reopened_by_list = [
+            order for order in list(state['completed_orders']) if self._reopen_if_items_added(order)
+        ]
         state['skipped_orders'] = [o for o in state.get('skipped_orders', []) if o in on_list]
         state['skipped_orders_reasons'] = {
             o: r for o, r in state.get('skipped_orders_reasons', {}).items() if o in state['skipped_orders']
@@ -1917,25 +1963,78 @@ class PackerLogic(QObject):
         changed = 0
         for order, saved in state['in_progress'].items():
             fresh = self._fresh_order_state(on_list[order]['items'])
-            shape = [(r['normalized_sku'], r['required'], r['row']) for r in fresh]
-            if shape == [(r.get('normalized_sku'), r.get('required'), r.get('row')) for r in saved]:
+            alike = _look_alikes(fresh) | _look_alikes(saved)
+            shape = [(_line_key(r, alike), r['required'], r['row']) for r in fresh]
+            if shape == [(_line_key(r, alike), r.get('required'), r.get('row')) for r in saved]:
                 continue
             packed = {}
             for row in saved:
-                packed[row.get('normalized_sku')] = packed.get(row.get('normalized_sku'), 0) + row.get('packed', 0)
+                key = _line_key(row, alike)
+                packed[key] = packed.get(key, 0) + row.get('packed', 0)
             for row in fresh:
-                row['packed'] = min(row['required'], packed.get(row['normalized_sku'], 0))
-                packed[row['normalized_sku']] = packed.get(row['normalized_sku'], 0) - row['packed']
+                key = _line_key(row, alike)
+                row['packed'] = min(row['required'], packed.get(key, 0))
+                packed[key] = packed.get(key, 0) - row['packed']
             saved[:] = fresh  # in place: current_order_state may be this same list
             changed += 1
 
         self.list_changes = {
             k: v for k, v in
-            {"packed_dropped": len(dropped), "open_dropped": len(gone), "quantities_changed": changed}.items()
+            {"packed_reopened": len(self.reopened_by_list), "packed_dropped": len(dropped),
+             "open_dropped": len(gone), "quantities_changed": changed}.items()
             if v
         }
         if self.list_changes:
             logger.warning(f"Packing list changed since packing started: {self.list_changes}")
+
+    def _reopen_if_items_added(self, order: str) -> bool:
+        """Unpack a packed order that now lists more than went into the box.
+
+        What was packed stays counted, so only the added units are scanned.
+        An order saved before "lines" is judged by its scan records, and left
+        alone when it has none.
+        """
+        meta = next((m for m in reversed(self.completed_orders_metadata)
+                     if m.get('order_number') == order), None)
+        if meta is None:
+            return False
+        records = [r for r in meta.get('items') or [] if isinstance(r, dict)]
+        if meta.get('lines'):
+            was = [{'original_sku': sku, 'packed': n} for sku, n in meta['lines']]
+        else:
+            was = [{'original_sku': r.get('sku', ''), 'packed': r.get('quantity', 1)} for r in records]
+        if not was:
+            return False
+        fresh = self._fresh_order_state(self.orders_data[order]['items'])
+        # Scan records hold normalized SKUs: they cannot tell look-alikes apart.
+        alike = _look_alikes(fresh) | _look_alikes(was) if meta.get('lines') else set()
+        packed: dict[str, int] = {}
+        for row in was:
+            key = _line_key(row, alike)
+            packed[key] = packed.get(key, 0) + row['packed']
+        for row in fresh:
+            key = _line_key(row, alike)
+            row['packed'] = min(row['required'], packed.get(key, 0))
+            packed[key] = packed.get(key, 0) - row['packed']
+        if all(row['packed'] >= row['required'] for row in fresh):
+            return False
+
+        state = self.session_packing_state
+        state['completed_orders'].remove(order)
+        self.completed_orders_metadata = [
+            m for m in self.completed_orders_metadata if m.get('order_number') != order
+        ]
+        state['in_progress'][order] = fresh
+        rows = {}
+        for row in fresh:
+            rows.setdefault(row['normalized_sku'], row['row'])
+        self._parked_timing[order] = {
+            "items_scanned": [{**r, "row": rows.get(r.get('sku'), r.get('row'))} for r in records],
+            "corrections": meta.get('corrections', 0),
+            "extra_scan_count": meta.get('extra_scans_count', 0),
+            "unknown_scan_count": meta.get('unknown_scans_count', 0),
+        }
+        return True
 
     def generate_session_summary(
         self,

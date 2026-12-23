@@ -160,6 +160,7 @@ def test_a_work_folder_that_cannot_be_made_reports_and_checks(
 
     monkeypatch.setattr(SessionManager, "get_packing_work_dir", gone)
     reach["ok"] = False
+    (tmp_path / "DHL_Orders.json").write_text("{}", encoding="utf-8")
     main_window._start_or_resume_from_browser(
         "TESTCL", "DHL_Orders", tmp_path, tmp_path / "DHL_Orders.json",
     )

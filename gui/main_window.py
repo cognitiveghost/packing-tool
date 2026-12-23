@@ -39,6 +39,7 @@ from PySide6.QtWidgets import (
 )
 
 from gui.app_bridge import (
+    closed_session_failure,
     packing_payload,
     session_payload,
     start_failure,
@@ -128,6 +129,12 @@ def _session_seconds(started_at) -> int:
 def list_changes_text(changes: dict) -> str:
     """The toast for a packing list Shopify rewrote after packing started (AUDIT-01-3)."""
     parts = []
+    if changes.get("packed_reopened"):
+        parts.append(_n(
+            "{n} packed order has new items, scan them",
+            "{n} packed orders have new items, scan them",
+            changes["packed_reopened"],
+        ))
     if changes.get("packed_dropped"):
         parts.append(_n(
             "{n} packed order no longer on it", "{n} packed orders no longer on it",
@@ -1440,6 +1447,11 @@ class MainWindow(QMainWindow):
                         self.current_packing_list,
                         "in_progress",
                     )
+                    # Fulfilment must stop reading these as packed.
+                    for order in self.logic.reopened_by_list:
+                        self.session_manager.remove_packed_order(
+                            self.current_session_path, self.current_packing_list, order
+                        )
                 except Exception as e:
                     logger.warning(f"Could not update session metadata: {e}")
 
@@ -2200,6 +2212,17 @@ class MainWindow(QMainWindow):
                 self.packer_mode_widget.show_unknown_scans(self.logic.unknown_scans)
                 self.flash_border("red")
                 _beep(400, 350)
+            elif status == "SKU_AMBIGUOUS":
+                self.packer_mode_widget.show_notification(
+                    _(
+                        "{scan} fits {skus}. Press Confirm on the right line.",
+                        scan=text,
+                        skus=", ".join(self.logic.matching_skus(text)),
+                    ),
+                    "status_danger",
+                )
+                self.flash_border("red")
+                _beep(400, 350)
             elif status == "SKU_EXTRA":
                 self.packer_mode_widget.show_notification(
                     _("Extra item scanned — keep it or remove it"), "status_warning"
@@ -2650,7 +2673,29 @@ class MainWindow(QMainWindow):
         if not self.session_manager or self.session_manager.client_id != client_id:
             self.session_manager = SessionManager(client_id=client_id)
 
+        # Both are checked before anything is made in the session's folder. A
+        # list Fulfilment withdrew is gone from a session that is still there;
+        # anything else (a share that does not answer) fails below as before.
+        if (
+            work_dir is None
+            and Path(session_path).is_dir()
+            and not Path(packing_list_path).exists()
+        ):
+            self._show_start_failure(
+                *start_failure(FileNotFoundError(), packing_list_name), packing_list_name
+            )
+            self.check_connection()
+            return
+        closed = self.session_manager.closed_status(session_path)
+        if closed:
+            self._show_start_failure(
+                *closed_session_failure(closed, Path(session_path).name), packing_list_name
+            )
+            return
+
+        made_work_dir = False
         if work_dir is None:
+            made_work_dir = not (Path(session_path) / "packing" / packing_list_name).exists()
             try:
                 work_dir = self.session_manager.get_packing_work_dir(
                     session_path=str(session_path), packing_list_name=packing_list_name
@@ -2673,7 +2718,7 @@ class MainWindow(QMainWindow):
             logger.info(f"Work directory created: {work_dir}")
 
         # The start's own toast says what loaded; a failure is frame 3c.
-        self.start_shopify_packing_session(
+        started = self.start_shopify_packing_session(
             packing_list_path=packing_list_path,
             work_dir=work_dir,
             session_path=session_path,
@@ -2681,6 +2726,8 @@ class MainWindow(QMainWindow):
             packing_list_name=packing_list_name,
             take_over=take_over,
         )
+        if not started and made_work_dir:
+            self.session_manager.discard_empty_work_dir(Path(work_dir))
 
     def _handle_resume_session_from_browser(self, session_info: dict):
         """
