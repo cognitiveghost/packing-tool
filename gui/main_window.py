@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import sys
 import threading
 from functools import partial
@@ -1543,6 +1544,7 @@ class MainWindow(QMainWindow):
                 client_id,
                 str(session_path),
                 packing_list_name,
+                may_write=partial(self.lock_manager.owns_lock, Path(self.current_work_dir)),
             )
 
             # 10. A clean Packer Mode document; enable_packing_mode pushes the pages
@@ -1936,7 +1938,9 @@ class MainWindow(QMainWindow):
                         stats_missing = not self._write_off_ui_thread(_write_stats)
                         _keep_recorded()
 
-            ended = _("Session ended. Report saved to {path}", path=output_path)
+            # A path has no spaces to wrap at, and was cut off in the toast.
+            shown_path = re.sub(r"([\\/])", "\\1\u200b", str(output_path))
+            ended = _("Session ended. Report saved to {path}", path=shown_path)
             if stats_missing:
                 ended += " " + _("Statistics were not saved.")
             self._toast(ended)
@@ -2223,6 +2227,8 @@ class MainWindow(QMainWindow):
             confirmation_method: "manual" for a hand confirm ("+1 by hand" or F4).
             row: The line a hand confirm was pressed on.
         """
+        if self.logic.current_order_number is None:
+            self.packer_mode_widget.end_hold()
         self.packer_mode_widget.update_raw_scan_display(text)
         self.packer_mode_widget.show_notification("", "transparent")
 
@@ -2290,7 +2296,14 @@ class MainWindow(QMainWindow):
                 _beep(400, 350)
         else:
             result, status = self.logic.process_sku_scan(text, confirmation_method, row)
-            if status == "ORDER_BARCODE":
+            if status == "ORDER_BARCODE" and (
+                self.logic.matched_order(text) == self.logic.current_order_number
+            ):
+                self.packer_mode_widget.show_notification(
+                    _("Order {order} is already open", order=self.logic.current_order_number),
+                    "status_info",
+                )
+            elif status == "ORDER_BARCODE":
                 self.packer_mode_widget.show_notification(
                     _(
                         "{scan} is an order. Finish or skip {order} first.",
@@ -2325,7 +2338,9 @@ class MainWindow(QMainWindow):
                 _beep(1200, 80)
             elif status == "SKU_NOT_FOUND":
                 self.packer_mode_widget.show_notification(
-                    _("Unknown SKU {scan} — scan again or map it", scan=text),
+                    _("{scan} is not in this order", scan=text)
+                    if self.logic.on_the_list(text)
+                    else _("Unknown SKU {scan} — scan again or map it", scan=text),
                     "status_danger",
                 )
                 self.packer_mode_widget.show_unknown_scans(self.logic.unknown_scans)
@@ -2454,6 +2469,7 @@ class MainWindow(QMainWindow):
         self._progress_publisher = ProgressPublisher(
             self.session_manager, getattr(self, "registry_manager", None),
             self.current_client_id, str(session_path), list_name,
+            may_write=partial(self.lock_manager.owns_lock, work_dir),
         )
         if failed or not logic.reopen_order(number):
             self.packer_mode_widget.show_notification(
