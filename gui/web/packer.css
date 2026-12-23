@@ -99,9 +99,13 @@
 }
 .pm-order { flex: 1 1 420px; min-width: 0; display: flex; align-items: center; gap: 16px; }
 .pm-order-chips { display: flex; flex-wrap: wrap; column-gap: 16px; row-gap: 2px; }
-.pm-chip { font-size: var(--type-heading-size); font-weight: 700; white-space: nowrap; }
-/* Wraps, never cut: a note is an instruction. */
+.pm-chip { font-size: var(--type-heading-size); font-weight: 700; overflow-wrap: anywhere; }
+/* Wraps, never cut: a note is an instruction. A long one scrolls, or it
+   pushes the order's lines off a small screen. */
+.pm-order-chips, .doc-banner-notes { max-height: 120px; overflow-y: auto; }
+.pm-order-chips { flex: 0 1 auto; min-width: 0; max-width: 40%; }
 .doc-banner-notes {
+  flex: 1 1 260px;
   min-width: 0;
   padding: 6px 14px;
   background: var(--status-warning-bg);

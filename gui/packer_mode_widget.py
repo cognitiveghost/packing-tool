@@ -161,6 +161,7 @@ class PackerModeWidget(QWidget):
         self._session_over = False
         self._taken_over = False
         self._paused = False
+        self._held = False  # a finished order is still on screen
         self._question: dict = {}
         # The Skip order reason dialog, open while non-empty (see _on_skip_clicked).
         self._skip: dict = {}
@@ -355,9 +356,10 @@ class PackerModeWidget(QWidget):
         )
         self.scanner_input.setEnabled(not off)
         self._scanner_state.setText(_("Scanner disabled") if off else _("Ready to scan"))
-        self.skip_order_button.setEnabled(self._order_open and not off)
+        open_order = self._order_open and not self._held
+        self.skip_order_button.setEnabled(open_order and not off)
         # Esc opens the reason dialog, and closes it again.
-        self._skip_escape.setEnabled(bool(self._skip) or (self._order_open and not off))
+        self._skip_escape.setEnabled(bool(self._skip) or (open_order and not off))
         self._push_rows()  # the lines' buttons follow the scanner too
         self._restyle()
         if not off:
@@ -494,7 +496,7 @@ class PackerModeWidget(QWidget):
         self.set_focus_to_scanner()
 
     def _keys_live(self) -> bool:
-        return self._order_open and self.scanner_input.isEnabled()
+        return self._order_open and not self._held and self.scanner_input.isEnabled()
 
     def _on_undo_last(self):
         """F2: take the last unit back out, whichever line it went to. When the
@@ -524,7 +526,7 @@ class PackerModeWidget(QWidget):
             del self._packed_units[len(self._packed_units) - 1 - self._packed_units[::-1].index(entry)]
 
     def _push_footer(self):
-        live = self._order_open and self.scanner_input.isEnabled()
+        live = self._keys_live()
         row = self.row_at(self._selected)
         self.bridge.set_footer(
             {
@@ -541,7 +543,7 @@ class PackerModeWidget(QWidget):
 
     def _on_skip_clicked(self):
         """Open the skip reason dialog in the page. Nothing is skipped yet."""
-        if not self._order_open:
+        if not self._order_open or self._held:
             return
         self._skip = {"order": order_label(self._order_number), "reasons": reason_options()}
         self.bridge.set_skip(self._skip)
@@ -613,6 +615,7 @@ class PackerModeWidget(QWidget):
         """
         self._clear_timer.stop()
         self._paused = False
+        self._held = False
         # A question is about a row of the order it was asked on.
         self._question = {}
         self.bridge.set_question({})
@@ -744,13 +747,19 @@ class PackerModeWidget(QWidget):
         self._push_feedback()
 
     def clear_screen_later(self, ms: int):
-        """Hold the finished order on screen, scanner off, then reset.
+        """Hold the finished order on screen, then reset.
 
-        Showing another order or clearing the screen before then cancels it.
+        The scanner stays on: the next scan ends the hold (end_hold), and so
+        does showing another order or clearing the screen.
         """
-        self._paused = True
+        self._held = True
         self._sync_scanner()
         self._clear_timer.start(ms)
+
+    def end_hold(self):
+        """A scan arrived while a finished order was held: reset first."""
+        if self._held:
+            self.clear_screen()
 
     def clear_screen(self):
         """Reset the document to waiting for the next order.
@@ -779,12 +788,15 @@ class PackerModeWidget(QWidget):
         self._packed_units = []
         self._extra_counts = {}
         self._paused = False
+        held, self._held = self._held, False
         self._question = {}
         self.bridge.set_question({})
         self.bridge.set_banner(banner_payload("", None))
         self.bridge.set_extras([])
         self._order_label.setText(_("No order"))
-        self.scanner_input.clear()
+        # The scanner is on during a hold: the reset must not eat half a scan.
+        if not held:
+            self.scanner_input.clear()
         self._raw_scan = ""
         self.show_notification(_("Scan an order barcode"), "status_info")
         self._push_rows()

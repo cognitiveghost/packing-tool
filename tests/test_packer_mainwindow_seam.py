@@ -33,6 +33,9 @@ class StubLogic:
         self.started_at = None
         self.cleared = False
 
+    def on_the_list(self, scan):
+        return False
+
     def process_sku_scan(self, sku, confirmation_method="scanned", row=None):
         if self._status == "SKU_NOT_FOUND":
             self.unknown_scans.append(sku)

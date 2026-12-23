@@ -135,10 +135,10 @@ class AsyncStateWriter:
             self._retry = None
             self._condition.notify_all()
 
-    def shutdown(self) -> None:
+    def shutdown(self, retry_failed: bool = True) -> None:
         """
-        Flush any pending write, try a failed one a last time, then stop the
-        background thread.
+        Flush any pending write, try a failed one a last time (retry_failed),
+        then stop the background thread.
 
         Safe to call multiple times; subsequent calls are no-ops.
         """
@@ -146,6 +146,8 @@ class AsyncStateWriter:
             return
 
         self.flush()
+        if not retry_failed:
+            self.drop_all()
         with self._condition:
             self._stop = True
             self._condition.notify()
