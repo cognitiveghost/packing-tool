@@ -134,7 +134,9 @@ function workRow(row) {
   const node = el("div", "app-w-row");
   node.dataset.work = row.key;
   // Long names and Bulgarian sentences wrap: nothing here is cut short.
-  node.append(el("span", "app-strong", row.client), el("span", "", row.list),
+  // A zero-width space lets a long file-like name break after an underscore.
+  node.append(el("span", "app-strong", row.client),
+    el("span", "", row.list.replace(/_/g, "_\u200b")),
     el("span", "", row.count), el("span", "app-secondary", row.when));
   const cell = el("span", "app-w-action");
   if (row.action) {

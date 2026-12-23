@@ -27,6 +27,8 @@ logger = logging.getLogger(__name__)
 REFRESH_MS = 120_000
 # Closing waits this long for a read, then leaves its daemon thread behind.
 CLOSE_WAIT_MS = 2000
+# One early second try after a read that left a client unread.
+RETRY_MS = 15_000
 
 # A worker lives until its answer has been delivered, whoever else is gone:
 # dropping the last reference on its own thread would delete it there.
@@ -77,6 +79,7 @@ class WorkList(QObject):
         self._failed: set[str] = set()
         self._loaded = False  # every client has answered once
         self._server_down = False
+        self._retried = False  # until a read with no failure
         self._closed = False  # shut down: nothing may start a worker again
         self._worker: WorkListWorker | None = None
         # Stopped ones too, until they end: closing waits for every one.
@@ -87,6 +90,9 @@ class WorkList(QObject):
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._on_tick)
         self._timer.start(REFRESH_MS)
+        self._retry = QTimer(self)
+        self._retry.setSingleShot(True)
+        self._retry.timeout.connect(self._on_tick)
 
         bridge.workActionRequested.connect(self._on_action)
         bridge.refreshWorkRequested.connect(self.refresh)
@@ -142,6 +148,7 @@ class WorkList(QObject):
         self._server_down = bool(down)
         self._push()
         if not down:
+            self.stop()  # a read begun during the outage may still be failing
             self.refresh()
 
     def wait(self, timeout_ms: int = 10000) -> None:
@@ -153,6 +160,7 @@ class WorkList(QObject):
     def shutdown(self) -> None:
         self._closed = True
         self._timer.stop()
+        self._retry.stop()
         self.stop()
         self.wait(CLOSE_WAIT_MS)
 
@@ -184,6 +192,11 @@ class WorkList(QObject):
             if all(client_id in answered for client_id, _name in self._clients):
                 self._loaded = True
                 self._push()
+            if not self._failed:
+                self._retried = False
+            elif not self._retried:
+                self._retried = True
+                self._retry.start(RETRY_MS)
         _alive.discard(worker)
 
     def _on_tick(self) -> None:

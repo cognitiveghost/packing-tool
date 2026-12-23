@@ -411,3 +411,34 @@ def test_a_list_started_elsewhere_since_the_read_is_not_started_again(made):
     assert made.started == []
     assert len(toasts) == 1
     assert listed(made)[0]["action"] != "Start"
+
+
+def test_lists_with_the_same_name_show_their_session():
+    same = [entry("not_started", session_id=f"{TODAY}_{n}") for n in (1, 2)]
+    payload = work_payload(CLIENTS, {"A": same, "B": [same[0]]}, now=NOW)
+    shown = sorted((r["client"], r["list"]) for r in rows(payload, "waiting"))
+    assert shown == [("Acme", f"Wave · {TODAY}_1"), ("Acme", f"Wave · {TODAY}_2"),
+                     ("Nordic", "Wave")]
+
+
+def test_the_server_coming_back_starts_a_fresh_read(made):
+    made.work.set_clients(CLIENTS)
+    made.work.refresh()
+    first = made.work._worker
+    made.work.set_server_down(True)
+    made.work.set_server_down(False)
+    assert made.work._worker is not first
+    assert first.isInterruptionRequested()
+    made.finish()
+
+
+def test_an_unread_client_is_tried_again_once(made):
+    broken = made.root / "Sessions" / "CLIENT_B"
+    broken.mkdir(parents=True)
+    (broken / "registry_index.json").write_text("{", encoding="utf-8")
+    made.read()
+    assert made.work._retry.isActive()
+    made.work._retry.stop()
+    made.work.refresh()
+    made.finish()
+    assert not made.work._retry.isActive()

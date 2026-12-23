@@ -8,6 +8,7 @@ every time is shown in `now`'s timezone.
 Spec: docs/superpowers/specs/2026-10-08-ui-refresh-phase4-sessions-design.md
 """
 
+from collections import Counter
 from datetime import date, datetime, timedelta
 from typing import Any
 
@@ -1043,6 +1044,12 @@ def work_payload(
         rows = [row for _order, row in sorted(groups[key], key=lambda pair: pair[0])]
         if rows:
             shown.append({"key": key, "label": _(label), "rows": rows})
+    # Lists a client names the same every day: the session id tells them apart.
+    rows = [row for group in shown for row in group["rows"]]
+    names = Counter((row["client"], row["list"]) for row in rows)
+    for row in rows:
+        if names[row["client"], row["list"]] > 1:
+            row["list"] = f"{row['list']} · {row['key'].split('|')[1]}"
     # One primary: the first button on the page.
     first = next((row for group in shown for row in group["rows"] if row["enabled"]), None)
     if first:
