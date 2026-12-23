@@ -35,7 +35,7 @@
     --pm-tile-w: 98px;
     --pm-tile-h: 80px;
     --pm-name-col: 260px;
-    --pm-cols: 200px minmax(0, 1fr) 120px 300px;
+    --pm-cols: 200px minmax(0, 1fr) 120px 290px;
   }
 }
 
@@ -138,14 +138,15 @@
   background: var(--surface-raised);
   color: var(--text);
 }
-@media (max-width: 1500px) { .feedback { min-height: 100px; } }
+@media (max-width: 1500px) { .feedback { min-height: 104px; } }
 .feedback--info { background: var(--status-info); color: var(--on-accent); }
 .feedback--success { background: var(--status-success); color: var(--on-accent); }
 .feedback--warning { background: var(--status-warning); color: var(--on-accent); }
 .feedback--danger { background: var(--status-danger); color: var(--on-accent); }
+/* A unit confirmed is at most two lines, so the band keeps one height and the
+   order under it does not move between presses. */
+.feedback--success .feedback__text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 /* These three views show a confirmed unit in their own drawing. */
-/* A hand confirm keeps the band: its Undo is there. */
-.pm:not([data-view="table"]) .doc-main.item-scan:not(.has-undo) > .feedback { display: none; }
 
 /* The band paints its own text white; the button keeps the page's. */
 .feedback .btn { flex: none; color: var(--text); }
@@ -192,7 +193,7 @@
 .pm[data-view="table"] #sku-list { display: flex; flex-direction: column; height: 100%; }
 .pm[data-view="bench"] #bench { display: grid; grid-template-columns: 1fr 1fr; min-height: 100%; }
 .pm[data-view="tiles"] #tiles { display: flex; flex-direction: column; justify-content: safe center; min-height: 100%; }
-.pm[data-view="count"] #count { display: flex; flex-direction: column; min-height: 100%; }
+.pm[data-view="count"] #count { display: flex; flex-direction: column; height: 100%; }
 
 /* A line a click selected: its actions are in the key bar. */
 .picked { outline: 3px solid var(--selection-border); outline-offset: -3px; }
@@ -206,10 +207,11 @@
 .hand .hand-last { border-color: var(--status-warning); background: var(--status-warning-bg); }
 .hand .btn:disabled { border-color: var(--border); color: var(--text-disabled); }
 .bench-card .hand,
-.tile-line .hand { flex: none; margin-left: auto; }
-.count-line .hand { justify-content: flex-start; margin-top: 6px; }
-.count-line .hand .btn { height: 44px; }
-.count-line .hand .hand-one { min-width: 120px; }
+.tile-line .hand { flex: none; flex-wrap: nowrap; margin-left: auto; }
+/* Held on a finished tile line too, or its tiles rewrap and the lines move. */
+.tile-line .hand { width: 290px; }
+.count-line .hand { flex-wrap: nowrap; justify-content: flex-start; margin-top: 6px; }
+.count-line .hand .btn { height: 44px; min-width: 0; padding: 0 10px; font-size: var(--type-body-size); }
 
 /* --- view: table --------------------------------------------------------- */
 
@@ -248,6 +250,8 @@
 .sku-row__of { font-size: var(--pm-of-size); }
 .sku-row__done { font-weight: 700; color: var(--status-success); font-size: var(--type-heading-size); }
 
+@media (max-width: 1500px) { .sku-row__product { -webkit-line-clamp: 3; } }
+
 /* A finished line goes quiet. */
 .sku-row--complete { color: var(--text-secondary); }
 
@@ -277,6 +281,17 @@
   padding: 14px 24px;
   border: 2px solid var(--border);
   background: var(--surface);
+}
+#bench-cards .bench-card,
+.bench-gap { box-sizing: border-box; flex: none; height: 108px; padding-top: 10px; padding-bottom: 10px; overflow: hidden; }
+#bench-cards .bench-card__qty { min-width: 48px; }
+#bench-cards .bench-card__names { flex: 1; }
+#bench-cards .bench-card__sku { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#bench-cards .bench-card__product { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.bench-gap { display: flex; align-items: center; justify-content: center; border: 2px dashed var(--border); color: var(--text-secondary); }
+@media (max-width: 1500px) {
+  .bench-side { padding: 20px 16px; }
+  #bench-cards .bench-card { padding-left: 16px; padding-right: 16px; }
 }
 .bench-card--new { border-color: var(--status-success-dot); background: var(--status-success-bg); }
 .bench-card__qty { flex: none; min-width: 90px; font-size: var(--pm-numeral-size); font-weight: 700; }
@@ -315,7 +330,7 @@
 /* --- view: big count ------------------------------------------------------ */
 
 .count-main {
-  flex: 1;
+  flex: 1 0 auto;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -325,16 +340,18 @@
   text-align: center;
 }
 .count-main--ok { background: var(--status-success); color: var(--on-accent); }
-.count-num { font-size: var(--pm-count-size); font-weight: 700; line-height: 1; white-space: nowrap; }
+.count-num { font-size: min(var(--pm-count-size), 20vh); font-weight: 700; line-height: 1; white-space: nowrap; }
 .count-sku { font-family: var(--font-family-mono); font-size: var(--pm-numeral-size); font-weight: 700; overflow-wrap: anywhere; }
 .count-product { font-size: var(--pm-name-size); overflow-wrap: anywhere; }
-.count-lines { flex: none; display: flex; flex-wrap: wrap; border-top: 1px solid var(--border); }
+.count-lines { flex: 0 1 auto; min-height: 176px; overflow-y: auto; display: flex; flex-wrap: wrap; align-content: flex-start; border-top: 1px solid var(--border); }
 .count-line {
   flex: 1 1 220px;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  padding: 12px 24px;
+  box-sizing: border-box;
+  height: 176px;
+  padding: 8px 16px;
   border-right: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
   background: var(--surface);
@@ -346,8 +363,8 @@
 
 .doc-main.has-attention .count-num { font-size: var(--pm-numeral-size); }
 /* The lines stay, to click: smaller, and scrolling if there are many. */
-.doc-main.has-attention .count-lines { max-height: 150px; overflow-y: auto; }
-.doc-main.has-attention .count-line { padding: 4px 16px; }
+.doc-main.has-attention .count-lines { min-height: 0; max-height: 150px; }
+.doc-main.has-attention .count-line { height: auto; padding: 4px 16px; }
 .doc-main.has-attention .count-line__product { display: none; }
 .doc-main.has-attention .count-line__qty { font-size: var(--type-heading-size); }
 .doc-main.has-attention .count-main { padding: 8px 24px; }

@@ -1018,10 +1018,9 @@ def test_big_count_is_green_only_after_a_good_item_scan(page, qtbot):
     _until_js(qtbot, view, ok)
     assert _eval(qtbot, view, "document.getElementById('count-num').textContent") == "3 of 8"
     band = "getComputedStyle(document.getElementById('feedback')).display"
-    assert _eval(qtbot, view, band) == "none"
+    assert _eval(qtbot, view, band) != "none"  # it stays, so no line moves
     bridge.set_feedback("Unknown SKU X — scan again or map it", "danger", "X")
     _until_js(qtbot, view, ok + " === false")
-    assert _eval(qtbot, view, band) != "none"
 
 
 def test_a_view_button_and_the_key_bar_call_their_slots(page, qtbot):

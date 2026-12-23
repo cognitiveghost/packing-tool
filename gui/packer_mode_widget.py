@@ -659,11 +659,6 @@ class PackerModeWidget(QWidget):
             return
         target = self._rows[row]
         change = packed_count - target["packed"]
-        # Bench to box moves the cards up or down when one leaves or returns:
-        # lock the buttons, so a press aimed at one does not land on another.
-        was_left = target["packed"] < target["required"]
-        if self._view == "bench" and was_left != (packed_count < target["required"]):
-            self._hand_lock.start()
         # The band's Undo takes back the newest unit, which this may change.
         if self._feedback_action == "undo":
             self._feedback_action = ""

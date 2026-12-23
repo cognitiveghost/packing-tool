@@ -6,7 +6,7 @@
 "use strict";
 
 const els = {};
-const state = { bridge: null, skipOrder: "", skipCode: "" };
+const state = { bridge: null, skipOrder: "", skipCode: "", pressedAt: 0 };
 
 function onTheme() {
   els.themeVars.textContent = state.bridge.themeCss;
@@ -36,9 +36,7 @@ function renderFeedback() {
   els.feedbackReopen.hidden = !undo && fb.action !== "reopen";
   els.feedbackReopen.textContent = undo ? t("Undo") : t("Reopen order");
   els.feedbackReopen.dataset.action = undo ? "undoLast" : "reopen";
-  els.docMain.classList.toggle("has-undo", undo);
   els.feedback.className = "feedback" + (fb.role ? " feedback--" + fb.role : "");
-  els.docMain.classList.toggle("item-scan", Boolean(fb.item));
   renderCount();
 }
 
@@ -153,7 +151,11 @@ function renderBench(rows) {
     packed += r.packed;
     const rest = Math.max(r.required - r.packed, 0);
     left += rest;
-    if (rest) els.benchCards.appendChild(withHand(benchCard(r, rest, ""), r));
+    // A finished line keeps its place: the cards under it must not slide up
+    // to where the pointer is.
+    els.benchCards.appendChild(rest
+      ? withHand(benchCard(r, rest, ""), r)
+      : el("div", "bench-gap", r.sku + " · " + t("done")));
   });
   boxed.forEach(function (r) {
     els.boxCards.appendChild(benchCard(r, r.packed, r.just_changed ? " bench-card--new" : ""));
@@ -188,7 +190,8 @@ function renderTiles(rows) {
       }
     }
     line.appendChild(tiles);
-    els.tiles.appendChild(pick(withHand(line, r), r));
+    line.appendChild(handButtons(r) || el("span", "hand"));
+    els.tiles.appendChild(pick(line, r));
   });
 }
 
@@ -269,6 +272,9 @@ function followChange() {
   const mark = r ? r.row + ":" + r.packed : "";
   if (mark === state.followed) return;
   state.followed = mark;
+  // Not after a press on the page: the line was under the pointer, and a
+  // scroll would put another one there.
+  if (Date.now() - state.pressedAt < 1000) return;
   const found = els.listScroll.querySelectorAll(".sku-row--just-changed, .bench-card--new, .tile-line--new");
   const node = Array.from(found).find(function (n) { return n.offsetParent; });
   if (node) node.scrollIntoView({ block: "nearest" });
@@ -476,6 +482,7 @@ function onActionClick(event) {
   const btn = event.target.closest("[data-action]");
   if (!btn || btn.disabled) return;
   const run = ACTIONS[btn.dataset.action];
+  if (btn.dataset.action === "hand") state.pressedAt = Date.now();
   if (run) run(btn, state.bridge);
 }
 

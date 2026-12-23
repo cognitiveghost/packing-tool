@@ -1,5 +1,6 @@
 """The "+1 by hand" button: one press packs a unit, with guards against a stray one."""
 
+import pytest
 from test_packer_bridge import _eval, _row, _until_js, page  # noqa: F401
 from test_packer_scanner_focus import _showing
 
@@ -184,9 +185,70 @@ def test_the_band_drops_undo_once_another_line_changes(
     assert widget.bridge.feedback["action"] == ""
 
 
-def test_in_bench_view_a_scan_that_moves_the_cards_locks_the_buttons(qtbot):
-    widget, sent = _open(qtbot)
-    widget.set_view("bench", "")
-    widget.update_item_row(1, 1, True)  # B-1 leaves the bench
-    _press(widget, 0)
-    assert sent == []
+# Where each hand button sits on the page, by its row.
+SPOTS = (
+    "Object.fromEntries(Array.from(document.querySelectorAll('#list .hand-one'))"
+    ".filter(b => b.offsetParent).map(b => { const r = b.getBoundingClientRect();"
+    " return [b.dataset.row, [Math.round(r.x), Math.round(r.y)]]; }))"
+)
+
+
+def _lines(done=()):
+    return [
+        _row(row=i, sku=f"S-{i}", required=8, packed=8 if i in done else 0,
+             state="complete" if i in done else "pending", force=i not in done, hand_on=True)
+        for i in range(4)
+    ]
+
+
+@pytest.mark.parametrize("view_name", ["table", "bench", "tiles", "count"])
+def test_no_button_moves_between_presses(page, qtbot, view_name):  # noqa: F811
+    view, bridge = page
+    bridge.set_view(view_name, "")
+    bridge.set_items(_lines())
+    bridge.set_feedback("Cream — 1 of 8", "success", "A-1", item=True)
+    drawn = "document.querySelectorAll('#list .hand-one').length >= 4"
+    _until_js(qtbot, view, drawn)
+    before = _eval(qtbot, view, SPOTS)
+    bridge.set_feedback(
+        "A very long product name, the kind a shop writes, 250 ml, twin pack — 1 of 8, by hand",
+        "success", "A-1", action="undo", item=True,
+    )
+    bridge.set_items(_lines(done=(1,)))
+    _until_js(qtbot, view, "!document.querySelector('#list .hand-one[data-row=\\'1\\']')")
+    after = _eval(qtbot, view, SPOTS)
+    assert after == {row: spot for row, spot in before.items() if row != "1"}
+
+
+def test_big_count_keeps_every_button_on_the_screen(page, qtbot):  # noqa: F811
+    view, bridge = page
+    view.resize(1366, 708)  # a 768 window less the command bar
+    bridge.set_view("count", "")
+    bridge.set_items(_lines() + [_row(row=4, sku="S-4", required=30, packed=1, just_changed=True, hand_on=True)])
+    bridge.set_feedback("Cream — 1 of 8, by hand", "success", "A-1", action="undo", item=True)
+    _until_js(qtbot, view, "document.querySelectorAll('.count-line .hand-one').length === 5")
+    assert _eval(
+        qtbot, view,
+        "Math.max(...Array.from(document.querySelectorAll('.count-line .btn'))"
+        ".map(b => b.getBoundingClientRect().bottom))"
+        " <= document.getElementById('list').getBoundingClientRect().bottom",
+    )
+
+
+def test_a_press_does_not_scroll_the_list(page, qtbot):  # noqa: F811
+    view, bridge = page
+    view.resize(1366, 500)
+    bridge.set_view("bench", "")
+    rows = [_row(row=i, sku=f"S-{i}", packed=1, hand_on=True) for i in range(6)]
+    bridge.set_items(rows)
+    top = "document.getElementById('list-scroll').scrollTop"
+    _until_js(qtbot, view, "document.querySelectorAll('#bench-cards .hand-one').length === 6")
+    view.page().runJavaScript(
+        "const b = document.querySelectorAll('#bench-cards .hand-one')[5];"
+        " b.scrollIntoView({block: 'nearest'}); b.click()"
+    )
+    before = _eval(qtbot, view, top)
+    assert before > 0
+    bridge.set_items(rows[:5] + [_row(row=5, sku="S-5", packed=2, just_changed=True, hand_on=True)])
+    _until_js(qtbot, view, "document.querySelectorAll('.bench-card--new').length === 1")
+    assert _eval(qtbot, view, top) == before

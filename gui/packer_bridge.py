@@ -505,8 +505,8 @@ class PackerBridge(PageBridge):
     def set_feedback(
         self, text: str, role: str, raw: str, action: str = "", item: bool = False
     ) -> None:
-        # `item`: the message is one unit confirmed, which the bench, tiles and
-        # big count views already show in their own drawing.
+        # `item`: the message is one unit confirmed, which the big count view
+        # also shows by turning green.
         self._feedback = {
             "text": str(text), "role": str(role), "raw": str(raw),
             "action": str(action), "item": bool(item),
