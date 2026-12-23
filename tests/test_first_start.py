@@ -10,7 +10,11 @@ from PySide6.QtWidgets import QDialog, QLabel, QLineEdit, QPushButton
 from gui import main_window
 from gui.main_window import MainWindow
 from packing_tool import profile_manager as profile_manager_module
-from packing_tool.profile_manager import NotConfiguredError, ProfileManager
+from packing_tool.profile_manager import (
+    NetworkError,
+    NotConfiguredError,
+    ProfileManager,
+)
 from shared import i18n
 
 
@@ -150,7 +154,24 @@ def test_a_server_this_pc_cannot_write_to_asks_again(qapp, fresh_pc, tmp_path, m
 
 def test_a_config_ini_saved_with_a_bom_is_read(fresh_pc, tmp_path):
     server = tmp_path / "server"
+    server.mkdir()
     with open(fresh_pc, "w", encoding="utf-8-sig") as f:  # Notepad's "UTF-8 with BOM"
         f.write(f"[Network]\nFileServerPath = {server}\n")
 
     assert ProfileManager(config_path=fresh_pc).base_path == server
+
+
+def test_a_mistyped_path_is_refused_and_not_created(fresh_pc, tmp_path, monkeypatch):
+    typo = tmp_path / "typo"
+    monkeypatch.setenv("FULFILLMENT_SERVER_PATH", str(typo))
+    with pytest.raises(NetworkError):
+        ProfileManager(config_path=fresh_pc)
+    assert not typo.exists()
+
+
+def test_an_empty_folder_becomes_a_server(fresh_pc, tmp_path, monkeypatch):
+    server = tmp_path / "new server"
+    server.mkdir()
+    monkeypatch.setenv("FULFILLMENT_SERVER_PATH", str(server))
+    ProfileManager(config_path=fresh_pc)
+    assert (server / "Clients").is_dir() and (server / "Workers").is_dir()
