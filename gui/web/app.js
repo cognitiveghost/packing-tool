@@ -19,7 +19,10 @@ const view = {
   sel: null,             // the selected session's key
   tab: null,
   exportOpen: false,
+  datesOpen: false,
   detailsKey: "",
+  dMore: false,                // Session details: "More numbers" is open
+  dTab: "all",                 // Session details: "all" or "check"
   dOpen: Object.create(null),  // order numbers open in Session details
   confirmReturn: null,         // what had the focus when the question opened
 };
@@ -82,6 +85,11 @@ function renderFrame() {
   const work = packing || stats;  // the two pages of the session open here
   const client = !!shell.client;
   const on = function (condition) { return !bridge.covered && condition; };
+  // The sidebar is Qt, so a change of page is no click here: close the menus.
+  if (page !== "sessions" && (view.datesOpen || view.exportOpen)) {
+    view.datesOpen = view.exportOpen = false;
+    renderPane();
+  }
 
   // The work list is every client's, so it needs none chosen.
   const list = packing && state === "none" && (client || !!shell.clients);
@@ -455,9 +463,7 @@ function chip(row) {
 }
 
 function fillClass(row) {
-  if (row.status === "completed") return "app-bar-fill success";
-  if (row.status === "incomplete") return "app-bar-fill danger";
-  return "app-bar-fill";
+  return row.status === "completed" ? "app-bar-fill success" : "app-bar-fill";
 }
 
 function sessionRows() {
@@ -476,9 +482,11 @@ function sessionRow(row) {
   const status = el("span");
   status.appendChild(chip(row));
   node.appendChild(status);
-  node.appendChild(el("span", "mono app-s-id", row.id));
-  node.appendChild(el("span", "mono app-s-r app-s-age", row.age));
-  node.appendChild(cut("", row.list));
+  const list = el("span", "app-s-packing");
+  list.title = row.list;
+  list.appendChild(el("span", "app-cut app-s-name", row.list));
+  list.appendChild(el("span", "mono app-s-id", row.id));
+  node.appendChild(list);
   const orders = el("span", "app-s-orders");
   const bar = el("span", "app-bar");
   const fill = el("span", fillClass(row));
@@ -487,7 +495,6 @@ function sessionRow(row) {
   orders.appendChild(bar);
   orders.appendChild(el("span", "mono", row.orders));
   node.appendChild(orders);
-  node.appendChild(el("span", "mono app-s-r app-s-wide app-s-items" + (row.items === "—" ? " none" : ""), row.items));
   node.appendChild(cut("app-s-wide app-s-touched", row.touched));
   return node;
 }
@@ -500,13 +507,14 @@ function renderPane() {
   show(els.sPane, !!row);
   show(els.sExportMenu, view.exportOpen);
   els.sExport.setAttribute("aria-expanded", String(view.exportOpen));
+  show(els.sDatesMenu, view.datesOpen);
+  els.sDates.setAttribute("aria-expanded", String(view.datesOpen));
   Array.from(els.sRows.children).forEach(function (node) {
     node.setAttribute("aria-pressed", String(node.dataset.session === view.sel));
   });
   if (!row) return;
 
   els.pChip.replaceChildren(chip(row));
-  els.pId.textContent = row.id;
   els.pList.textContent = row.list;
   els.pList.title = row.list;
   els.pWhy.textContent = row.setBy + " · " + row.why;
@@ -560,11 +568,12 @@ function renderSessions() {
   setInput(els.sFrom, s.dateFrom || "");
   setInput(els.sTo, s.dateTo || "");
   show(els.sQueryClear, !!s.query);
+  els.sDatesLabel.textContent = s.datesLabel || "";
+  els.sDatesDefault.setAttribute("aria-checked", String(!!s.defaultDates));
+  els.sDatesAll.setAttribute("aria-checked", String(!s.dateFrom && !s.dateTo));
   els.sRefresh.disabled = !!s.refreshing;
-  els.sStampLabel.textContent = s.refreshing ? t("Refreshing…") : s.stamp ? t("Last refreshed") : "";
-  els.sStamp.textContent = s.refreshing ? "" : s.stamp || "";
-  els.sStampLine.classList.toggle("failed", !!s.failed);
-  els.sAuto.setAttribute("aria-checked", String(!!s.auto));
+  const when = s.refreshing ? t("Refreshing…") : s.stamp ? t("Last refreshed") + " " + s.stamp : "";
+  els.sRefresh.title = t("Refresh  F5") + (when ? "\n" + when : "");
   els.sExport.disabled = !(s.shown > 0);
   if (els.sExport.disabled) view.exportOpen = false;
   els.sExportTitle.textContent = s.exportTitle || "";
@@ -603,11 +612,13 @@ function renderSessions() {
 
 function sendFilter(change) {
   const s = view.bridge.sessions || {};
+  // "default" is Last 30 days: Python works the two dates out, so they move
+  // with the day. A date field sends what it holds.
   const next = Object.assign({
     tab: s.tab || "all",
     query: els.sQuery.value,
-    dateFrom: els.sFrom.value,
-    dateTo: els.sTo.value,
+    dateFrom: s.defaultDates ? "default" : s.dateFrom || "",
+    dateTo: s.defaultDates ? "default" : s.dateTo || "",
   }, change || {});
   view.bridge.setSessionsFilter(next.tab, next.query, next.dateFrom, next.dateTo);
 }
@@ -631,6 +642,17 @@ function renderConfirm() {
   }
 }
 
+function closeDates() {
+  view.datesOpen = false;
+  renderPane();
+}
+
+function pickDates(from, to) {
+  closeDates();
+  els.sDates.focus();
+  sendFilter({ dateFrom: from, dateTo: to });
+}
+
 function onDoubleClick(event) {
   const line = event.target.closest("[data-work]");
   if (line) {
@@ -652,7 +674,8 @@ function onKey(event) {
   const bridge = view.bridge;
   const page = bridge.page;
   if (event.key === "Escape") {
-    if (view.exportOpen) { view.exportOpen = false; renderPane(); }
+    if (view.datesOpen) { closeDates(); els.sDates.focus(); }
+    else if (view.exportOpen) { view.exportOpen = false; renderPane(); els.sExport.focus(); }
     else if ((bridge.confirm || {}).key) bridge.answerTakeOver(false);
     else if (page === "sessions" && view.sel) { view.sel = null; renderPane(); }
     else return;
@@ -729,7 +752,10 @@ function detailOrderRow(order) {
   row.appendChild(el("span", "", order.count));
   row.appendChild(el("span", "mono", order.started));
   row.appendChild(el("span", "mono", order.completed));
-  row.appendChild(flagBadges(order.flags));
+  const flags = flagBadges(order.flags);
+  // A skip's reason is free text: it stays on one line and is cut.
+  if (order.kind === "skipped") flags.classList.add("one-line");
+  row.appendChild(flags);
   return row;
 }
 
@@ -748,19 +774,39 @@ function detailItemRow(item) {
   return row;
 }
 
+// The orders the list shows: what the number filter left, within the tab.
+function listedOrders() {
+  const orders = (view.bridge.details || {}).orders || [];
+  return view.dTab === "check" ? orders.filter(function (order) { return order.check; }) : orders;
+}
+
 function renderDetailRows() {
   const d = view.bridge.details || {};
+  // A refresh can take away the last order to check.
+  if (!d.checks) view.dTab = "all";
+  const check = view.dTab === "check";
+  const listed = listedOrders();
+  els.dTabs.forEach(function (tab) {
+    tab.setAttribute("aria-checked", String(tab.dataset.dtab === view.dTab));
+  });
+  els.dTabAll.textContent = d.total || 0;
+  els.dTabCheck.textContent = d.checks || 0;
+  els.dTabCheckButton.disabled = !d.checks;
+  els.dShowing.textContent = (check ? d.showingCheck : d.showing) || "";
   const built = document.createDocumentFragment();
-  (d.orders || []).forEach(function (order) {
+  listed.forEach(function (order) {
     built.appendChild(detailOrderRow(order));
     if (view.dOpen[order.number]) {
       order.items.forEach(function (item) { built.appendChild(detailItemRow(item)); });
     }
   });
   rebuild(els.dRows, built, "[data-dorder]", "dorder");
-  show(els.dNoMatch, !!d.noMatch);
+  const none = !!d.needle && !listed.length;
+  show(els.dNoMatch, none);
   els.dNoMatchQuery.textContent = d.needle || "";
-  slotted(els.dNoMatchText, t("No order number in this session contains “{query}”."), els.dNoMatchQuery);
+  slotted(els.dNoMatchText, check && !d.noMatch
+    ? t("No order to check has “{query}” in its number.")
+    : t("No order number in this session contains “{query}”."), els.dNoMatchQuery);
   show(els.dNone, d.state === "ready" && !d.total);
 }
 
@@ -784,6 +830,8 @@ function renderDetails() {
     }
     view.detailsKey = key;
     view.dOpen = Object.create(null);
+    view.dMore = false;
+    view.dTab = "all";
     els.details.scrollTop = 0;
   }
   if (!key) return;
@@ -792,7 +840,6 @@ function renderDetails() {
   els.dId.textContent = d.id || "";
   els.dChip.replaceChildren(chip(d));
   els.dWhy.textContent = d.setBy + " · " + d.why;
-  els.dWhy.title = els.dWhy.textContent;
   show(els.dReopen, !!d.canReopen);
   els.dExport.disabled = !d.canExport;
   els.dExport.title = ready && !d.canExport ? t("No order data to export") : "";
@@ -814,6 +861,21 @@ function renderDetails() {
     return cell;
   }));
 
+  const summary = d.summary || {};
+  const counts = ready ? summary.counts || [] : [];
+  show(els.dSummary, d.state !== "error");
+  els.dCounts.replaceChildren.apply(els.dCounts, counts.map(function (text, index) {
+    return el("span", index ? "" : "app-strong", text);
+  }));
+  show(els.dCounts, counts.length > 0);
+  els.dMeta.textContent = summary.meta || "";
+  show(els.dMore, ready);
+  els.dMore.textContent = view.dMore ? t("Fewer numbers") : t("More numbers");
+  els.dMore.setAttribute("aria-expanded", String(view.dMore));
+  // With unreadable files the facts are all there is, and the banner points at them.
+  show(els.dFacts, d.state === "error" || (ready && view.dMore));
+  show(els.dCards, view.dMore);
+  show(els.dMetrics, view.dMore);
   show(els.dLoading, d.state === "loading");
   show(els.dReady, ready);
   if (!ready) return;
@@ -838,7 +900,6 @@ function renderDetails() {
 
   setInput(els.dQuery, d.query || "");
   show(els.dQueryClear, !!d.query);
-  els.dShowing.textContent = d.showing || "";
   renderDetailRows();
 }
 
@@ -872,10 +933,11 @@ const ACTIONS = {
   refreshSessions: function (bridge) { bridge.refreshSessions(); },
   clearSessionsFilter: function (bridge) { bridge.clearSessionsFilter(); },
   clearQuery: function () { els.sQuery.value = ""; sendFilter(); els.sQuery.focus(); },
-  toggleAuto: function (bridge) {
-    bridge.setAutoRefresh(els.sAuto.getAttribute("aria-checked") !== "true");
-  },
   toggleExport: function () { view.exportOpen = !view.exportOpen; renderPane(); },
+  toggleDates: function () { view.datesOpen = !view.datesOpen; renderPane(); },
+  datesDefault: function () { pickDates("default", "default"); },
+  datesAll: function () { pickDates("", ""); },
+  toggleNumbers: function () { view.dMore = !view.dMore; renderDetails(); },
   exportCsv: function (bridge) { view.exportOpen = false; renderPane(); bridge.exportSessions("csv"); },
   exportXlsx: function (bridge) { view.exportOpen = false; renderPane(); bridge.exportSessions("xlsx"); },
   closeDetails: function (bridge) { bridge.closeDetails(); },
@@ -883,8 +945,14 @@ const ACTIONS = {
   reopenList: function (bridge) { bridge.reopenList(); },
   exportDetails: function (bridge) { bridge.exportDetails(); },
   clearDetailsFilter: function (bridge) { els.dQuery.value = ""; bridge.setDetailsFilter(""); },
-  expandAll: function (bridge) {
-    ((bridge.details || {}).orders || []).forEach(function (order) {
+  clearDetailsAll: function (bridge) {
+    view.dTab = "all";
+    els.dQuery.value = "";
+    bridge.setDetailsFilter("");
+    renderDetailRows();
+  },
+  expandAll: function () {
+    listedOrders().forEach(function (order) {
       if (order.items.length) view.dOpen[order.number] = true;
     });
     renderDetailRows();
@@ -898,11 +966,12 @@ const ACTIONS = {
 };
 
 function onClick(event) {
-  // A click anywhere but the Export button and its menu closes the menu.
-  if (view.exportOpen && !event.target.closest(".menu-anchor")) {
+  // A click anywhere but a menu's own button and panel closes it.
+  if (view.exportOpen && !event.target.closest("#s-export-anchor")) {
     view.exportOpen = false;
     renderPane();
   }
+  if (view.datesOpen && !event.target.closest("#s-dates-anchor")) closeDates();
   const action = event.target.closest("[data-action]");
   if (action) {
     if (!action.disabled) ACTIONS[action.dataset.action](view.bridge, action);
@@ -921,6 +990,12 @@ function onClick(event) {
   const opened = event.target.closest("[data-dorder]");
   if (opened) {
     toggleDetailOrder(opened.dataset.dorder);
+    return;
+  }
+  const dtab = event.target.closest("[data-dtab]");
+  if (dtab) {
+    view.dTab = dtab.dataset.dtab;
+    renderDetailRows();
     return;
   }
   const tab = event.target.closest("[data-tab]");
@@ -965,18 +1040,21 @@ const IDS = {
   sFailedCause: "s-failed-cause", sFailedFromLine: "s-failed-from-line",
   sFailedFrom: "s-failed-from",
   sTabs: "s-tabs", sQuery: "s-query", sQueryClear: "s-query-clear", sFrom: "s-from",
-  sTo: "s-to", sRefresh: "s-refresh", sStampLine: "s-stamp-line",
-  sStampLabel: "s-stamp-label", sStamp: "s-stamp", sAuto: "s-auto",
+  sTo: "s-to", sRefresh: "s-refresh", sDates: "s-dates", sDatesLabel: "s-dates-label",
+  sDatesMenu: "s-dates-menu", sDatesDefault: "s-dates-default", sDatesAll: "s-dates-all",
   sExport: "s-export", sExportMenu: "s-export-menu", sExportTitle: "s-export-title",
   sMain: "s-main", sLoading: "s-loading", sSkeleton: "s-skeleton", sRows: "s-rows",
   sNoMatch: "s-no-match", sNoMatchText: "s-no-match-text", sEmpty: "s-empty",
   sCount: "s-count", sPane: "s-pane",
-  pChip: "p-chip", pId: "p-id", pList: "p-list", pWhy: "p-why", pOrders: "p-orders",
+  pChip: "p-chip", pList: "p-list", pWhy: "p-why", pOrders: "p-orders",
   pFill: "p-fill", pOrdersNote: "p-orders-note", pFacts: "p-facts", pNote: "p-note",
   pNoteText: "p-note-text", pAction: "p-action", pDetails: "p-details",
   dId: "d-id", dChip: "d-chip", dWhy: "d-why", dExport: "d-export", dReopen: "d-reopen",
   dError: "d-error", dErrorPath: "d-error-path", dErrorCause: "d-error-cause",
   dLive: "d-live", dLivePc: "d-live-pc", dLiveStamp: "d-live-stamp",
+  dSummary: "d-summary", dCounts: "d-counts", dMeta: "d-meta", dMore: "d-more",
+  dMetrics: "d-metrics", dTabAll: "d-tab-all", dTabCheck: "d-tab-check",
+  dTabCheckButton: "d-tab-check-button",
   dFacts: "d-facts", dLoading: "d-loading", dReady: "d-ready", dCards: "d-cards",
   dMetricsNote: "d-metrics-note", dGroups: "d-groups", dQuery: "d-query",
   dQueryClear: "d-query-clear", dShowing: "d-showing", dRows: "d-rows",
@@ -998,11 +1076,12 @@ new QWebChannel(qt.webChannelTransport, function (channel) {
   });
   els.stepBars = Array.from(document.querySelectorAll(".app-step-bar"));
   els.sortHeads = Array.from(document.querySelectorAll("[role=columnheader]"));
+  els.dTabs = Array.from(document.querySelectorAll("[data-dtab]"));
   // 7e's skeleton: twelve still rows, built once.
   for (let index = 0; index < 12; index += 1) {
     const row = el("div", "tbl-row app-skel");
-    for (let cell = 0; cell < 5; cell += 1) {
-      const holder = el("span");
+    for (let cell = 0; cell < 4; cell += 1) {
+      const holder = el("span", cell === 3 ? "app-s-wide" : "");
       holder.appendChild(el("span", "app-skel-bar"));
       row.appendChild(holder);
     }
@@ -1031,8 +1110,9 @@ new QWebChannel(qt.webChannelTransport, function (channel) {
   renderDetails();
   els.dQuery.addEventListener("input", function () { bridge.setDetailsFilter(els.dQuery.value); });
   els.sQuery.addEventListener("input", function () { sendFilter(); });
-  els.sFrom.addEventListener("change", function () { sendFilter(); });
-  els.sTo.addEventListener("change", function () { sendFilter(); });
+  const dated = function () { sendFilter({ dateFrom: els.sFrom.value, dateTo: els.sTo.value }); };
+  els.sFrom.addEventListener("change", dated);
+  els.sTo.addEventListener("change", dated);
   els.root.addEventListener("dblclick", onDoubleClick);
   document.addEventListener("keydown", onKey);
   els.root.addEventListener("click", onClick);

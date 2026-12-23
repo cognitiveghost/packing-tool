@@ -283,66 +283,37 @@
 .app-clear:hover { background: var(--hover); }
 .app-clear:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 
-.app-s-dates {
-  flex: none;
-  display: flex;
-  align-items: center;
+/* The dates button's menu: the two ranges, then the two date fields. */
+.app-s-menu { left: auto; right: 0; min-width: 240px; }
+.app-s-menu [role="menuitemradio"][aria-checked="true"] { background: var(--selection-bg); font-weight: 700; }
+.app-s-dates { display: flex; flex-direction: column; gap: 8px; padding: 4px 12px 8px; }
+.app-s-dates label { display: flex; align-items: center; gap: 12px; }
+.app-s-dates label > span { flex: 1; color: var(--text-secondary); }
+.app-s-dates input {
   height: var(--control-height);
-  border: 1px solid var(--border-strong);
+  padding: 0 8px;
+  border: 1px solid var(--border);
   border-radius: var(--kit-radius);
   background: var(--surface);
-  white-space: nowrap;
-}
-.app-s-dates label { display: flex; align-items: baseline; gap: 6px; padding: 0 8px; }
-.app-s-dates label > span { font-size: var(--type-caption-size); color: var(--text-secondary); }
-.app-s-dates input {
-  padding: 0;
-  border: 0;
-  outline: 0;
-  background: transparent;
+  color: var(--text);
   /* The platform's own date control, drawn for the app's theme. */
   color-scheme: var(--color-scheme);
 }
-/* With the rail open the page is 1166px wide: the From and To captions give
-   way before the toolbar can (the box keeps its title, "Date range"). */
-
-/* Chromium leaves 24px between the date and its picker button: the toolbar
-   needs that width at 1366px. */
-.app-s-dates input::-webkit-calendar-picker-indicator { margin-inline-start: 2px; }
-.app-s-dates label:focus-within {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: -2px;
-  border-radius: var(--kit-radius);
-}
-.app-s-dates-rule { width: 1px; height: 24px; background: var(--border); }
-
-/* Wraps onto a second row in a long language (the stamp and export go together), so nothing is pushed off the window. */
-.app-s-stamp {
-  flex: none;
-  margin-left: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  font-size: var(--type-caption-size);
-  color: var(--text-secondary);
-  white-space: nowrap;
-}
-.app-s-stamp-line.failed { color: var(--status-danger); font-weight: 700; }
-.app-s-auto { display: flex; align-items: center; gap: 6px; cursor: pointer; }
-.app-s-menu { left: auto; right: 0; min-width: 240px; }
+.app-s-dates input:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 
 .app-s-main { flex: 1; min-height: 0; display: flex; gap: 16px; }
 
 .app-s-list {
-  --tbl-cols: 170px 150px 64px minmax(0, 1fr) 150px 76px 270px;
+  --tbl-cols: 190px minmax(0, 1.4fr) 200px minmax(270px, 1fr);
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
 }
-/* With the pane open, Items and Last touched fold into it. */
-.app-s-main.pane-open .app-s-list { --tbl-cols: 180px 150px 64px minmax(0, 1fr) 170px; }
+/* With the pane open, Last touched folds into it. Status holds the longest
+   Bulgarian chip. */
+.app-s-main.pane-open .app-s-list { --tbl-cols: 190px minmax(0, 1fr) 170px; }
 .app-s-main.pane-open .app-s-wide { display: none; }
 .app-s-list > .tbl-head { padding: 0 12px; overflow: hidden; scrollbar-gutter: stable; }
 .app-s-list > .tbl-head > span { padding: 0 8px; }
@@ -369,10 +340,11 @@
   background: var(--selection-bg);
 }
 .app-srow:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.app-s-id { font-weight: 700; white-space: nowrap; }
-.app-s-age { color: var(--text-secondary); white-space: nowrap; }
+/* A long name gets the ellipsis; the session id is never cut. */
+.app-s-packing { display: flex; align-items: baseline; gap: 10px; }
+.app-s-name { flex: 0 1 auto; min-width: 0; font-weight: 700; }
+.app-s-id { flex: none; white-space: nowrap; color: var(--text-secondary); }
 .app-s-orders { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
-.app-s-items.none { color: var(--text-disabled); }
 .app-s-touched { color: var(--text-secondary); }
 
 .app-bar {
@@ -385,7 +357,6 @@
 }
 .app-bar-fill { display: block; height: 100%; background: var(--text-secondary); }
 .app-bar-fill.success { background: var(--status-success-dot); }
-.app-bar-fill.danger { background: var(--status-danger-dot); }
 
 /* 7e: one line of status over still skeleton rows. */
 .app-s-loading {
@@ -408,8 +379,7 @@
   border-radius: 5px;
   background: var(--border);
 }
-.app-skel > span:nth-child(2) .app-skel-bar { width: 110px; }
-.app-skel > span:nth-child(3) .app-skel-bar { width: 30px; }
+.app-skel > span:nth-child(2) .app-skel-bar { width: 220px; }
 .app-skel > span:nth-child(4) .app-skel-bar { width: 140px; }
 
 .app-s-foot {
@@ -429,7 +399,9 @@
 
 /* --- the pane ------------------------------------------------------------ */
 
-.app-s-pane { flex: none; width: 360px; display: flex; flex-direction: column; overflow-y: auto; }
+/* The head and the foot stay; only the facts between them scroll, so the
+   actions are always on screen. */
+.app-s-pane { flex: none; width: 360px; display: flex; flex-direction: column; overflow: hidden; }
 .app-p-head {
   flex: none;
   display: flex;
@@ -440,7 +412,6 @@
 }
 .app-p-top { display: flex; align-items: center; gap: 8px; }
 .app-p-close { width: 44px; height: 44px; border-radius: var(--kit-radius); }
-.app-p-id { font-size: var(--type-display-size); font-weight: 700; }
 .app-p-list {
   font-size: var(--type-heading-size);
   font-weight: 700;
@@ -450,13 +421,15 @@
 }
 .app-p-why { font-size: var(--type-caption-size); color: var(--text-secondary); }
 .app-p-body {
-  flex: 1 0 auto;
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   padding: 8px 20px;
-  overflow: visible;
+  overflow: auto;
 }
 .app-p-orders {
+  flex: none;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -468,6 +441,7 @@
 .app-p-track { height: 8px; border-radius: 4px; }
 .app-p-note { font-size: var(--type-caption-size); color: var(--text-secondary); }
 .app-p-fact {
+  flex: none;
   display: flex;
   align-items: baseline;
   gap: 12px;
@@ -506,7 +480,6 @@
 }
 .app-p-warn.warn { background: var(--status-warning-bg); color: var(--status-warning); }
 .app-p-warn > .glyph { width: 16px; height: 16px; margin-top: 1px; }
-.app-p-hint { font-size: var(--type-caption-size); color: var(--text-secondary); text-align: center; }
 
 /* --- 7c: the take-over question ------------------------------------------ */
 
@@ -530,7 +503,9 @@
 }
 .app-details > * { flex: none; }
 
-.app-d-top { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.app-d-top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; }
+/* The buttons stay on the right of the id and its chip. */
+#d-chip { margin-right: auto; }
 .app-d-top .btn > .glyph { width: 18px; height: 18px; }
 .app-d-id {
   padding-left: 4px;
@@ -538,9 +513,10 @@
   font-weight: 700;
   white-space: nowrap;
 }
+/* Its own line under the head, so the sentence is never cut. */
 .app-d-why {
-  flex: 1;
-  min-width: 0;
+  order: 1;
+  flex: 0 0 100%;
   font-size: var(--type-caption-size);
   color: var(--text-secondary);
 }
@@ -576,6 +552,12 @@
   overflow-wrap: anywhere;
 }
 
+/* The three numbers that matter and one line of facts; the rest is behind
+   "More numbers". */
+.app-d-summary { display: flex; align-items: center; gap: 16px; padding: 0 4px; }
+.app-d-summary-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.app-d-counts { display: flex; flex-wrap: wrap; column-gap: 16px; font-size: var(--type-heading-size); }
+
 .app-d-reading { padding: 0 4px; color: var(--text-secondary); }
 .app-d-ready { display: flex; flex-direction: column; gap: 16px; }
 
@@ -587,28 +569,30 @@
 
 .app-d-metrics { display: flex; flex-direction: column; }
 .app-d-metrics-title { display: flex; align-items: baseline; gap: 12px; padding: 12px 20px 0; }
-.app-d-groups { display: flex; padding: 8px 0 16px; }
+/* A group that does not fit goes to a second row: the type is never shrunk. */
+.app-d-groups { display: flex; flex-wrap: wrap; row-gap: 16px; padding: 8px 0 16px; overflow: hidden; }
 .app-d-group {
-  min-width: 0;
+  min-width: min-content;
   display: flex;
   flex-direction: column;
   gap: 8px;
   padding: 4px 20px;
+  /* The divider of a group that starts a row falls outside the card. */
+  margin-left: -1px;
   border-left: 1px solid var(--border);
 }
-.app-d-group:first-child { border-left: 0; }
-.app-d-group.n2 { flex: 2 1 0; }
-.app-d-group.n3 { flex: 3 1 0; }
-.app-d-group.n4 { flex: 4 1 0; }
+.app-d-group.n2 { flex: 2 1 auto; }
+.app-d-group.n3 { flex: 3 1 auto; }
+.app-d-group.n4 { flex: 4 1 auto; }
 .app-d-group-title {
   font-size: var(--type-caption-size);
   font-weight: 700;
   color: var(--text-secondary);
 }
 .app-d-tiles { display: grid; gap: 16px; }
-.app-d-group.n2 .app-d-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.app-d-group.n3 .app-d-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.app-d-group.n4 .app-d-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.app-d-group.n2 .app-d-tiles { grid-template-columns: repeat(2, minmax(min-content, 1fr)); }
+.app-d-group.n3 .app-d-tiles { grid-template-columns: repeat(3, minmax(min-content, 1fr)); }
+.app-d-group.n4 .app-d-tiles { grid-template-columns: repeat(4, minmax(min-content, 1fr)); }
 .app-d-tile { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .app-d-tile-value {
   font-size: var(--type-display-size);
@@ -619,7 +603,6 @@
 .app-d-tile-label {
   font-size: var(--type-caption-size);
   color: var(--text-secondary);
-  overflow-wrap: anywhere;
 }
 /* 8c: one sentence where Order time and Item time would be. */
 .app-d-notiming {
@@ -635,7 +618,7 @@
 .app-d-notiming-note { font-size: var(--type-caption-size); color: var(--text-secondary); }
 
 .app-d-orders {
-  --tbl-cols: minmax(0, 1fr) 150px 140px 150px 120px minmax(0, 1.25fr);
+  --tbl-cols: minmax(0, 1.2fr) 136px 108px 140px 100px minmax(0, 1.35fr);
   display: flex;
   flex-direction: column;
 }
@@ -653,7 +636,6 @@
 
 .app-dorder {
   width: 100%;
-  height: 44px;
   border: 0;
   border-bottom: 1px solid var(--border-subtle);
   background: transparent;
@@ -663,7 +645,7 @@ button.app-dorder { cursor: pointer; }
 .app-dorder[aria-expanded="true"] { background: var(--surface-raised); }
 .app-dorder:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .app-d-nochev { flex: none; width: 20px; }
-.app-ditem { min-height: 40px; height: 40px; background: var(--surface-raised); }
+.app-ditem { min-height: 40px; background: var(--surface-raised); }
 .app-ditem-first {
   min-width: 0;
   display: flex;
@@ -674,7 +656,8 @@ button.app-dorder { cursor: pointer; }
 .app-ditem-wide { grid-column: span 2; }
 .app-ditem-sku { white-space: nowrap; }
 .app-ditem-name { color: var(--text-secondary); }
-.app-flags { display: flex; gap: 6px; overflow: hidden; }
+/* Flags wrap onto a second line, and the row grows. */
+.app-flags { min-width: 0; display: flex; flex-wrap: wrap; gap: 4px 6px; padding: 6px 0; }
 .app-flag {
   flex: none;
   height: 24px;
@@ -682,7 +665,9 @@ button.app-dorder { cursor: pointer; }
   border-radius: 12px;
   font-size: var(--type-caption-size);
 }
-.app-flag:last-child { flex: 0 1 auto; min-width: 0; }
+.app-flags.one-line { flex-wrap: nowrap; }
+/* A skip's free-text reason is still cut to the column. */
+.app-flag:last-child { flex: 0 1 auto; min-width: 0; max-width: 100%; }
 .app-flag-text { padding-right: 0; }
 .app-d-no-match { padding: 48px 24px; }
 .app-d-none { padding: 24px; text-align: center; color: var(--text-secondary); }
