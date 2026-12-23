@@ -57,6 +57,7 @@ from gui.sessions_payload import session_key
 from gui.setup_pages import SetupPages
 from gui.setup_payload import order_choices, quick_payload
 from gui.theme import apply_theme, current_tokens
+from gui.work_list import WorkList
 from gui.workers import SessionEndWorker, SessionStartWorker
 from packing_tool import APP_NAME, __version__
 from packing_tool.atomic_file import atomic_path
@@ -416,7 +417,6 @@ class MainWindow(QMainWindow):
         # below already makes.
         self.session_tabs = AppPages()
         pages = self.session_tabs.bridge
-        pages.openSessionRequested.connect(lambda: self.open_session_browser())
         pages.startPackingRequested.connect(lambda: self.switch_to_packer_mode())
         pages.endSessionRequested.connect(lambda: self.end_session())
         pages.clearFilterRequested.connect(lambda: self.search_input.clear())
@@ -447,6 +447,33 @@ class MainWindow(QMainWindow):
         self.sessions.resumeRequested.connect(
             lambda info: self._handle_resume_session_from_browser(info)
         )
+        # The Packing page's work list (no list open). Its Start and Continue
+        # go down the same two paths as Sessions'.
+        self.work_list = WorkList(
+            pages,
+            self.registry_manager,
+            self.lock_manager,
+            can_read=lambda: (
+                self.logic is None
+                and not self._starting
+                and self._connection_state != "down"
+            ),
+            is_showing=lambda: (
+                self._shell_showing()
+                and self.session_tabs.currentIndex() == PAGE_PACKING
+            ),
+            worker_id=lambda: self.current_worker_id,
+            toast=lambda message: self._toast(message, role="info"),
+            parent=self,
+        )
+        self.work_list.startRequested.connect(
+            lambda info: self._handle_start_packing_from_browser(info)
+        )
+        self.work_list.resumeRequested.connect(
+            lambda info: self._handle_resume_session_from_browser(info)
+        )
+        self.work_list.serverUnreachable.connect(lambda: self.check_connection())
+
         self.sessions.showPackingRequested.connect(
             lambda: self.session_tabs.setCurrentIndex(PAGE_PACKING)
         )
@@ -569,7 +596,11 @@ class MainWindow(QMainWindow):
 
     def _show_named_page(self, name: str):
         """The document asks for a page by the name the bridge uses."""
-        index = {"packing": PAGE_PACKING, "statistics": PAGE_STATISTICS}.get(name)
+        index = {
+            "packing": PAGE_PACKING,
+            "statistics": PAGE_STATISTICS,
+            "sessions": PAGE_BROWSER,
+        }.get(name)
         if index is not None:
             self.session_tabs.setCurrentIndex(index)
 
@@ -577,6 +608,8 @@ class MainWindow(QMainWindow):
         if index == PAGE_BROWSER:
             # What Sessions shows should be now, not when it was last looked at.
             self.sessions.page_shown()
+        elif index == PAGE_PACKING:
+            self.work_list.refresh()
 
     def _switch_theme(self, name: str):
         """Light or Dark, from the sidebar's segment or its collapsed toggle.
@@ -782,6 +815,7 @@ class MainWindow(QMainWindow):
         self._push_pages()
         self.session_tabs.bridge.set_covered(False)
         self.stacked_widget.setCurrentWidget(self.session_widget)
+        self.work_list.refresh()  # the rows may be as old as the setup visit
 
     def switch_worker(self) -> None:
         """The sidebar's Switch worker…"""
@@ -852,8 +886,10 @@ class MainWindow(QMainWindow):
 
             self.client_combo.setEnabled(True)
 
+            names = []
             for client_id in clients:
                 config = self.profile_manager.load_client_config(client_id)
+                names.append((client_id, str((config or {}).get("client_name") or client_id)))
                 if config:
                     display_name = (
                         f"{config.get('client_name', client_id)} ({client_id})"
@@ -874,6 +910,8 @@ class MainWindow(QMainWindow):
             logger.info(f"Client at startup: {self.client_combo.currentData()}")
 
             logger.info(f"Loaded {len(clients)} clients")
+            self.work_list.set_clients(names)
+            self.work_list.refresh()
 
         except Exception as e:
             logger.exception("Error loading clients")
@@ -1036,6 +1074,7 @@ class MainWindow(QMainWindow):
         self._banner_row.setVisible(down)
         self.command_bar.set_server_reachable(not down)
         self._sync_shell()
+        self.work_list.set_server_down(down)
 
     def _open_connection_settings(self):
         """Open the Server Connection settings dialog."""
@@ -1184,6 +1223,8 @@ class MainWindow(QMainWindow):
     def _close_failure(self):
         if self.session_tabs.bridge.session.get("state") == "failed":
             self.session_tabs.bridge.set_session(session_payload())
+            # Another PC may have the list now: the rows should say so.
+            self.work_list.refresh()
 
     def _cleanup_failed_session_start(self):
         """
@@ -1311,7 +1352,11 @@ class MainWindow(QMainWindow):
                 except Exception as e:
                     logger.warning(f"Failed to release lock: {e}")
 
-            # 4. Stop the Sessions timer and let its workers end
+            # 4. Stop the work list and the Sessions timer; let their workers end
+            try:
+                self.work_list.shutdown()
+            except Exception as e:
+                logger.warning(f"Failed to stop the work list: {e}")
             try:
                 self.sessions.shutdown()
             except Exception as e:
@@ -2070,6 +2115,8 @@ class MainWindow(QMainWindow):
         if self.packer_mode_widget:
             self.packer_mode_widget.reset_for_new_session()
 
+        self.work_list.refresh()
+
         # Return user to session view (avoids leaving a blank packer mode screen)
         if hasattr(self, "stacked_widget") and hasattr(self, "session_widget"):
             if self._setup_showing():
@@ -2805,6 +2852,9 @@ class MainWindow(QMainWindow):
                 return
             logger.info(f"Work directory created: {work_dir}")
 
+        # The switch to Packing and to the client may have begun a read.
+        self.work_list.stop()
+
         # The start's own toast says what loaded; a failure is frame 3c.
         started = self.start_shopify_packing_session(
             packing_list_path=packing_list_path,
@@ -2907,7 +2957,7 @@ class MainWindow(QMainWindow):
                 False,
                 _(
                     "{pc} stopped responding while this list was open there. "
-                    "Resume it from Sessions to take it over.",
+                    "Close this message and open the list again to take it over.",
                     pc=pc,
                 ),
                 None,

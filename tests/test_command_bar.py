@@ -59,10 +59,11 @@ def test_the_client_selector_is_250_wide_with_a_placeholder(bar):
     assert bar.client_combo.placeholderText() == "Choose a client"
 
 
-def test_no_session_offers_open_session_as_the_one_primary(bar):
+def test_with_no_session_the_work_list_holds_the_primary(bar):
     bar.set_page("packing")
     bar.set_session(None)
-    assert _shown_primaries(bar) == ["Open session"]
+    assert _shown_primaries(bar) == []
+    assert not bar.open_session_button.isHidden()
     assert bar.session_label.isHidden()
     assert not bar.filter_input.isEnabled()
     assert bar.end_session_button.isHidden() and bar.start_packing_button.isHidden()

@@ -351,9 +351,9 @@ class AppBridge(PageBridge):
     sessionsChanged = Signal()
     detailsChanged = Signal()
     confirmChanged = Signal()
+    workChanged = Signal()
     # Python-facing. The page reports through the slots below and never
     # connects to these.
-    openSessionRequested = Signal()
     startPackingRequested = Signal()
     endSessionRequested = Signal()
     retryStartRequested = Signal()
@@ -374,6 +374,8 @@ class AppBridge(PageBridge):
     exportDetailsRequested = Signal()
     reopenListRequested = Signal()
     takeOverAnswered = Signal(bool)
+    workActionRequested = Signal(str)  # a work list row's key
+    refreshWorkRequested = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -386,6 +388,7 @@ class AppBridge(PageBridge):
         self._sessions: dict = {}
         self._details: dict = {}
         self._confirm: dict = {}
+        self._work: dict = {}
 
     # --- out: Python -> JS -------------------------------------------------
 
@@ -434,11 +437,20 @@ class AppBridge(PageBridge):
 
     confirm = Property("QVariantMap", _get_confirm, notify=confirmChanged)
 
+    def _get_work(self) -> dict:
+        return self._work
+
+    work = Property("QVariantMap", _get_work, notify=workChanged)
+
     # --- in: JS -> Python --------------------------------------------------
 
+    @Slot(str)
+    def workAction(self, key) -> None:
+        self.workActionRequested.emit(str(key))
+
     @Slot()
-    def openSession(self) -> None:
-        self.openSessionRequested.emit()
+    def refreshWork(self) -> None:
+        self.refreshWorkRequested.emit()
 
     @Slot()
     def startPacking(self) -> None:
@@ -567,6 +579,12 @@ class AppBridge(PageBridge):
         if payload != self._sessions:
             self._sessions = payload
             self.sessionsChanged.emit()
+
+    def set_work(self, payload: dict) -> None:
+        payload = dict(payload or {})
+        if payload != self._work:
+            self._work = payload
+            self.workChanged.emit()
 
     def set_details(self, payload: dict) -> None:
         payload = dict(payload or {})

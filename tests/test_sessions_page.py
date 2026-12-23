@@ -634,3 +634,12 @@ def test_an_export_that_fails_says_so_in_a_dialog(made, tmp_path, monkeypatch):
     made.bridge.exportSessions("csv")
     assert boxes == ["Export Failed"]
     assert made.toasts == []
+
+
+def test_closing_waits_for_a_read_of_a_client_since_left(made):
+    made.page.load_client("TEST")
+    first = made.page._refresh_worker
+    made.page.load_client("OTHER")
+    assert made.page._refresh_worker is not first
+    made.page.wait()
+    assert first.isFinished()

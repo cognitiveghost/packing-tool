@@ -8,6 +8,7 @@ every time is shown in `now`'s timezone.
 Spec: docs/superpowers/specs/2026-10-08-ui-refresh-phase4-sessions-design.md
 """
 
+from collections import Counter
 from datetime import date, datetime, timedelta
 from typing import Any
 
@@ -910,3 +911,156 @@ def details_payload(
         "needle": typed,
     })
     return payload
+
+
+# --- the Packing page's work list (no list open) ------------------------------
+
+WORK_DAYS = 14
+# (key, label, the statuses it holds)
+_WORK_GROUPS = (
+    ("continue", N_("Continue"), ("paused", "incomplete", "stale", "abandoned")),
+    ("waiting", N_("Waiting"), ("not_started",)),
+    ("busy", N_("Being packed"), ("in_progress",)),
+)
+
+
+def work_key(client_id: str, entry: dict) -> str:
+    """Two clients can have the same session id and list name on one day."""
+    return f"{client_id}|{session_key(entry)}"
+
+
+def work_group(entry: dict) -> str:
+    """Which group of the work list the entry belongs to; "" for none."""
+    if is_fully_packed(entry):
+        return ""
+    status = entry.get("status", "")
+    if status != "not_started" and not (entry.get("work_dir") and entry.get("session_path")):
+        return ""  # nothing on disk to continue
+    return next((key for key, _label, held in _WORK_GROUPS if status in held), "")
+
+
+def work_is_recent(entry: dict, now: datetime) -> bool:
+    """Made or touched in the last WORK_DAYS. No readable time counts as recent."""
+    stamps = (_at(entry.get(k), now) for k in ("last_updated", "started_at", "created_at"))
+    latest = max((at.date() for at in stamps if at), default=None)
+    return latest is None or latest >= now.date() - timedelta(days=WORK_DAYS)
+
+
+def _work_when(entry: dict, group: str, now: datetime, worker_id: str) -> str:
+    status = entry.get("status", "")
+    worker = _worker(entry)
+    pc = entry.get("pc_name") or ""
+    if group == "busy":
+        return ", ".join(part for part in (worker, pc) if part)
+    if group == "waiting":
+        made = _at(entry.get("created_at"), now)
+        if made is None:
+            return ""
+        days = (now.date() - made.date()).days
+        if days <= 0:
+            return _("Ready since {time}", time=f"{made:%H:%M}")
+        if days == 1:
+            return _("Left from yesterday")
+        return _("Ready since {time}", time=_day(made))
+    at = _at(entry.get("last_updated") or entry.get("started_at"), now)
+    if status == "abandoned":
+        if at is None:
+            return ""
+        days = max(int((now - at).total_seconds() // 86400), 1)
+        return _n("Not touched for {n} day", "Not touched for {n} days", days)
+    if at is None:
+        return ""
+    time = _clock(at, now)
+    if status == "stale":
+        return _("{pc} stopped responding, {time}", pc=pc or _("Another PC"), time=time)
+    if worker_id and entry.get("worker_id") == worker_id:
+        return _("You paused it, {time}", time=time)
+    if worker:
+        return _("Paused by {worker}, {time}", worker=worker, time=time)
+    return _("Paused, {time}", time=time)
+
+
+def _work_row(client_id: str, name: str, entry: dict, group: str,
+              now: datetime, worker_id: str, server_down: bool) -> dict:
+    total = _count(entry.get("total_orders"))
+    if group == "waiting":
+        count = _n("{n} order", "{n} orders", total)
+    else:
+        left = max(total - _count(entry.get("completed_orders")), 0)
+        count = _("{left} of {total} left", left=left, total=total)
+    if group == "busy":
+        action = ""
+    elif group == "waiting":
+        action = _("Start")
+    elif entry.get("status") == "stale":
+        action = _("Take over…")
+    else:
+        action = _("Continue")
+    return {
+        "key": work_key(client_id, entry),
+        "client": name,
+        "list": str(entry.get("packing_list_name", "")),
+        "count": count,
+        "when": _work_when(entry, group, now, worker_id),
+        "action": action,
+        "enabled": bool(action) and not server_down,
+        "primary": False,
+    }
+
+
+def work_payload(
+    clients: list[tuple[str, str]],
+    entries: dict[str, list[dict]],
+    *,
+    now: datetime | None = None,
+    worker_id: str = "",
+    hidden: dict[str, set] | None = None,
+    failed: set | None = None,
+    loading: bool = False,
+    server_down: bool = False,
+) -> dict[str, Any]:
+    """The work list. `clients` is (id, name); `entries` and `hidden` (session
+    ids not to show) are by client id. `loading` is true until every client has
+    answered once: until then nothing says there is nothing to pack."""
+    now = _now(now)
+    hidden = hidden or {}
+    failed = failed or set()
+    groups: dict[str, list] = {key: [] for key, _label, _held in _WORK_GROUPS}
+    older = 0
+    for client_id, name in clients:
+        for entry in entries.get(client_id, []):
+            group = work_group(entry)
+            if not group or str(entry.get("session_id", "")) in hidden.get(client_id, ()):
+                continue
+            if not work_is_recent(entry, now):
+                older += 1
+                continue
+            at = _at(_started(entry), now)
+            row = _work_row(client_id, name, entry, group, now, worker_id, server_down)
+            groups[group].append(((at.timestamp() if at else 0.0, name, row["list"]), row))
+
+    shown = []
+    for key, label, _held in _WORK_GROUPS:
+        rows = [row for _order, row in sorted(groups[key], key=lambda pair: pair[0])]
+        if rows:
+            shown.append({"key": key, "label": _(label), "rows": rows})
+    # Lists a client names the same every day: the session id tells them apart.
+    rows = [row for group in shown for row in group["rows"]]
+    names = Counter((row["client"], row["list"]) for row in rows)
+    for row in rows:
+        if names[row["client"], row["list"]] > 1:
+            row["list"] = f"{row['list']} · {row['key'].split('|')[1]}"
+    # One primary: the first button on the page.
+    first = next((row for group in shown for row in group["rows"] if row["enabled"]), None)
+    if first:
+        first["primary"] = True
+    errors = [_("{client}: could not be read", client=name)
+              for client_id, name in clients if client_id in failed]
+    return {
+        "groups": shown,
+        "failed": errors,
+        "loading": loading and not shown,
+        "empty": not (shown or errors or loading),
+        "older": _n("{n} older list is in Sessions",
+                    "{n} older lists are in Sessions", older) if older else "",
+    }

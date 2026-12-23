@@ -29,8 +29,9 @@ import logging
 import os
 import re
 import time
+from collections.abc import Callable
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 from packing_tool.session_lock_manager import SessionLockManager
@@ -55,6 +56,22 @@ ABANDONED_SECONDS = 86400  # 24 hours
 # A read inside a locked update is retried before it gives up (AUDIT-02-5)
 REGISTRY_READ_ATTEMPTS = 3
 REGISTRY_READ_RETRY_SECONDS = 0.2
+
+
+# Fulfilment names a session folder by the day it was made: 2026-12-23_1.
+_SESSION_FOLDER = re.compile(r"^(\d{4}-\d{2}-\d{2})_\d+$")
+
+
+def _older_than(folder: str, since: date) -> bool:
+    """True when the folder's name says it was made before `since`. A name
+    that says nothing is not older: it gets scanned."""
+    match = _SESSION_FOLDER.match(folder)
+    if not match:
+        return False
+    try:
+        return date.fromisoformat(match.group(1)) < since
+    except ValueError:
+        return False
 
 
 def _keep_paths_local(node, client_dir: Path) -> None:
@@ -208,7 +225,7 @@ class SessionRegistryManager:
     #  First-run migration                                                 #
     # ------------------------------------------------------------------ #
 
-    def ensure_registry(self, client_id: str) -> bool:
+    def ensure_registry(self, client_id: str, stop: Callable[[], bool] | None = None) -> bool:
         """
         If no registry file exists for client, build it from a directory scan.
 
@@ -224,7 +241,9 @@ class SessionRegistryManager:
             f"No registry for client {client_id} — building from directory scan..."
         )
         try:
-            registry = self.build_from_scan(client_id)  # slow: kept outside the lock
+            registry = self.build_from_scan(client_id, stop)  # slow: kept outside the lock
+            if stop is not None and stop():
+                return False  # half a scan is never written
             with self._locked(client_id):
                 if self.registry_exists(client_id):  # another PC finished first
                     return True
@@ -235,7 +254,7 @@ class SessionRegistryManager:
             )
             return False
 
-    def build_from_scan(self, client_id: str) -> dict:
+    def build_from_scan(self, client_id: str, stop: Callable[[], bool] | None = None) -> dict:
         """
         Walk the Sessions/CLIENT_{id}/ directory tree and build a registry.
 
@@ -253,6 +272,8 @@ class SessionRegistryManager:
         session_count = 0
         try:
             for entry in os.scandir(client_dir):
+                if stop is not None and stop():
+                    break
                 if not entry.is_dir():
                     continue
                 if entry.name.startswith(".") or entry.name == self.REGISTRY_FILENAME:
@@ -760,30 +781,51 @@ class SessionRegistryManager:
     #  Incremental available-list discovery                               #
     # ------------------------------------------------------------------ #
 
-    def refresh_available_lists(self, client_id: str) -> int:
+    def refresh_available_lists(
+        self,
+        client_id: str,
+        since: date | None = None,
+        stop: Callable[[], bool] | None = None,
+        strict: bool = False,
+    ) -> int:
         """
         Bring available_lists in line with the packing_lists/ folders.
 
         Registers new lists, re-reads an available list whose JSON changed (or has
         no stored mtime), and drops one whose JSON is gone (withdrawn). Started
-        lists (`sessions`) are never re-read here.
+        lists (`sessions`) are never re-read here. With `since`, session folders
+        named for an earlier day are not opened; `stop` is asked between folders.
+        Either way only a folder that was listed can lose a list. A failed scan
+        or write is logged and counts as nothing new; with `strict` it raises
+        OSError, so the caller can say the client was not read.
 
         Returns the number of entries added or replaced (removals are not counted).
         """
         registry = self.read_registry(client_id)  # snapshot, only to decide what to re-read
         found = self._empty_registry(client_id)  # what the scan turns up; merged under the lock
         client_dir = self.profile_manager.get_sessions_root() / f"CLIENT_{client_id}"
-        if not client_dir.exists():
+        try:
+            os.stat(client_dir)  # not exists(): it hides a share that does not answer
+        except FileNotFoundError:
+            return 0
+        except OSError:
+            if strict:
+                raise
             return 0
 
         available = registry["available_lists"]
         seen: set[str] = set()  # available keys whose JSON is still on disk
         scanned_sessions: set[str] = set()  # session dirs whose packing_lists/ was listed
+        failure: Exception | None = None
         try:
             for s_entry in os.scandir(client_dir):
                 if not s_entry.is_dir():
                     continue
                 session_id = s_entry.name
+                if since is not None and _older_than(session_id, since):
+                    continue
+                if stop is not None and stop():
+                    break
                 pl_dir = Path(s_entry.path) / "packing_lists"
                 packing_root = Path(s_entry.path) / "packing"
                 if not pl_dir.exists():
@@ -814,8 +856,9 @@ class SessionRegistryManager:
                         )
                 scanned_sessions.add(session_id)
 
-        except Exception:
+        except Exception as error:
             logger.exception("Error scanning for new available lists")
+            failure = error
 
         # Withdrawn: listed earlier, its session dir scanned now, JSON not on disk
         gone = {
@@ -823,6 +866,8 @@ class SessionRegistryManager:
             if entry.get("session_id") in scanned_sessions and key not in seen
         }
         if not (found["sessions"] or found["available_lists"] or gone):
+            if strict and failure is not None:
+                raise OSError(f"Lists of client {client_id} could not be scanned") from failure
             return 0
 
         new_count = 0
@@ -842,10 +887,14 @@ class SessionRegistryManager:
                     new_count += 1
                 for key in gone:
                     current["available_lists"].pop(key, None)
-                if new_count or gone:
-                    self.write_registry(client_id, current)
+                if (new_count or gone) and not self.write_registry(client_id, current):
+                    failure = failure or OSError("the registry could not be written")
         except FileLockError:
             logger.warning("Registry busy; new lists will merge on the next refresh")
+            if strict:
+                raise
             return 0
 
+        if strict and failure is not None:
+            raise OSError(f"Lists of client {client_id} were not all read") from failure
         return new_count
