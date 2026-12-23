@@ -288,6 +288,7 @@ def test_long_names_cut_neither_the_count_nor_the_buttons(page, qtbot, size):  #
     )
     assert _eval(qtbot, view, "document.querySelector('.feedback__tail').textContent") == " — 4 of 7, by hand"
     assert _eval(qtbot, view, _inside(".feedback__tail", "#feedback"))
+    assert _eval(qtbot, view, _inside(".count-product", ".count-main"))
 
 
 def test_the_lines_stay_put_when_the_first_number_appears(page, qtbot):  # noqa: F811
