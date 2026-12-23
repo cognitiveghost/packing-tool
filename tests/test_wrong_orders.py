@@ -4,6 +4,8 @@ import json
 
 import pytest
 
+from packing_tool.session_manager import SessionManager
+
 TWINS = [{"sku": "AB-1", "quantity": 1, "product_name": "Dash"},
          {"sku": "AB1", "quantity": 1, "product_name": "No dash"}]
 CASE = [{"sku": "abc", "quantity": 1, "product_name": "Lower"},
@@ -295,3 +297,65 @@ def test_a_reopened_order_is_taken_out_of_what_fulfilment_reads_as_packed(main_w
     block = json.loads(info_file.read_text(encoding="utf-8"))["packing_progress"]["DHL_Orders"]
     assert block["completed_orders"] == []
     assert block["status"] == "in_progress"
+
+
+def test_confirm_on_a_look_alike_line_packs_that_line_despite_a_mapping(load):
+    logic, _path, _work = load(TWINS)
+    logic.set_sku_map({"AB1": "AB-1"})
+    logic.start_order_packing("ORD-1")
+
+    assert logic.process_sku_scan("AB1", "manual")[1] == "SKU_OK"
+    assert _packed(logic) == {"AB-1": 0, "AB1": 1}
+
+
+def test_an_added_item_taken_off_again_leaves_the_order_packed(load, packer_logic_factory):
+    logic, list_path, work_dir = load([A])
+    _pack_and_save(logic, "SKU-A", "SKU-A")
+    _rewrite(list_path, [A, B])
+    _reopen(packer_logic_factory, work_dir, list_path).save_state()
+    _rewrite(list_path, [A])
+
+    third = _reopen(packer_logic_factory, work_dir, list_path)
+
+    assert third.session_packing_state["completed_orders"] == ["ORD-1"]
+    assert third.session_packing_state["in_progress"] == {}
+    assert third.restored_by_list == ["ORD-1"]
+    assert third.completed_orders_metadata[-1]["items_count"] == 2
+
+
+def test_it_stays_open_once_a_new_item_was_scanned(load, packer_logic_factory):
+    logic, list_path, work_dir = load([A])
+    _pack_and_save(logic, "SKU-A", "SKU-A")
+    _rewrite(list_path, [A, {**B, "quantity": 2}])
+    second = _reopen(packer_logic_factory, work_dir, list_path)
+    _pack_and_save(second, "SKU-B")
+    _rewrite(list_path, [A])
+
+    third = _reopen(packer_logic_factory, work_dir, list_path)
+
+    assert third.session_packing_state["completed_orders"] == []
+
+
+def test_a_failed_removal_from_session_info_is_tried_again(main_window, start, monkeypatch):
+    start("active")
+    logic = main_window.logic
+    logic.start_order_packing("ORD-1")
+    logic.process_sku_scan("SKU-A")
+    logic.process_sku_scan("SKU-A")
+    logic.clear_current_order()
+    main_window.end_session()
+    _rewrite(start.list_path, [A, B])
+    real = SessionManager.remove_packed_order
+
+    def busy(*_args):
+        raise OSError("held")
+
+    monkeypatch.setattr(SessionManager, "remove_packed_order", busy)
+    start(work=start.work_dir)
+    main_window.end_session()
+    monkeypatch.setattr(SessionManager, "remove_packed_order", real)
+
+    start(work=start.work_dir)
+
+    info = json.loads((start.session_dir / "session_info.json").read_text(encoding="utf-8"))
+    assert info["packing_progress"]["DHL_Orders"]["completed_orders"] == []

@@ -17,7 +17,7 @@ def end(main_window, session_factory, packer_logic_factory, monkeypatch):
     fail; answers: what the retry question is answered, in order.
     """
 
-    def _end(failing, times, answers):
+    def _end(failing, times, answers, on_ask=lambda **_kw: None):
         session_dir, work_dir, list_path = session_factory(client_id="TESTCL", orders=ORDERS)
         (session_dir / "session_info.json").write_text(
             json.dumps({"session_id": session_dir.name}), encoding="utf-8"
@@ -33,6 +33,9 @@ def end(main_window, session_factory, packer_logic_factory, monkeypatch):
         main_window.current_worker_name = worker.name
         logic.set_worker(worker.id, worker.name)
 
+        main_window.lock_manager.acquire_lock(
+            "TESTCL", work_dir, worker_id=worker.id, worker_name=worker.name
+        )
         main_window.logic = logic
         main_window.current_client_id = "TESTCL"
         main_window.current_work_dir = str(work_dir)
@@ -53,7 +56,8 @@ def end(main_window, session_factory, packer_logic_factory, monkeypatch):
         asked, toasts = [], []
         replies = iter(answers)
         monkeypatch.setattr(
-            main_window, "_ask_stats_retry", lambda: asked.append(True) or next(replies)
+            main_window, "_ask_stats_retry",
+            lambda: on_ask(logic=logic, work_dir=work_dir) or asked.append(True) or next(replies),
         )
         monkeypatch.setattr(main_window, "_toast", lambda text, **_kw: toasts.append(text))
         main_window.end_session()
@@ -94,3 +98,26 @@ def test_nothing_is_asked_when_statistics_save(end):
 
     assert out["asked"] == 0
     assert (out["packed"], out["worker_orders"]) == (1, 1)
+
+
+def test_what_saved_is_on_disk_before_the_question(end):
+    seen = []
+
+    def look(logic, work_dir):
+        logic.wait_saved()
+        state = json.loads((work_dir / "packing_state.json").read_text(encoding="utf-8"))
+        seen.append(state["stats_recorded_orders"])
+
+    end("update_worker_stats", times=99, answers=[False], on_ask=look)
+
+    assert seen == [["ORD-1"]]
+
+
+def test_nothing_is_retried_once_another_pc_holds_the_list(end, main_window, monkeypatch):
+    def taken(**_kw):
+        monkeypatch.setattr(main_window.lock_manager, "owns_lock", lambda _dir: False)
+
+    out = end("record_packing", times=1, answers=[True], on_ask=taken)
+
+    assert out["asked"] == 1
+    assert out["packed"] == 0

@@ -1446,14 +1446,19 @@ class MainWindow(QMainWindow):
                         self.current_session_path,
                         self.current_packing_list,
                         "in_progress",
+                        completed_orders=self.logic.restored_by_list,
                     )
-                    # Fulfilment must stop reading these as packed.
-                    for order in self.logic.reopened_by_list:
+                except Exception as e:
+                    logger.warning(f"Could not update session metadata: {e}")
+                # Fulfilment must not read an open order as packed. Every open
+                # one, so that a removal that failed last time is tried again.
+                for order in list(self.logic.session_packing_state.get("in_progress", {})):
+                    try:
                         self.session_manager.remove_packed_order(
                             self.current_session_path, self.current_packing_list, order
                         )
-                except Exception as e:
-                    logger.warning(f"Could not update session metadata: {e}")
+                    except Exception as e:
+                        logger.warning(f"Could not take {order} out of session_info.json: {e}")
 
             # 9b. Register session start in registry (enables fast browser loading)
             try:
@@ -1863,15 +1868,28 @@ class MainWindow(QMainWindow):
                         f"Session end writes had an error: {_end_worker.error}"
                     )
                 # The list cannot be ended twice, so this is the last chance.
-                stats_missing = len(_credited) != len(_shares)
-                while stats_missing and self._ask_stats_retry():
-                    stats_missing = not self._write_off_ui_thread(_write_stats)
+                def _still_ours() -> bool:
+                    return self.logic is _logic_ref and not _logic_ref.writing_stopped
 
-                if _stats_recorded.is_set() and self.logic is _logic_ref:
-                    _logic_ref.stats_recorded_orders = list(
-                        dict.fromkeys(_logic_ref.stats_recorded_orders + [n for n in _packed_orders if n in _recorded])
-                    )
-                    _logic_ref.schedule_save()  # _teardown_session waits for it
+                def _keep_recorded():
+                    # On disk before any question: a crash or a takeover while
+                    # it is open must not count these orders again.
+                    if _stats_recorded.is_set() and _still_ours():
+                        _logic_ref.stats_recorded_orders = list(
+                            dict.fromkeys(_logic_ref.stats_recorded_orders + [n for n in _packed_orders if n in _recorded])
+                        )
+                        _logic_ref.schedule_save()  # _teardown_session waits for it
+
+                _keep_recorded()
+                stats_missing = len(_credited) != len(_shares)
+                _lock_dir = Path(self.current_work_dir) if stats_missing else None
+                while stats_missing and self._ask_stats_retry():
+                    owner = self.lock_manager.owns_lock(_lock_dir) if _still_ours() else False
+                    if owner is False:  # the new owner's End records them
+                        break
+                    if owner:
+                        stats_missing = not self._write_off_ui_thread(_write_stats)
+                        _keep_recorded()
 
             ended = _("Session ended. Report saved to {path}", path=output_path)
             if stats_missing:
