@@ -23,6 +23,7 @@ import js_coverage
 js_coverage.enable_remote_debugging()
 
 import pytest
+from PySide6.QtCore import QCoreApplication, QEvent
 from PySide6.QtWidgets import QApplication
 
 from packing_tool.packer_logic import PackerLogic
@@ -233,6 +234,14 @@ def end_check_asked(monkeypatch):
     return asked
 
 
+@pytest.fixture(autouse=True)
+def _stats_retry_declined(monkeypatch):
+    """Statistics that will not save are ended without: the box would block a test."""
+    from gui.main_window import MainWindow
+
+    monkeypatch.setattr(MainWindow, "_ask_stats_retry", lambda _self: False)
+
+
 @pytest.fixture
 def main_window(config_ini, server_root, qapp):
     """A MainWindow with two clients ("TESTCL", "OTHERCL") already available.
@@ -266,6 +275,9 @@ def main_window(config_ini, server_root, qapp):
     # before the window goes.
     window.sessions.shutdown()
     window.deleteLater()
+    # Destroyed now, not at interpreter exit: a web view still alive then
+    # segfaults the run after its last test has passed.
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
 @pytest.fixture

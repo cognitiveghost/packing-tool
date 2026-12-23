@@ -84,6 +84,7 @@
   "End session": "Приключи сесията",
   "End session · server unreachable": "Приключи сесията · няма връзка със сървъра",
   "End the current packing session": "Приключи текущата сесия за опаковане",
+  "End without statistics": "Приключи без статистика",
   "Enter a SKU to replace it.": "Въведете SKU, за да го замените.",
   "Enter a SKU.": "Въведете SKU.",
   "Enter a barcode.": "Въведете баркод.",
@@ -328,6 +329,7 @@
   "Session end failed": "Приключването на сесията не успя",
   "Session ended. Report saved to {path}": "Сесията приключи. Отчетът е запазен в {path}",
   "Session has a stale lock (no heartbeat for {minutes} minutes):\n{user} on {pc}\nThe application may have crashed.\nYou can force-release the lock.": "Сесията има застояло заключване (без сигнал от {minutes} минути):\n{user} на {pc}\nПриложението може да се е срутило.\nМожете да освободите заключването принудително.",
+  "Session is closed": "Сесията е затворена",
   "Session is currently active on another PC:\n{user} on {pc}\nPlease wait or choose another session.": "Сесията в момента е активна на друг компютър:\n{user} на {pc}\nМоля, изчакайте или изберете друга сесия.",
   "Sessions": "Сесии",
   "Sessions  Ctrl+3": "Сесии  Ctrl+3",
@@ -359,6 +361,8 @@
   "Started / Scanned": "Начало / Сканирано",
   "Statistics": "Статистика",
   "Statistics  Ctrl+2": "Статистика  Ctrl+2",
+  "Statistics not saved": "Статистиката не е записана",
+  "Statistics were not saved.": "Статистиката не беше записана.",
   "Status": "Статус",
   "Still packing": "Още се опакова",
   "Still packing on": "Още се опакова на",
@@ -390,6 +394,7 @@
   "This list is open on another PC": "Списъкът е отворен на друг компютър",
   "This list's lock could not be removed from {folder}. Other PCs may still see it as open.": "Заключването на този списък не можа да се премахне от {folder}. Другите компютри може още да го виждат като отворен.",
   "This session has no files to open.": "Тази сесия няма файлове за отваряне.",
+  "This session's statistics could not be saved. Close any program that has a statistics file open, check the server connection, then try again.": "Статистиката за тази сесия не можа да се запише. Затворете програмите, в които е отворен файл със статистика, проверете връзката със сървъра и опитайте отново.",
   "Thursday": "четвъртък",
   "Tiles": "Плочки",
   "Timing and scan quality": "Време и качество на сканирането",
@@ -570,6 +575,10 @@
     "{n} поръчки остават · {inProgress} в процес"
   ],
   "{n} packed": "{n} опаковани",
+  "{n} packed order has new items, scan them": [
+    "{n} опакована поръчка има нови артикули, сканирайте ги",
+    "{n} опаковани поръчки имат нови артикули, сканирайте ги"
+  ],
   "{n} packed order no longer on it": [
     "{n} опакована поръчка вече не е в него",
     "{n} опаковани поръчки вече не са в него"
@@ -627,9 +636,12 @@
   "{pc} stopped responding. If it comes back, it is told the session moved here.": "{pc} спря да отговаря. Ако се върне, ще му бъде казано, че сесията е преминала тук.",
   "{pc} stopped responding. You will be asked before this PC takes over.": "{pc} спря да отговаря. Ще бъдете попитани, преди този компютър да я поеме.",
   "{product} — {packed} of {required}": "{product} — {packed} от {required}",
+  "{scan} fits {skus}. Press Confirm on the right line.": "{scan} съвпада с {skus}. Натиснете „Потвърди“ на правилния ред.",
   "{scan} is an order. Finish or skip {order} first.": "{scan} е поръчка. Първо завършете или пропуснете {order}.",
   "{seconds}s": "{seconds} сек",
   "{sessions} · {orders}": "{sessions} · {orders}",
+  "{session} is marked Abandoned in Fulfilment Tool, so it cannot be packed. To pack it, set it to Active there.": "{session} е отбелязана като „Изоставена“ във Fulfilment Tool и не може да се опакова. За да я опаковате, задайте ѝ там „Активна“.",
+  "{session} is marked Archived in Fulfilment Tool, so it cannot be packed. To pack it, set it to Active there.": "{session} е отбелязана като „Архивирана“ във Fulfilment Tool и не може да се опакова. За да я опаковате, задайте ѝ там „Активна“.",
   "{session} is open. End it before opening another.": "{session} е отворена. Приключете я, преди да отворите друга.",
   "{shown} of {total}": "{shown} от {total}",
   "{shown} of {total} sessions": "{shown} от {total} сесии",

@@ -93,6 +93,32 @@ class SessionManager:
         # 6. Return work directory path
         return work_dir
 
+    def closed_status(self, session_path: str) -> str | None:
+        """"abandoned" or "archived" when Fulfilment marked the session so, else None.
+
+        A file that cannot be read is None: opening it then fails or works as before.
+        """
+        try:
+            with open(Path(session_path) / SESSION_INFO_FILE, encoding="utf-8") as f:
+                status = json.load(f).get("status")
+        except (OSError, ValueError, AttributeError):
+            return None
+        return status if status in ("abandoned", "archived") else None
+
+    def discard_empty_work_dir(self, work_dir: Path) -> None:
+        """Remove a work folder a failed start made. Fulfilment reads the folder
+        as "packing started" and would never withdraw the list again.
+
+        Only empty folders go; one holding any file stays.
+        """
+        try:
+            if any(p.is_file() for p in work_dir.rglob("*")):
+                return
+            for folder in (work_dir / "barcodes", work_dir / "reports", work_dir, work_dir.parent):
+                folder.rmdir()
+        except OSError as e:
+            logger.info(f"Kept the work folder {work_dir}: {e}")
+
     def remove_packed_order(self, session_path: str, packing_list_name: str, order_number: str):
         """Take a reopened order out of what Shopify reads as packed.
 

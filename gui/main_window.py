@@ -39,6 +39,7 @@ from PySide6.QtWidgets import (
 )
 
 from gui.app_bridge import (
+    closed_session_failure,
     packing_payload,
     session_payload,
     start_failure,
@@ -128,6 +129,12 @@ def _session_seconds(started_at) -> int:
 def list_changes_text(changes: dict) -> str:
     """The toast for a packing list Shopify rewrote after packing started (AUDIT-01-3)."""
     parts = []
+    if changes.get("packed_reopened"):
+        parts.append(_n(
+            "{n} packed order has new items, scan them",
+            "{n} packed orders have new items, scan them",
+            changes["packed_reopened"],
+        ))
     if changes.get("packed_dropped"):
         parts.append(_n(
             "{n} packed order no longer on it", "{n} packed orders no longer on it",
@@ -1439,9 +1446,19 @@ class MainWindow(QMainWindow):
                         self.current_session_path,
                         self.current_packing_list,
                         "in_progress",
+                        completed_orders=self.logic.restored_by_list,
                     )
                 except Exception as e:
                     logger.warning(f"Could not update session metadata: {e}")
+                # Fulfilment must not read an open order as packed. Every open
+                # one, so that a removal that failed last time is tried again.
+                for order in list(self.logic.session_packing_state.get("in_progress", {})):
+                    try:
+                        self.session_manager.remove_packed_order(
+                            self.current_session_path, self.current_packing_list, order
+                        )
+                    except Exception as e:
+                        logger.warning(f"Could not take {order} out of session_info.json: {e}")
 
             # 9b. Register session start in registry (enables fast browser loading)
             try:
@@ -1604,8 +1621,7 @@ class MainWindow(QMainWindow):
                         for cell in row:
                             cell.fill = green_fill
 
-            self._toast(_("Session ended. Report saved to {path}", path=output_path))
-
+            stats_missing = False
             # Generate session summary + record stats in background thread so the
             # UI stays responsive while writing to the (potentially slow) file server.
             if self.logic:
@@ -1690,6 +1706,64 @@ class MainWindow(QMainWindow):
                 # Close the progress publisher first: its last "in_progress"
                 # write must land before _do_slow_writes' final status.
                 self._close_progress_publisher()
+                # Shares whose orders the global stats took, and whose worker's
+                # numbers are written too: what a retry skips.
+                _taken: set[int] = set()
+                _credited: set[int] = set()
+
+                def _write_stats() -> bool:
+                    """Write every share not written yet. True when none is left.
+
+                    A worker's numbers are written only after the global stats
+                    took those orders.
+                    """
+                    for index, share in enumerate(_shares):
+                        if index not in _taken:
+                            try:
+                                _stats_mgr.record_packing(
+                                    client_id=_client_id,
+                                    session_id=_session_id,
+                                    worker_id=share["worker_id"],
+                                    orders_count=share["orders"],
+                                    items_count=share["items"],
+                                    metadata={
+                                        "duration_seconds": share["seconds"],
+                                        "packing_list_name": os.path.basename(_pl_path_str),
+                                        "started_at": _start_time.isoformat(),
+                                        "completed_at": _end_time.isoformat(),
+                                        "total_orders": _total_orders,
+                                        "in_progress_orders": _in_progress_orders,
+                                        "session_type": _session_type,
+                                        "user_name": os.environ.get("USERNAME", "Unknown"),
+                                        "worker_name": share["worker_name"],
+                                        "pc_name": os.environ.get("COMPUTERNAME", "Unknown"),
+                                    },
+                                )
+                            except Exception:
+                                logger.exception("record_packing failed")
+                                continue
+                            _taken.add(index)
+                            _recorded.update(share["numbers"])
+                            _stats_recorded.set()
+                            logger.info(f"Recorded {share['orders']} orders, {share['items']} items to stats")
+                        if index not in _credited:
+                            try:
+                                if share["worker_id"]:
+                                    _worker_mgr.update_worker_stats(
+                                        worker_id=share["worker_id"],
+                                        sessions=1,
+                                        orders=share["orders"],
+                                        items=share["items"],
+                                        duration_seconds=share["seconds"],
+                                        session_id=_session_id,
+                                    )
+                                    logger.info(f"Updated worker stats for {share['worker_name']}")
+                            except Exception:
+                                logger.exception("update_worker_stats failed")
+                                continue
+                            _credited.add(index)
+                    return len(_credited) == len(_shares)
+
                 def _do_slow_writes():
                     # 0. Wait for the pending state write. On the worker, not
                     # the UI thread: a slow share must not freeze the window.
@@ -1734,50 +1808,8 @@ class MainWindow(QMainWindow):
                                 f"Failed to write minimal session summary fallback: {minimal_exc}"
                             )
 
-                    # 2 & 3. Record to stats, then worker stats, one share per
-                    # worker who packed. A worker's numbers are written only after
-                    # the global stats took those orders: what is recorded follows
-                    # record_packing, so a failed share is retried at the next End.
-                    for share in _shares:
-                        try:
-                            _stats_mgr.record_packing(
-                                client_id=_client_id,
-                                session_id=_session_id,
-                                worker_id=share["worker_id"],
-                                orders_count=share["orders"],
-                                items_count=share["items"],
-                                metadata={
-                                    "duration_seconds": share["seconds"],
-                                    "packing_list_name": os.path.basename(_pl_path_str),
-                                    "started_at": _start_time.isoformat(),
-                                    "completed_at": _end_time.isoformat(),
-                                    "total_orders": _total_orders,
-                                    "in_progress_orders": _in_progress_orders,
-                                    "session_type": _session_type,
-                                    "user_name": os.environ.get("USERNAME", "Unknown"),
-                                    "worker_name": share["worker_name"],
-                                    "pc_name": os.environ.get("COMPUTERNAME", "Unknown"),
-                                },
-                            )
-                        except Exception:
-                            logger.exception("record_packing failed")
-                            continue
-                        _recorded.update(share["numbers"])
-                        _stats_recorded.set()
-                        logger.info(f"Recorded {share['orders']} orders, {share['items']} items to stats")
-                        try:
-                            if share["worker_id"]:
-                                _worker_mgr.update_worker_stats(
-                                    worker_id=share["worker_id"],
-                                    sessions=1,
-                                    orders=share["orders"],
-                                    items=share["items"],
-                                    duration_seconds=share["seconds"],
-                                    session_id=_session_id,
-                                )
-                                logger.info(f"Updated worker stats for {share['worker_name']}")
-                        except Exception:
-                            logger.exception("update_worker_stats failed")
+                    # 2 & 3. Record to stats, then worker stats
+                    _write_stats()
 
                     # 4. Update session metadata
                     try:
@@ -1835,11 +1867,34 @@ class MainWindow(QMainWindow):
                     logger.error(
                         f"Session end writes had an error: {_end_worker.error}"
                     )
-                if _stats_recorded.is_set():
-                    _logic_ref.stats_recorded_orders = list(
-                        dict.fromkeys(_logic_ref.stats_recorded_orders + [n for n in _packed_orders if n in _recorded])
-                    )
-                    _logic_ref.schedule_save()  # _teardown_session waits for it
+                # The list cannot be ended twice, so this is the last chance.
+                def _still_ours() -> bool:
+                    return self.logic is _logic_ref and not _logic_ref.writing_stopped
+
+                def _keep_recorded():
+                    # On disk before any question: a crash or a takeover while
+                    # it is open must not count these orders again.
+                    if _stats_recorded.is_set() and _still_ours():
+                        _logic_ref.stats_recorded_orders = list(
+                            dict.fromkeys(_logic_ref.stats_recorded_orders + [n for n in _packed_orders if n in _recorded])
+                        )
+                        _logic_ref.schedule_save()  # _teardown_session waits for it
+
+                _keep_recorded()
+                stats_missing = len(_credited) != len(_shares)
+                _lock_dir = Path(self.current_work_dir) if stats_missing else None
+                while stats_missing and self._ask_stats_retry():
+                    owner = self.lock_manager.owns_lock(_lock_dir) if _still_ours() else False
+                    if owner is False:  # the new owner's End records them
+                        break
+                    if owner:
+                        stats_missing = not self._write_off_ui_thread(_write_stats)
+                        _keep_recorded()
+
+            ended = _("Session ended. Report saved to {path}", path=output_path)
+            if stats_missing:
+                ended += " " + _("Statistics were not saved.")
+            self._toast(ended)
 
         except Exception as e:
             # Neutral title: this can fire after the report was already saved.
@@ -1853,10 +1908,10 @@ class MainWindow(QMainWindow):
 
         self._teardown_session()
 
-    def _wait_for_state_write(self, logic) -> bool:
-        """Wait for the pending state write off the UI thread. True: all on disk."""
-        landed = []
-        worker = SessionEndWorker(lambda: landed.append(logic.wait_saved()), self)
+    def _write_off_ui_thread(self, write) -> bool:
+        """Run `write` on a worker behind "Saving session…". True when it said so."""
+        done = []
+        worker = SessionEndWorker(lambda: done.append(write()), self)
         worker.start()
         if not worker.wait(300):
             progress = QProgressDialog(_("Saving session…"), None, 0, 0, self)
@@ -1869,7 +1924,29 @@ class MainWindow(QMainWindow):
             while not worker.wait(50):
                 QApplication.processEvents()
             progress.close()
-        return bool(landed and landed[0])
+        return bool(done and done[0])
+
+    def _ask_stats_retry(self) -> bool:
+        """The statistics would not save at End session: try again, or end without."""
+        box = QMessageBox(
+            QMessageBox.Warning,
+            _("Statistics not saved"),
+            _(
+                "This session's statistics could not be saved. Close any program that "
+                "has a statistics file open, check the server connection, then try again."
+            ),
+            parent=self,
+        )
+        retry = box.addButton(_("Try again"), QMessageBox.AcceptRole)
+        skip = box.addButton(_("End without statistics"), QMessageBox.DestructiveRole)
+        box.setDefaultButton(retry)
+        box.setEscapeButton(retry)
+        box.exec()
+        return box.clickedButton() is not skip
+
+    def _wait_for_state_write(self, logic) -> bool:
+        """Wait for the pending state write off the UI thread. True: all on disk."""
+        return self._write_off_ui_thread(logic.wait_saved)
 
     def _ask_unsaved(self) -> str:
         """The packer's choice when the state will not save: retry, leave or stay."""
@@ -2198,6 +2275,17 @@ class MainWindow(QMainWindow):
                     "status_danger",
                 )
                 self.packer_mode_widget.show_unknown_scans(self.logic.unknown_scans)
+                self.flash_border("red")
+                _beep(400, 350)
+            elif status == "SKU_AMBIGUOUS":
+                self.packer_mode_widget.show_notification(
+                    _(
+                        "{scan} fits {skus}. Press Confirm on the right line.",
+                        scan=text,
+                        skus=", ".join(self.logic.matching_skus(text)),
+                    ),
+                    "status_danger",
+                )
                 self.flash_border("red")
                 _beep(400, 350)
             elif status == "SKU_EXTRA":
@@ -2650,7 +2738,29 @@ class MainWindow(QMainWindow):
         if not self.session_manager or self.session_manager.client_id != client_id:
             self.session_manager = SessionManager(client_id=client_id)
 
+        # Both are checked before anything is made in the session's folder. A
+        # list Fulfilment withdrew is gone from a session that is still there;
+        # anything else (a share that does not answer) fails below as before.
+        if (
+            work_dir is None
+            and Path(session_path).is_dir()
+            and not Path(packing_list_path).exists()
+        ):
+            self._show_start_failure(
+                *start_failure(FileNotFoundError(), packing_list_name), packing_list_name
+            )
+            self.check_connection()
+            return
+        closed = self.session_manager.closed_status(session_path)
+        if closed:
+            self._show_start_failure(
+                *closed_session_failure(closed, Path(session_path).name), packing_list_name
+            )
+            return
+
+        made_work_dir = False
         if work_dir is None:
+            made_work_dir = not (Path(session_path) / "packing" / packing_list_name).exists()
             try:
                 work_dir = self.session_manager.get_packing_work_dir(
                     session_path=str(session_path), packing_list_name=packing_list_name
@@ -2673,7 +2783,7 @@ class MainWindow(QMainWindow):
             logger.info(f"Work directory created: {work_dir}")
 
         # The start's own toast says what loaded; a failure is frame 3c.
-        self.start_shopify_packing_session(
+        started = self.start_shopify_packing_session(
             packing_list_path=packing_list_path,
             work_dir=work_dir,
             session_path=session_path,
@@ -2681,6 +2791,8 @@ class MainWindow(QMainWindow):
             packing_list_name=packing_list_name,
             take_over=take_over,
         )
+        if not started and made_work_dir:
+            self.session_manager.discard_empty_work_dir(Path(work_dir))
 
     def _handle_resume_session_from_browser(self, session_info: dict):
         """

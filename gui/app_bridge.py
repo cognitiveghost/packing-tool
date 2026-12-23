@@ -264,6 +264,23 @@ def session_payload(
     }
 
 
+def closed_session_failure(status: str, session_id: str) -> tuple[str, str]:
+    """Frame 3c for a session Fulfilment Tool marked Abandoned or Archived."""
+    if status == "abandoned":
+        text = _(
+            "{session} is marked Abandoned in Fulfilment Tool, so it cannot be packed. "
+            "To pack it, set it to Active there.",
+            session=session_id,
+        )
+    else:
+        text = _(
+            "{session} is marked Archived in Fulfilment Tool, so it cannot be packed. "
+            "To pack it, set it to Active there.",
+            session=session_id,
+        )
+    return _("Session is closed"), text
+
+
 def start_failure(error: Exception, list_name: str) -> tuple[str, str]:
     """Frame 3c's title and sentence for a session start that failed."""
     if isinstance(error, PackingStateUnreadableError):
