@@ -61,11 +61,12 @@ def sessions_with_pane(bg, page, qtbot):  # noqa: F811 (page is a fixture)
 def test_bg_sessions_list_with_pane_open(sessions_with_pane, qtbot):
     view, _bridge = sessions_with_pane
     _assert_nothing_cut(qtbot, view)
-    # U2: the pane's body is not scrolling internally; the whole pane scrolls instead.
-    fits = _eval(qtbot, view,
-                 "(function(){const b=document.querySelector('.app-p-body');"
-                 "return b.scrollHeight<=b.clientHeight+1;})()")
-    assert fits is True
+    # The facts scroll; the warning and both actions stay on screen.
+    seen = _eval(qtbot, view,
+                 "['p-note','p-action','p-details'].every(function (id) {"
+                 "var box = document.getElementById(id).getBoundingClientRect();"
+                 "return box.height > 0 && box.bottom <= window.innerHeight;})")
+    assert seen is True
 
 
 def test_bg_session_details(bg, detailed, qtbot):  # noqa: F811 (detailed is a fixture)

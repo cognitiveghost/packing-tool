@@ -222,7 +222,7 @@ def test_orders_come_packed_then_in_progress_then_skipped():
         ("#10410", "in_progress"), ("#10409", "skipped"),
     ]
     assert made["total"] == 4
-    assert made["showing"] == "Showing 4 of 4 recorded orders"
+    assert made["showing"] == ""
     assert made["noMatch"] is False
 
 
@@ -434,3 +434,85 @@ def test_odd_shapes_in_the_files_do_not_break_the_details():
     assert made["orders"][2]["count"] == "0 / 0 items"
     assert made["cards"][0]["value"] == "2"
     assert all(isinstance(order["number"], str) for order in made["orders"])
+
+
+# --- orders to check, and the summary ------------------------------------------
+
+
+def _order(number, **over):
+    return {**ORDER_B, "order_number": number, **over}
+
+
+def _scan(method):
+    return [{"sku": "A", "quantity": 1, "row": 0, "confirmation_method": method}]
+
+
+def _with(*orders, **over):
+    return details(session_summary={"metrics": {}, "orders": list(orders),
+                                    "skipped_orders": []}, packing_state={}, **over)
+
+
+def test_forced_extra_and_unknown_are_to_check_and_hand_work_is_not():
+    made = details_payload(entry(), _with(
+        _order("#1", items=_scan("manual")),
+        _order("#2", items=_scan("force_confirmed")),
+        _order("#3", corrections=4),
+        _order("#4", extra_scans_count=1),
+        _order("#5", unknown_scans_count=2),
+        _order("#6", items=None),
+    ), now=NOW)
+    assert [(order["number"], order["check"]) for order in made["orders"]] == [
+        ("#2", True), ("#4", True), ("#5", True),
+        ("#1", False), ("#3", False), ("#6", False),
+    ]
+    assert made["checks"] == 3
+
+
+def test_showing_is_said_only_while_a_number_is_typed():
+    made = ready(query="1040")
+    assert made["showing"] == "Showing 3 of 4 recorded orders"
+    assert made["showingCheck"] == "Showing 1 of 4 recorded orders"
+
+
+def test_the_summary_without_timing_leaves_the_rate_out():
+    made = details_payload(entry(), _with(ORDER_B), now=NOW)
+    assert made["summary"]["counts"] == ["2 of 4 orders", "1 item", "none skipped"]
+
+
+def test_a_live_summary_says_since_when_and_so_far():
+    files = details(record={"start_time": "2026-10-07T08:02:00+00:00"})
+    made = details_payload(entry(status="in_progress"), files, now=NOW)
+    assert "since 08:02" in made["summary"]["meta"]
+    assert made["summary"]["meta"].endswith("so far")
+
+
+def test_several_workers_are_named_in_the_summary_line():
+    files = details()
+    files["session_summary"]["workers"] = [
+        {"worker_name": "Ana", "orders": 12}, {"worker_name": "Boris", "orders": 3}]
+    made = details_payload(entry(), files, now=NOW)
+    assert "Ana (12), Boris (3)" in made["summary"]["meta"]
+
+
+def test_a_missing_part_drops_out_of_the_summary_line():
+    made = details_payload(
+        entry(pc_name="", started_at="", duration_seconds=None), None, now=NOW)
+    assert made["summary"] == {"counts": [], "meta": "Morning_wave · Petya"}
+
+
+def test_an_open_order_with_an_extra_scan_or_a_forced_line_is_to_check():
+    lines = [{"original_sku": "A", "required": 2, "packed": 1, "row": 0}]
+    files = details(session_summary={}, packing_state={"in_progress": {
+        "#1": lines, "#2": lines, "#3": lines, "#4": lines,
+        "_timing_by_order": {
+            "#1": {"items_scanned": [{"confirmation_method": "manual"}], "corrections": 1},
+            "#2": {"extra_scan_count": 1},
+            "#3": {"items_scanned": [{"confirmation_method": "force_confirmed"}]},
+            "#4": {"unknown_scan_count": 2},
+        },
+    }})
+    made = details_payload(entry(), files, now=NOW)
+    assert {order["number"]: order["check"] for order in made["orders"]} == {
+        "#1": False, "#2": True, "#3": True, "#4": True}
+    flags = {order["number"]: [flag["label"] for flag in order["flags"]] for order in made["orders"]}
+    assert flags["#2"] == ["In progress", "1 extra"]
