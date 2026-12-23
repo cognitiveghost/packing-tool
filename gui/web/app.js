@@ -784,7 +784,6 @@ function renderDetails() {
   els.dId.textContent = d.id || "";
   els.dChip.replaceChildren(chip(d));
   els.dWhy.textContent = d.setBy + " · " + d.why;
-  els.dWhy.title = els.dWhy.textContent;
   show(els.dReopen, !!d.canReopen);
   els.dExport.disabled = !d.canExport;
   els.dExport.title = ready && !d.canExport ? t("No order data to export") : "";

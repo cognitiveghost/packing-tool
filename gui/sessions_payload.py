@@ -650,7 +650,24 @@ def _packed_order(order: dict, now: datetime) -> dict:
     }
 
 
-def _open_order(number: str, entries: list) -> dict:
+def _open_order(number: str, entries: list, timing: Any) -> dict:
+    """An order still being packed. `timing` is its block of scan records and
+    counts in the state file, so that an extra or unknown scan or a forced line
+    is to check now, not only once the order is done."""
+    timing = timing if isinstance(timing, dict) else {}
+    extra = _count(timing.get("extra_scan_count"))
+    unknown = _count(timing.get("unknown_scan_count"))
+    forced = any(
+        isinstance(scan, dict) and scan.get("confirmation_method") == "force_confirmed"
+        for scan in timing.get("items_scanned") or []
+    )
+    flags = [_flag(_("In progress"), "info")]
+    if forced:
+        flags += _method_flags({"force_confirmed"})
+    if extra:
+        flags.append(_flag(_("{n} extra", n=extra), "warning"))
+    if unknown:
+        flags.append(_flag(_("{n} unknown", n=unknown), "neutral"))
     lines = [line for line in entries if isinstance(line, dict)]
     packed = sum(_count(line.get("packed")) for line in lines)
     required = sum(_count(line.get("required")) for line in lines)
@@ -658,12 +675,12 @@ def _open_order(number: str, entries: list) -> dict:
         "number": number,
         "label": order_label(number),
         "kind": "in_progress",
-        "check": False,
+        "check": bool(extra or unknown or forced),
         "duration": NOTHING,
         "count": _("{packed} / {required} items", packed=packed, required=required),
         "started": NOTHING,
         "completed": NOTHING,
-        "flags": [_flag(_("In progress"), "info")],
+        "flags": flags,
         "items": [
             {
                 "sku": str(line.get("original_sku") or line.get("normalized_sku") or ""),
@@ -734,9 +751,11 @@ def _order_rows(details: dict, now: datetime) -> list[dict]:
         if not str(number).startswith("_") and str(number) not in taken
         and isinstance(entries, list)
     ]
+    timings = in_progress.get("_timing_by_order") if isinstance(in_progress, dict) else None
+    timings = timings if isinstance(timings, dict) else {}
     return (
         [_packed_order(order, now) for order in packed]
-        + [_open_order(number, entries) for number, entries in open_orders]
+        + [_open_order(number, entries, timings.get(number)) for number, entries in open_orders]
         + [_skipped_order(skip, now) for skip in skipped]
     )
 

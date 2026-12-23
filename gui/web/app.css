@@ -273,7 +273,7 @@
 .app-s-main { flex: 1; min-height: 0; display: flex; gap: 16px; }
 
 .app-s-list {
-  --tbl-cols: 190px minmax(0, 1fr) 200px 270px;
+  --tbl-cols: 190px minmax(0, 1.4fr) 200px minmax(270px, 1fr);
   flex: 1;
   min-width: 0;
   display: flex;
@@ -472,7 +472,9 @@
 }
 .app-details > * { flex: none; }
 
-.app-d-top { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.app-d-top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; }
+/* The buttons stay on the right of the id and its chip. */
+#d-chip { margin-right: auto; }
 .app-d-top .btn > .glyph { width: 18px; height: 18px; }
 .app-d-id {
   padding-left: 4px;
@@ -480,9 +482,10 @@
   font-weight: 700;
   white-space: nowrap;
 }
+/* Its own line under the head, so the sentence is never cut. */
 .app-d-why {
-  flex: 1;
-  min-width: 0;
+  order: 1;
+  flex: 0 0 100%;
   font-size: var(--type-caption-size);
   color: var(--text-secondary);
 }

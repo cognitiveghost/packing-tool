@@ -498,3 +498,21 @@ def test_a_missing_part_drops_out_of_the_summary_line():
     made = details_payload(
         entry(pc_name="", started_at="", duration_seconds=None), None, now=NOW)
     assert made["summary"] == {"counts": [], "meta": "Morning_wave · Petya"}
+
+
+def test_an_open_order_with_an_extra_scan_or_a_forced_line_is_to_check():
+    lines = [{"original_sku": "A", "required": 2, "packed": 1, "row": 0}]
+    files = details(session_summary={}, packing_state={"in_progress": {
+        "#1": lines, "#2": lines, "#3": lines, "#4": lines,
+        "_timing_by_order": {
+            "#1": {"items_scanned": [{"confirmation_method": "manual"}], "corrections": 1},
+            "#2": {"extra_scan_count": 1},
+            "#3": {"items_scanned": [{"confirmation_method": "force_confirmed"}]},
+            "#4": {"unknown_scan_count": 2},
+        },
+    }})
+    made = details_payload(entry(), files, now=NOW)
+    assert {order["number"]: order["check"] for order in made["orders"]} == {
+        "#1": False, "#2": True, "#3": True, "#4": True}
+    flags = {order["number"]: [flag["label"] for flag in order["flags"]] for order in made["orders"]}
+    assert flags["#2"] == ["In progress", "1 extra"]
