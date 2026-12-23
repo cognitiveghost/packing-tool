@@ -98,3 +98,24 @@ def test_the_hold_timer_keeps_a_half_arrived_scan(held):
     widget.scanner_input.setText("ORD")
     widget.clear_screen()
     assert widget.scanner_input.text() == "ORD"
+
+
+@pytest.mark.parametrize("quantity", [0, -2])
+def test_a_line_with_no_quantity_has_nothing_to_pack(
+    quantity, main_window, session_factory, packer_logic_factory
+):
+    orders = [("ORD-9", "DHL", [
+        {"sku": "SKU-Z", "quantity": quantity, "product_name": "Z"},
+        {"sku": "SKU-A", "quantity": 1, "product_name": "A"},
+    ])]
+    _session_dir, work_dir, list_path = session_factory(client_id="TESTCL", orders=orders)
+    logic = packer_logic_factory("TESTCL", work_dir)
+    logic.load_packing_list_json(list_path)
+    main_window.logic = logic
+    main_window.current_packing_list = "DHL_Orders"
+    _scan(main_window, "ORD-9")
+    row = main_window.packer_mode_widget.bridge.items[0]
+    assert (row["required"], row["state"], row["confirm"]) == (0, "complete", False)
+    assert logic.session_item_counts() == (0, 1)
+    _scan(main_window, "SKU-A")
+    assert "ORD-9" in logic.session_packing_state["completed_orders"]

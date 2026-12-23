@@ -1250,7 +1250,8 @@ class PackerLogic(QObject):
             state.append({
                 'original_sku': sku,
                 'normalized_sku': self._normalize_sku(sku),
-                'required': quantity,
+                # Below zero would never equal `packed`: the order could not close.
+                'required': max(quantity, 0),
                 'packed': 0,
                 'row': i,
             })
