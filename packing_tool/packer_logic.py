@@ -1128,12 +1128,14 @@ class PackerLogic(QObject):
 
         last = None
         packed = self._on_list_metadata()
-        if packed and packed[-1].get('order_number') in self.orders_data:
-            number = packed[-1]['order_number']
+        # By time: a restored reopening is appended out of order.
+        newest = max(packed, key=lambda o: str(o.get('completed_at') or ''), default=None)
+        if newest and newest.get('order_number') in self.orders_data:
+            number = newest['order_number']
             last = {
                 "order": number,
                 "courier": str(self.orders_data[number]['items'][0].get('Courier', '')),
-                "items": packed[-1].get('items_count', 0),
+                "items": newest.get('items_count', 0),
             }
 
         return {

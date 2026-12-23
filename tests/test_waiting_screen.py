@@ -345,3 +345,32 @@ def test_an_open_order_takes_the_waiting_screen_down(qtbot):
     bridge.set_waiting({})
 
     _until_js(qtbot, view, "document.getElementById('waiting').hidden === true")
+
+
+def test_a_double_click_on_open_cannot_answer_a_restored_extra(window):
+    widget = window.packer_mode_widget
+    window.on_scanner_input("#1001")
+    window.on_scanner_input("ZZZ")  # not in this order
+    window.on_scanner_input("AAA")
+    window.switch_to_session_view()  # leaves it half packed
+    removed, kept = [], []
+    widget.extra_removed.connect(removed.append)
+    widget.extra_confirmed.connect(kept.append)
+
+    widget.bridge.openWaiting("#1001")
+    widget.bridge.keepExtra("zzz")
+    widget.bridge.removeExtra("zzz")
+
+    assert (kept, removed) == ([], [])
+
+
+def test_last_packed_is_the_newest_by_time_not_by_position(load):
+    logic = load()
+    _pack(logic, "#1004", "EEE")
+    _pack(logic, "#1002", "CCC")
+    first, second = logic.completed_orders_metadata
+    first["completed_at"] = "2026-01-01T10:00:00+00:00"
+    second["completed_at"] = "2026-01-01T11:00:00+00:00"
+    logic.completed_orders_metadata = [second, first]  # as a restored reopening leaves it
+
+    assert logic.waiting_overview()["last"]["order"] == "#1002"

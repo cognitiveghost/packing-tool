@@ -147,6 +147,11 @@ class PackerModeWidget(QWidget):
         self._hand_lock.setSingleShot(True)
         self._hand_lock.setInterval(HAND_LOCK_MS)
         self._hand_lock.timeout.connect(lambda: self._push_rows())
+        # Runs after Open on the waiting screen: the order's own buttons appear
+        # where Open was, so the second click of a double click is dropped.
+        self._open_lock = QTimer(self)
+        self._open_lock.setSingleShot(True)
+        self._open_lock.setInterval(HAND_LOCK_MS)
         # What F2 takes back, newest last: a row for a packed unit, a SKU for an extra.
         self._packed_units: list[int | str] = []
         self._extra_counts: dict[str, int] = {}
@@ -588,11 +593,15 @@ class PackerModeWidget(QWidget):
 
     def _on_extra_confirmed(self, norm_sku: str):
         """Emit extra_confirmed for the given normalized SKU."""
+        if self._open_lock.isActive():
+            return
         self.extra_confirmed.emit(norm_sku)
         self.set_focus_to_scanner()
 
     def _on_extra_removed(self, norm_sku: str):
         """Emit extra_removed for the given normalized SKU."""
+        if self._open_lock.isActive():
+            return
         self.extra_removed.emit(norm_sku)
         self.set_focus_to_scanner()
 
@@ -605,6 +614,7 @@ class PackerModeWidget(QWidget):
             self.open_order_requested.emit(order)
             # A double click must not reach a hand confirm on the new order.
             if self._order_open:
+                self._open_lock.start()
                 self._hand_lock.start()
                 self._push_rows()
         self.set_focus_to_scanner()
