@@ -1270,12 +1270,16 @@ class PackerLogic(QObject):
                 packed += sum(row.get('packed', 0) for row in in_progress.get(number, []))
         return packed, total
 
-    def process_sku_scan(self, sku: str, confirmation_method: str = "scanned") -> tuple[dict | None, str]:
+    def process_sku_scan(
+        self, sku: str, confirmation_method: str = "scanned", row: int | None = None
+    ) -> tuple[dict | None, str]:
         """Process a scanned SKU; logs a timing line when a scan is slow."""
         with timed("scan", over_ms=100):
-            return self._process_sku_scan(sku, confirmation_method)
+            return self._process_sku_scan(sku, confirmation_method, row)
 
-    def _process_sku_scan(self, sku: str, confirmation_method: str = "scanned") -> tuple[dict | None, str]:
+    def _process_sku_scan(
+        self, sku: str, confirmation_method: str, row: int | None
+    ) -> tuple[dict | None, str]:
         """
         Processes a scanned SKU for the currently active order.
 
@@ -1374,6 +1378,10 @@ class PackerLogic(QObject):
         # - First scan: packed=0 -> packed=1
         # - Second scan: packed=1 -> packed=2
         # - Third scan: packed=2 -> packed=3 (complete!)
+        # A hand confirm names its line: different products can share a SKU
+        # such as NO_SKU, and the unit goes to the one that was pressed.
+        if row is not None:
+            candidates = sorted(candidates, key=lambda s: s['row'] != row)
         found_item = None
         for item_state in candidates:
             if item_state['packed'] < item_state['required']:

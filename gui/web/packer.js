@@ -73,7 +73,7 @@ function pick(node, r) {
 // The line's own confirm, for what cannot be scanned. Nothing on a full line.
 function handButtons(r) {
   const rest = r.required - r.packed;
-  if (rest <= 0) return null;
+  if (rest <= 0 || !r.confirm) return null;
   const box = el("span", "hand");
   function add(label, action, cls) {
     const btn = el("button", "btn secondary " + cls, label);

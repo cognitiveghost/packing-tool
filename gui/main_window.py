@@ -495,7 +495,7 @@ class MainWindow(QMainWindow):
         self.packer_mode_widget = PackerModeWidget(sim_mode=self._sim_mode)
         self.packer_mode_widget.barcode_scanned.connect(self.on_scanner_input)
         self.packer_mode_widget.manual_confirm_requested.connect(
-            lambda sku: self.on_scanner_input(sku, "manual")
+            lambda sku, row: self.on_scanner_input(sku, "manual", row)
         )
         self.packer_mode_widget.exit_packing_mode.connect(self.switch_to_session_view)
         self.packer_mode_widget.skip_order_requested.connect(self._on_skip_order)
@@ -2162,7 +2162,9 @@ class MainWindow(QMainWindow):
                 _("Review the extra items before this order can close"), "status_warning"
             )
 
-    def on_scanner_input(self, text: str, confirmation_method: str = "scanned"):
+    def on_scanner_input(
+        self, text: str, confirmation_method: str = "scanned", row: int | None = None
+    ):
         """
         Handles input from the barcode scanner in Packer Mode.
 
@@ -2172,6 +2174,7 @@ class MainWindow(QMainWindow):
         Args:
             text (str): The decoded text from the barcode scanner.
             confirmation_method: "manual" for a hand confirm ("+1 by hand" or F4).
+            row: The line a hand confirm was pressed on.
         """
         self.packer_mode_widget.update_raw_scan_display(text)
         self.packer_mode_widget.show_notification("", "transparent")
@@ -2239,7 +2242,7 @@ class MainWindow(QMainWindow):
                 self.flash_border("red")
                 _beep(400, 350)
         else:
-            result, status = self.logic.process_sku_scan(text, confirmation_method)
+            result, status = self.logic.process_sku_scan(text, confirmation_method, row)
             if status == "ORDER_BARCODE":
                 self.packer_mode_widget.show_notification(
                     _(

@@ -258,7 +258,7 @@ def test_a_confirm_click_sends_the_row_s_sku_as_a_manual_confirm(qtbot):
     qtbot.addWidget(widget)
     widget.display_order(ITEMS, STATE)
     manual, scanned = [], []
-    widget.manual_confirm_requested.connect(manual.append)
+    widget.manual_confirm_requested.connect(lambda sku, _row: manual.append(sku))
     widget.barcode_scanned.connect(scanned.append)
     widget.bridge.confirmItem(1)
     assert (manual, scanned) == (["BX-3311-A"], [])  # a click is not a scan (AUDIT-02-9)

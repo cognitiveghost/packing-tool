@@ -111,7 +111,7 @@ class PackerModeWidget(QWidget):
     end_session_requested = Signal()  # P8's primary action
     reopen_requested = Signal()  # beside "already packed"
     map_barcode_requested = Signal(str)  # raw barcode from an unmatched scan
-    manual_confirm_requested = Signal(str)  # a row's SKU, confirmed by hand (not a scan)
+    manual_confirm_requested = Signal(str, int)  # (SKU, row) confirmed by hand, not scanned
     view_changed = Signal(str)  # the packer picked another view
 
     def __init__(self, parent: QWidget = None, sim_mode: bool = False):
@@ -135,6 +135,9 @@ class PackerModeWidget(QWidget):
         self._view = DEFAULT_VIEW
         self._worker = ""
         self._selected = -1
+        # What the logic counts towards closing the order: row -> required. A
+        # line without a SKU or with no quantity is drawn but is not in it.
+        self._tracked: dict[int, int] = {}
         # The row whose next hand confirm closes the order, once pressed; -1.
         self._armed = -1
         self._hand_lock = QTimer(self)
@@ -419,14 +422,17 @@ class PackerModeWidget(QWidget):
             and self.row_at(row).get("confirm")
         ):
             self._hand_lock.start()
-            left = sum(max(r["required"] - r["packed"], 0) for r in self._rows)
+            left = sum(
+                max(required - self._rows[index]["packed"], 0)
+                for index, required in self._tracked.items()
+            )
             # With an extra item waiting, the order stays open for review.
             if left == 1 and not self._extra_counts and self._armed != row:
                 self._armed = row
                 self._push_rows()
             else:
                 self._armed = -1
-                self.manual_confirm_requested.emit(self._rows[row]["sku"])
+                self.manual_confirm_requested.emit(self._rows[row]["sku"], row)
                 self._push_rows()
         self.set_focus_to_scanner()
 
@@ -620,6 +626,11 @@ class PackerModeWidget(QWidget):
         self._items = list(items)
         self._unknown = []
         self._sku_map = dict(sku_map or {})
+        self._tracked = {
+            s["row"]: int(s["required"])
+            for s in order_state or []
+            if 0 <= s.get("row", -1) < len(self._items) and int(s.get("required") or 0) > 0
+        }
         self._rows = item_rows(self._items, order_state, self._sku_map)
         order_number = (
             items[0].get("Order_Number", items[0].get("order_number", ""))
@@ -648,6 +659,15 @@ class PackerModeWidget(QWidget):
             return
         target = self._rows[row]
         change = packed_count - target["packed"]
+        # Bench to box moves the cards up or down when one leaves or returns:
+        # lock the buttons, so a press aimed at one does not land on another.
+        was_left = target["packed"] < target["required"]
+        if self._view == "bench" and was_left != (packed_count < target["required"]):
+            self._hand_lock.start()
+        # The band's Undo takes back the newest unit, which this may change.
+        if self._feedback_action == "undo":
+            self._feedback_action = ""
+            self._push_feedback()
         if change > 0:
             self._packed_units += [row] * change
         self._forget_units(row, -change)
@@ -678,6 +698,7 @@ class PackerModeWidget(QWidget):
         hand_on = self._keys_live() and not self._hand_lock.isActive()
         for index, item_row in enumerate(self._rows):
             item_row["selected"] = index == self._selected
+            item_row["confirm"] = index in self._tracked and item_row["packed"] < item_row["required"]
             item_row["hand_on"] = hand_on
             item_row["hand_last"] = index == self._armed
         self.bridge.set_items(self._rows + unknown_rows(self._unknown))

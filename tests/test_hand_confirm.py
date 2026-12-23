@@ -17,7 +17,7 @@ def _open(qtbot, *packed):
     widget = _showing(qtbot)
     widget.display_order(ITEMS, _state(*(packed or (0, 0))))
     sent = []
-    widget.manual_confirm_requested.connect(sent.append)
+    widget.manual_confirm_requested.connect(lambda sku, _row: sent.append(sku))
     return widget, sent
 
 
@@ -136,3 +136,57 @@ def test_a_hand_confirm_is_reported_as_one_and_can_be_undone(main_window, sessio
     assert "by hand" in widget.bridge.feedback["text"]
     widget._on_undo_last()
     assert widget.bridge.items[0]["packed"] == 0
+
+
+def _window(main_window, session_factory, packer_logic_factory, items):
+    orders = [("#1", "DHL", items)]
+    _session_dir, work_dir, list_path = session_factory(client_id="TESTCL", orders=orders)
+    logic = packer_logic_factory("TESTCL", work_dir)
+    logic.load_packing_list_json(list_path)
+    main_window.logic = logic
+    main_window.on_scanner_input("#1")
+    return main_window.packer_mode_widget
+
+
+def _line(sku, quantity, name):
+    return {"sku": sku, "quantity": quantity, "product_name": name}
+
+
+def test_the_unit_goes_to_the_line_pressed_when_two_share_a_sku(
+    main_window, session_factory, packer_logic_factory
+):
+    items = [_line("NO_SKU", 2, "Lab Sample"), _line("NO_SKU", 2, "Extra nights")]
+    widget = _window(main_window, session_factory, packer_logic_factory, items)
+    widget.bridge.confirmItem(1)
+    assert [r["packed"] for r in widget.bridge.items] == [0, 1]
+
+
+def test_a_line_without_a_sku_neither_counts_nor_offers_the_button(
+    main_window, session_factory, packer_logic_factory
+):
+    items = [_line("A-1", 1, "Cream"), _line("", 1, "Leaflet")]
+    widget = _window(main_window, session_factory, packer_logic_factory, items)
+    assert [r["confirm"] for r in widget.bridge.items] == [True, False]
+    widget.bridge.confirmItem(0)  # this unit closes the order: it asks first
+    assert widget.bridge.items[0]["hand_last"]
+    assert widget.bridge.items[0]["packed"] == 0
+
+
+def test_the_band_drops_undo_once_another_line_changes(
+    main_window, session_factory, packer_logic_factory
+):
+    items = [_line("A-1", 3, "Cream"), _line("B-1", 6, "Soap")]
+    widget = _window(main_window, session_factory, packer_logic_factory, items)
+    widget.bridge.confirmItem(0)
+    widget.bridge.forceItem(1)
+    widget.bridge.answerQuestion(True)
+    assert widget.bridge.items[1]["packed"] == 6
+    assert widget.bridge.feedback["action"] == ""
+
+
+def test_in_bench_view_a_scan_that_moves_the_cards_locks_the_buttons(qtbot):
+    widget, sent = _open(qtbot)
+    widget.set_view("bench", "")
+    widget.update_item_row(1, 1, True)  # B-1 leaves the bench
+    _press(widget, 0)
+    assert sent == []
