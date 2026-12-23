@@ -1616,8 +1616,7 @@ class MainWindow(QMainWindow):
                         for cell in row:
                             cell.fill = green_fill
 
-            self._toast(_("Session ended. Report saved to {path}", path=output_path))
-
+            stats_missing = False
             # Generate session summary + record stats in background thread so the
             # UI stays responsive while writing to the (potentially slow) file server.
             if self.logic:
@@ -1702,6 +1701,64 @@ class MainWindow(QMainWindow):
                 # Close the progress publisher first: its last "in_progress"
                 # write must land before _do_slow_writes' final status.
                 self._close_progress_publisher()
+                # Shares whose orders the global stats took, and whose worker's
+                # numbers are written too: what a retry skips.
+                _taken: set[int] = set()
+                _credited: set[int] = set()
+
+                def _write_stats() -> bool:
+                    """Write every share not written yet. True when none is left.
+
+                    A worker's numbers are written only after the global stats
+                    took those orders.
+                    """
+                    for index, share in enumerate(_shares):
+                        if index not in _taken:
+                            try:
+                                _stats_mgr.record_packing(
+                                    client_id=_client_id,
+                                    session_id=_session_id,
+                                    worker_id=share["worker_id"],
+                                    orders_count=share["orders"],
+                                    items_count=share["items"],
+                                    metadata={
+                                        "duration_seconds": share["seconds"],
+                                        "packing_list_name": os.path.basename(_pl_path_str),
+                                        "started_at": _start_time.isoformat(),
+                                        "completed_at": _end_time.isoformat(),
+                                        "total_orders": _total_orders,
+                                        "in_progress_orders": _in_progress_orders,
+                                        "session_type": _session_type,
+                                        "user_name": os.environ.get("USERNAME", "Unknown"),
+                                        "worker_name": share["worker_name"],
+                                        "pc_name": os.environ.get("COMPUTERNAME", "Unknown"),
+                                    },
+                                )
+                            except Exception:
+                                logger.exception("record_packing failed")
+                                continue
+                            _taken.add(index)
+                            _recorded.update(share["numbers"])
+                            _stats_recorded.set()
+                            logger.info(f"Recorded {share['orders']} orders, {share['items']} items to stats")
+                        if index not in _credited:
+                            try:
+                                if share["worker_id"]:
+                                    _worker_mgr.update_worker_stats(
+                                        worker_id=share["worker_id"],
+                                        sessions=1,
+                                        orders=share["orders"],
+                                        items=share["items"],
+                                        duration_seconds=share["seconds"],
+                                        session_id=_session_id,
+                                    )
+                                    logger.info(f"Updated worker stats for {share['worker_name']}")
+                            except Exception:
+                                logger.exception("update_worker_stats failed")
+                                continue
+                            _credited.add(index)
+                    return len(_credited) == len(_shares)
+
                 def _do_slow_writes():
                     # 0. Wait for the pending state write. On the worker, not
                     # the UI thread: a slow share must not freeze the window.
@@ -1746,50 +1803,8 @@ class MainWindow(QMainWindow):
                                 f"Failed to write minimal session summary fallback: {minimal_exc}"
                             )
 
-                    # 2 & 3. Record to stats, then worker stats, one share per
-                    # worker who packed. A worker's numbers are written only after
-                    # the global stats took those orders: what is recorded follows
-                    # record_packing, so a failed share is retried at the next End.
-                    for share in _shares:
-                        try:
-                            _stats_mgr.record_packing(
-                                client_id=_client_id,
-                                session_id=_session_id,
-                                worker_id=share["worker_id"],
-                                orders_count=share["orders"],
-                                items_count=share["items"],
-                                metadata={
-                                    "duration_seconds": share["seconds"],
-                                    "packing_list_name": os.path.basename(_pl_path_str),
-                                    "started_at": _start_time.isoformat(),
-                                    "completed_at": _end_time.isoformat(),
-                                    "total_orders": _total_orders,
-                                    "in_progress_orders": _in_progress_orders,
-                                    "session_type": _session_type,
-                                    "user_name": os.environ.get("USERNAME", "Unknown"),
-                                    "worker_name": share["worker_name"],
-                                    "pc_name": os.environ.get("COMPUTERNAME", "Unknown"),
-                                },
-                            )
-                        except Exception:
-                            logger.exception("record_packing failed")
-                            continue
-                        _recorded.update(share["numbers"])
-                        _stats_recorded.set()
-                        logger.info(f"Recorded {share['orders']} orders, {share['items']} items to stats")
-                        try:
-                            if share["worker_id"]:
-                                _worker_mgr.update_worker_stats(
-                                    worker_id=share["worker_id"],
-                                    sessions=1,
-                                    orders=share["orders"],
-                                    items=share["items"],
-                                    duration_seconds=share["seconds"],
-                                    session_id=_session_id,
-                                )
-                                logger.info(f"Updated worker stats for {share['worker_name']}")
-                        except Exception:
-                            logger.exception("update_worker_stats failed")
+                    # 2 & 3. Record to stats, then worker stats
+                    _write_stats()
 
                     # 4. Update session metadata
                     try:
@@ -1847,11 +1862,21 @@ class MainWindow(QMainWindow):
                     logger.error(
                         f"Session end writes had an error: {_end_worker.error}"
                     )
-                if _stats_recorded.is_set():
+                # The list cannot be ended twice, so this is the last chance.
+                stats_missing = len(_credited) != len(_shares)
+                while stats_missing and self._ask_stats_retry():
+                    stats_missing = not self._write_off_ui_thread(_write_stats)
+
+                if _stats_recorded.is_set() and self.logic is _logic_ref:
                     _logic_ref.stats_recorded_orders = list(
                         dict.fromkeys(_logic_ref.stats_recorded_orders + [n for n in _packed_orders if n in _recorded])
                     )
                     _logic_ref.schedule_save()  # _teardown_session waits for it
+
+            ended = _("Session ended. Report saved to {path}", path=output_path)
+            if stats_missing:
+                ended += " " + _("Statistics were not saved.")
+            self._toast(ended)
 
         except Exception as e:
             # Neutral title: this can fire after the report was already saved.
@@ -1865,10 +1890,10 @@ class MainWindow(QMainWindow):
 
         self._teardown_session()
 
-    def _wait_for_state_write(self, logic) -> bool:
-        """Wait for the pending state write off the UI thread. True: all on disk."""
-        landed = []
-        worker = SessionEndWorker(lambda: landed.append(logic.wait_saved()), self)
+    def _write_off_ui_thread(self, write) -> bool:
+        """Run `write` on a worker behind "Saving session…". True when it said so."""
+        done = []
+        worker = SessionEndWorker(lambda: done.append(write()), self)
         worker.start()
         if not worker.wait(300):
             progress = QProgressDialog(_("Saving session…"), None, 0, 0, self)
@@ -1881,7 +1906,29 @@ class MainWindow(QMainWindow):
             while not worker.wait(50):
                 QApplication.processEvents()
             progress.close()
-        return bool(landed and landed[0])
+        return bool(done and done[0])
+
+    def _ask_stats_retry(self) -> bool:
+        """The statistics would not save at End session: try again, or end without."""
+        box = QMessageBox(
+            QMessageBox.Warning,
+            _("Statistics not saved"),
+            _(
+                "This session's statistics could not be saved. Close any program that "
+                "has a statistics file open, check the server connection, then try again."
+            ),
+            parent=self,
+        )
+        retry = box.addButton(_("Try again"), QMessageBox.AcceptRole)
+        skip = box.addButton(_("End without statistics"), QMessageBox.DestructiveRole)
+        box.setDefaultButton(retry)
+        box.setEscapeButton(retry)
+        box.exec()
+        return box.clickedButton() is not skip
+
+    def _wait_for_state_write(self, logic) -> bool:
+        """Wait for the pending state write off the UI thread. True: all on disk."""
+        return self._write_off_ui_thread(logic.wait_saved)
 
     def _ask_unsaved(self) -> str:
         """The packer's choice when the state will not save: retry, leave or stay."""
