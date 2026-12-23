@@ -14,7 +14,7 @@ from packing_tool.session_lock_manager import SessionLockManager
 ORDERS = [("#1", "DHL", [{"sku": "A", "quantity": 1, "product_name": "A"}])]
 STALE_SENTENCE = (
     "WH-PC-02 stopped responding while this list was open there. "
-    "Resume it from Sessions to take it over."
+    "Close this message and open the list again to take it over."
 )
 
 

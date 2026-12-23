@@ -1,8 +1,9 @@
 """Background QThread workers for slow I/O during session start/end."""
 import logging
 import os
+import threading
 
-from PySide6.QtCore import QThread, Signal
+from PySide6.QtCore import QObject, QThread, Signal
 from PySide6.QtWidgets import QApplication
 
 from packing_tool.session_details import (
@@ -141,9 +142,12 @@ class RegistryRefreshWorker(QThread):
             self.refresh_complete.emit(self._client_id, entries)
 
 
-class WorkListWorker(QThread):
+class WorkListWorker(QObject):
     """Reads every client's lists off the UI thread, for the Packing page's
     work list, in two passes so rows appear as they arrive.
+
+    A daemon thread, not a QThread: a scan on a slow share cannot always be
+    stopped, and closing the app must neither wait for it nor destroy it.
 
     Pass 1 reads each client's registry. Pass 2 goes client by client again:
     it registers lists uploaded since `since` and finds the sessions that no
@@ -154,14 +158,36 @@ class WorkListWorker(QThread):
     client_read = Signal(str, list, object)  # (client_id, entries, hidden ids or None)
     client_failed = Signal(str)
     unreachable = Signal()
+    finished = Signal()
 
-    def __init__(self, registry_manager, client_ids, since, wanted, parent=None):
+    def __init__(self, registry_manager, client_ids, since, wanted):
         """`wanted(entry)` says whether the page would show the entry."""
-        super().__init__(parent)
+        super().__init__()  # no parent: the window may go while the thread reads
         self._registry = registry_manager
         self._client_ids = list(client_ids)
         self._since = since
         self._wanted = wanted
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, name="work-list", daemon=True)
+
+    def start(self) -> None:
+        self._thread.start()
+
+    def requestInterruption(self) -> None:
+        self._stop.set()
+
+    def isInterruptionRequested(self) -> bool:
+        return self._stop.is_set()
+
+    def wait(self, timeout_ms: int) -> bool:
+        self._thread.join(timeout_ms / 1000)
+        return not self._thread.is_alive()
+
+    def _run(self) -> None:
+        try:
+            self.run()
+        finally:
+            self.finished.emit()
 
     def run(self) -> None:
         try:
@@ -188,10 +214,15 @@ class WorkListWorker(QThread):
                 if self.isInterruptionRequested():
                     return
                 try:
-                    if not self._registry.ensure_registry(client_id):
+                    if not self._registry.ensure_registry(
+                        client_id, stop=self.isInterruptionRequested
+                    ):
                         raise OSError("the registry could not be built")
                     self._registry.refresh_available_lists(
-                        client_id, since=self._since, stop=self.isInterruptionRequested
+                        client_id,
+                        since=self._since,
+                        stop=self.isInterruptionRequested,
+                        strict=True,
                     )
                     entries = self._registry.get_all_entries(client_id)
                     hidden = self._hidden_sessions(client_id, entries)

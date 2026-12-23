@@ -345,3 +345,69 @@ def test_a_question_that_was_replaced_is_not_answered_by_the_next_yes(made):
     made.bridge.set_confirm({"key": "other"})
     made.bridge.answerTakeOver(True)
     assert made.resumed == []
+
+
+@pytest.mark.parametrize("break_it", ["scan", "write", "busy"])
+def test_a_list_that_could_not_be_registered_is_not_nothing_to_pack(made, monkeypatch, break_it):
+    from shared.file_lock import FileLockError
+
+    write_list(made.root, "A", f"{TODAY}_1")
+    made.registry.ensure_registry("A")
+    registry_file = made.root / "Sessions" / "CLIENT_A" / "registry_index.json"
+    registry_file.write_text(
+        json.dumps({"version": "1.0", "sessions": {}, "available_lists": {}}), encoding="utf-8")
+
+    def fail(*args, **kwargs):
+        raise PermissionError("no") if break_it == "scan" else FileLockError("busy")
+
+    if break_it == "write":
+        monkeypatch.setattr(made.registry, "write_registry", lambda *args: False)
+    elif break_it == "scan":
+        monkeypatch.setattr(made.registry, "_register_available_from_file", fail)
+    else:
+        monkeypatch.setattr(made.registry, "_locked", fail)
+    made.read()
+    assert "Acme: could not be read" in made.bridge.work["failed"]
+    assert not made.bridge.work["empty"]
+
+
+def test_a_stopped_first_scan_writes_no_half_registry(profile_manager, server_root):
+    registry = SessionRegistryManager(profile_manager)
+    write_list(server_root, "A", f"{TODAY}_1")
+    assert not registry.ensure_registry("A", stop=lambda: True)
+    assert not registry.registry_exists("A")
+
+
+def test_closing_does_not_wait_for_a_read_that_cannot_be_stopped(made, monkeypatch):
+    import threading
+    import time
+
+    import gui.work_list
+
+    release = threading.Event()
+    monkeypatch.setattr(made.registry, "ensure_registry", lambda *a, **k: release.wait(30))
+    monkeypatch.setattr(gui.work_list, "CLOSE_WAIT_MS", 50)
+    made.work.set_clients(CLIENTS)
+    made.work.refresh()
+    worker = made.work._worker
+    began = time.monotonic()
+    made.work.shutdown()
+    assert time.monotonic() - began < 5
+    release.set()
+    assert worker.wait(10000)
+
+
+def test_a_list_started_elsewhere_since_the_read_is_not_started_again(made):
+    session = write_list(made.root, "A", f"{TODAY}_1")
+    toasts = []
+    made.work._toast = toasts.append
+    made.read()
+    row = listed(made)[0]
+    work_dir = made.root / "Sessions" / "CLIENT_A" / f"{TODAY}_1" / "packing" / "Wave"
+    work_dir.mkdir(parents=True)
+    made.registry.register_session_start(
+        "A", f"{TODAY}_1", "Wave", "w2", "Georgi", "WH-PC-09", 3, 3, str(work_dir), session)
+    made.bridge.workAction(row["key"])
+    assert made.started == []
+    assert len(toasts) == 1
+    assert listed(made)[0]["action"] != "Start"

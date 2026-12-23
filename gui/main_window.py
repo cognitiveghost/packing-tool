@@ -462,6 +462,7 @@ class MainWindow(QMainWindow):
                 and self.session_tabs.currentIndex() == PAGE_PACKING
             ),
             worker_id=lambda: self.current_worker_id,
+            toast=lambda message: self._toast(message, role="info"),
             parent=self,
         )
         self.work_list.startRequested.connect(
@@ -813,6 +814,7 @@ class MainWindow(QMainWindow):
         self._push_pages()
         self.session_tabs.bridge.set_covered(False)
         self.stacked_widget.setCurrentWidget(self.session_widget)
+        self.work_list.refresh()  # the rows may be as old as the setup visit
 
     def switch_worker(self) -> None:
         """The sidebar's Switch worker…"""
@@ -886,7 +888,7 @@ class MainWindow(QMainWindow):
             names = []
             for client_id in clients:
                 config = self.profile_manager.load_client_config(client_id)
-                names.append((client_id, (config or {}).get("client_name", client_id)))
+                names.append((client_id, str((config or {}).get("client_name") or client_id)))
                 if config:
                     display_name = (
                         f"{config.get('client_name', client_id)} ({client_id})"
@@ -2775,8 +2777,6 @@ class MainWindow(QMainWindow):
             "take_over": take_over,
         }
 
-        self.work_list.stop()
-
         # The work happens on the Packing page: that is where the opening
         # steps (3b), a failure (3c) and the open list are drawn.
         self.session_tabs.setCurrentIndex(PAGE_PACKING)
@@ -2835,6 +2835,9 @@ class MainWindow(QMainWindow):
                 self.check_connection()
                 return
             logger.info(f"Work directory created: {work_dir}")
+
+        # The switch to Packing and to the client may have begun a read.
+        self.work_list.stop()
 
         # The start's own toast says what loaded; a failure is frame 3c.
         started = self.start_shopify_packing_session(
@@ -2938,7 +2941,7 @@ class MainWindow(QMainWindow):
                 False,
                 _(
                     "{pc} stopped responding while this list was open there. "
-                    "Resume it from Sessions to take it over.",
+                    "Close this message and open the list again to take it over.",
                     pc=pc,
                 ),
                 None,

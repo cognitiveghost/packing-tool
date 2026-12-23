@@ -20,10 +20,17 @@ from gui.sessions_payload import (
     work_payload,
 )
 from gui.workers import WorkListWorker
+from shared.i18n import _
 
 logger = logging.getLogger(__name__)
 
 REFRESH_MS = 120_000
+# Closing waits this long for a read, then leaves its daemon thread behind.
+CLOSE_WAIT_MS = 2000
+
+# A worker lives until its answer has been delivered, whoever else is gone:
+# dropping the last reference on its own thread would delete it there.
+_alive: set[WorkListWorker] = set()
 
 
 def _now() -> datetime:
@@ -50,6 +57,7 @@ class WorkList(QObject):
         can_read=lambda: True,
         is_showing=lambda: True,
         worker_id=lambda: "",
+        toast=lambda message: None,
         parent=None,
     ):
         """`can_read` is false while a list is open or opening, or the server
@@ -61,6 +69,7 @@ class WorkList(QObject):
         self._can_read = can_read
         self._is_showing = is_showing
         self._worker_id = worker_id
+        self._toast = toast
 
         self._clients: list[tuple[str, str]] = []
         self._entries: dict[str, list] = {}
@@ -111,7 +120,6 @@ class WorkList(QObject):
             [client_id for client_id, _name in self._clients],
             _now().date() - timedelta(days=WORK_DAYS),
             _wanted,
-            parent=self,
         )
         worker.client_read.connect(self._on_read)
         worker.client_failed.connect(self._on_failed)
@@ -119,6 +127,7 @@ class WorkList(QObject):
         worker.finished.connect(self._on_finished)
         self._worker = worker
         self._running.add(worker)
+        _alive.add(worker)
         worker.start()
 
     def stop(self) -> None:
@@ -145,7 +154,7 @@ class WorkList(QObject):
         self._closed = True
         self._timer.stop()
         self.stop()
-        self.wait()
+        self.wait(CLOSE_WAIT_MS)
 
     # --- the worker's answers -----------------------------------------------------
 
@@ -175,7 +184,7 @@ class WorkList(QObject):
             if all(client_id in answered for client_id, _name in self._clients):
                 self._loaded = True
                 self._push()
-        worker.deleteLater()
+        _alive.discard(worker)
 
     def _on_tick(self) -> None:
         if self._is_showing():
@@ -214,6 +223,8 @@ class WorkList(QObject):
         client_id, entry = found
         group = work_group(entry)
         if group == "waiting":
+            if self._started_meanwhile(client_id, key):
+                return
             self.startRequested.emit({
                 "session_path": entry.get("session_path", ""),
                 "client_id": client_id,
@@ -236,6 +247,21 @@ class WorkList(QObject):
             question = takeover_payload(entry, stale)
             self._pending = (info, stale, question)
             self._bridge.set_confirm(question)
+
+    def _started_meanwhile(self, client_id: str, key: str) -> bool:
+        """The row is up to 2 minutes old: ask the registry before starting, or a
+        list another PC has since packed would be marked as being packed again."""
+        try:
+            entries = self._registry.get_all_entries(client_id)
+        except OSError:
+            return False  # the start itself says what is wrong
+        now = next((e for e in entries if work_key(client_id, e) == key), None)
+        if now is None or now.get("status") == "not_started":
+            return False
+        self._entries[client_id] = entries
+        self._push()
+        self._toast(_("Somebody has started this list since. The page now shows where it is."))
+        return True
 
     def _on_confirm_changed(self) -> None:
         # Another question, or none, has replaced ours: it can't be answered now.
