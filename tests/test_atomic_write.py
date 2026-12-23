@@ -11,11 +11,12 @@ highest-frequency write in the app) and PackerLogic.save_session_summary
 (session_summary.json) now both delegate to it; StatsManager._atomic_update
 (global_stats.json, shared between Packing Tool and Shopify Tool) can't
 delegate to it directly (it needs the advisory lock held across the whole
-read-modify-write, not just the final write), so it gets the same
-temp-file-first crash-safety applied to its own locked-write step instead.
+read-modify-write, not just the final write), so it serialises first and keeps
+a backup of the previous content instead.
 """
 import json
 import os
+from types import SimpleNamespace
 
 import pytest
 
@@ -156,17 +157,20 @@ def test_stats_manager_atomic_update_is_actually_crash_safe(tmp_path, monkeypatc
     manager.record_packing(client_id="M", session_id="s1", worker_id="w1", orders_count=5, items_count=10)
     assert json.loads(manager.stats_file.read_text(encoding="utf-8"))["total_orders_packed"] == 5
 
-    def failing_dump(data, fp, **kwargs):
-        fp.write('{"start of a new record but')  # simulate a write that dies partway through
+    def failing_dumps(data, **kwargs):
         raise OSError("network share dropped")
 
-    monkeypatch.setattr("shared.stats_manager.json.dump", failing_dump)
+    # The module's own name only: json.dumps itself is shared with every thread.
+    monkeypatch.setattr(
+        "shared.stats_manager.json",
+        SimpleNamespace(loads=json.loads, dump=json.dump, dumps=failing_dumps),
+    )
 
     with pytest.raises(StatsManagerError):
         manager.record_packing(client_id="M", session_id="s2", worker_id="w1", orders_count=1, items_count=1)
 
-    # The failing write only ever touched a temp file — the previously-good
-    # record must survive intact, and no temp file is left behind.
+    # The new content is serialised whole before the file is touched: the
+    # previously-good record survives, and no temp file is left behind.
     preserved = json.loads(manager.stats_file.read_text(encoding="utf-8"))
     assert preserved["total_orders_packed"] == 5
     assert not list(manager.stats_file.parent.glob(".*_tmp_*"))
