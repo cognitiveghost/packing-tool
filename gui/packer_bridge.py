@@ -37,6 +37,14 @@ def _int(value: Any, default: int = 1) -> int:
         return default
 
 
+def _no_quantity(value: Any) -> bool:
+    """A quantity that reads as a number below one; unreadable is not."""
+    try:
+        return int(float(value)) <= 0
+    except (TypeError, ValueError):
+        return False
+
+
 def item_rows(
     items: list[dict[str, Any]],
     order_state: list[dict[str, Any]],
@@ -58,6 +66,9 @@ def item_rows(
         # resumed session. A restored entry can carry 0 for "not recorded"
         # (packer_logic.py:440), which falls through to the packing list.
         required = max(_int(entry.get("required"), 0) or _int(item.get("Quantity")), 1)
+        # A line listed with no quantity has nothing to pack.
+        if entry and _int(entry.get("required")) <= 0 and _no_quantity(item.get("Quantity")):
+            required = 0
         packed = _int(entry.get("packed"), 0)
         if packed >= required:
             state = "complete"

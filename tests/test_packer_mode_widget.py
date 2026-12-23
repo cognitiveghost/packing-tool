@@ -469,10 +469,12 @@ def test_a_finished_session_stays_off_through_a_resume(widget):
     assert _off(widget)
 
 
-def test_the_held_order_keeps_the_scanner_off_until_the_reset(qtbot, widget):
+def test_the_held_order_takes_scans_but_not_keys_until_the_reset(qtbot, widget):
     widget.display_order(ORDER, [])
     widget.clear_screen_later(40)
-    assert _off(widget)
+    assert widget.scanner_input.isEnabled()
+    assert not widget.skip_order_button.isEnabled()
+    assert not widget._keys_live()
     qtbot.wait(150)
     assert widget.scanner_input.isEnabled()
     assert widget.bridge.items == []

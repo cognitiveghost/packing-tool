@@ -152,6 +152,7 @@ class SessionManager:
 
         Updates session_info.json with packing status for tracking.
         This is a non-critical operation - failures are logged but don't stop execution.
+        Returns False when the write failed.
 
         Args:
             session_path: Path to Shopify session
@@ -164,9 +165,14 @@ class SessionManager:
         """
         session_info_file = Path(session_path) / SESSION_INFO_FILE
 
-        if not session_info_file.exists():
+        try:
+            session_info_file.stat()  # not exists(): it answers False on a dead share
+        except FileNotFoundError:
             logger.warning(f"session_info.json not found: {session_path}")
             return
+        except OSError as e:
+            logger.warning(f"Could not update session metadata: {e}")
+            return False
 
         try:
             # The Shopify tool guards this same file with an exclusive lock on
@@ -200,3 +206,4 @@ class SessionManager:
 
         except Exception as e:
             logger.warning(f"Could not update session metadata: {e}")
+            return False
