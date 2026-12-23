@@ -12,13 +12,19 @@ in response to a scan outcome, not how PackerLogic decides the outcome.
 import pytest
 
 from gui.main_window import MainWindow
+from packing_tool.packer_logic import ListCheck
 
 
 class StubLogic:
     """Just enough PackerLogic for on_scanner_input's product-scan branch."""
 
+    list_check = None
+
     def session_item_counts(self):
         return 0, 0
+
+    def refresh_list(self):
+        return ListCheck("same")
 
     def __init__(self, status, result=None):
         self._status = status
@@ -247,6 +253,9 @@ def test_a_window_that_is_not_showing_leaves_at_once(window):
 
 
 class OpeningLogic(StubLogic):
+    def refresh_list(self):
+        return ListCheck("same")
+
     """An order barcode scanned with no order open."""
 
     def __init__(self):
