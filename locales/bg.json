@@ -234,6 +234,7 @@
     "Поръчка {label} · {n} артикул",
     "Поръчка {label} · {n} артикула"
   ],
+  "Order {order} is already open": "Поръчка {order} вече е отворена",
   "Order {order} packed. Scan the next order.": "Поръчка {order} е опакована. Сканирайте следващата.",
   "Order {order} reopened. Scan it to pack it again.": "Поръчка {order} е отворена отново. Сканирайте я, за да я опаковате пак.",
   "Order {order} was not reopened. The server did not answer.": "Поръчка {order} не е отворена отново. Сървърът не отговори.",
@@ -642,6 +643,7 @@
   "{product} — {packed} of {required}, by hand": "{product} — {packed} от {required}, на ръка",
   "{scan} fits {skus}. Press “+1 by hand” on the right line.": "{scan} съвпада с {skus}. Натиснете „+1 на ръка“ на правилния ред.",
   "{scan} is an order. Finish or skip {order} first.": "{scan} е поръчка. Първо завършете или пропуснете {order}.",
+  "{scan} is not in this order": "{scan} не е в тази поръчка",
   "{seconds}s": "{seconds} сек",
   "{sessions} · {orders}": "{sessions} · {orders}",
   "{session} is marked Abandoned in Fulfilment Tool, so it cannot be packed. To pack it, set it to Active there.": "{session} е отбелязана като „Изоставена“ във Fulfilment Tool и не може да се опакова. За да я опаковате, задайте ѝ там „Активна“.",

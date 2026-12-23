@@ -1529,6 +1529,15 @@ class PackerLogic(QObject):
             self.current_order_unknown_scan_count += 1
             return None, "SKU_NOT_FOUND"
 
+    def on_the_list(self, scan: str) -> bool:
+        """Whether any order on this list has the item a scan names."""
+        normalized = self._normalize_sku(self.sku_map.get(self._normalize_sku(scan), scan))
+        return bool(normalized) and any(
+            self._normalize_sku(item.get('SKU')) == normalized
+            for order in self.orders_data.values()
+            for item in order['items']
+        )
+
     def matching_skus(self, scan: str) -> list[str]:
         """The open order's SKUs, as written, that a scan could mean."""
         normalized = self._normalize_sku(self.sku_map.get(self._normalize_sku(scan), scan))

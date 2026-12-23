@@ -597,7 +597,8 @@ class SessionRegistryManager:
         """Move a live entry's counts and last_updated as orders finish (spec Q5).
 
         A finished entry (completed/incomplete) is left alone: its counts
-        came from the session summary and are final.
+        came from the session summary and are final. Raises OSError when the
+        registry could not be written.
         """
         with self._locked(client_id):
             registry = self._read_for_update(client_id)
@@ -611,7 +612,9 @@ class SessionRegistryManager:
                     "last_updated": get_current_timestamp(),
                 }
             )
-            return self.write_registry(client_id, registry)
+            if not self.write_registry(client_id, registry):
+                raise OSError("Could not write the session registry")
+            return True
 
     def register_available_list(
         self,
