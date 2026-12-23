@@ -359,3 +359,36 @@ def test_a_failed_removal_from_session_info_is_tried_again(main_window, start, m
 
     info = json.loads((start.session_dir / "session_info.json").read_text(encoding="utf-8"))
     assert info["packing_progress"]["DHL_Orders"]["completed_orders"] == []
+
+
+# Barcodes that carry the order number as written (Fulfilment #416) ------
+
+@pytest.fixture
+def orders(session_factory, packer_logic_factory):
+    def _load(*numbers):
+        _session, work_dir, list_path = session_factory(
+            orders=[(number, "DHL", [A]) for number in numbers]
+        )
+        logic = packer_logic_factory("M", work_dir)
+        logic.load_packing_list_json(list_path)
+        return logic
+
+    return _load
+
+
+@pytest.mark.parametrize("scan", ["#1002.1", "1002.1", "#100 21", "#10/021"])
+def test_a_number_with_a_separator_does_not_open_the_order_without_it(orders, scan):
+    logic = orders("#10021")
+
+    assert logic.start_order_packing(scan)[1] == "ORDER_NOT_FOUND"
+    assert logic.matched_order(scan) is None
+
+
+@pytest.mark.parametrize("number, scan", [
+    ("#1002.1", "#1002.1"), ("#1002.1", "1002.1"), ("#1002.1", "#10021"),
+    ("#10021", "#10021\r"), ("Test Order", "TestOrder"), ("Test Order", "Test Order"),
+])
+def test_a_scan_still_opens_the_order_it_names(orders, number, scan):
+    logic = orders(number)
+
+    assert logic.start_order_packing(scan)[1] == "ORDER_LOADED"

@@ -97,6 +97,11 @@ def _line_key(row: dict, look_alikes: set[str]) -> str:
     return _raw_sku(row) if normalized in look_alikes else normalized
 
 
+def _separators(order_number: Any) -> str:
+    """The marks inside an order number that matching otherwise drops."""
+    return ''.join(c for c in str(order_number).strip() if not c.isalnum() and c not in '-_#!')
+
+
 # Filename for session state persistence
 # This file stores packing progress and is saved after every scan
 # to enable crash recovery and session restoration
@@ -1098,12 +1103,24 @@ class PackerLogic(QObject):
         """Orders completed from now on are theirs."""
         self.worker_id, self.worker_name = worker_id, worker_name
 
+    def _find_order(self, scanned_text: str) -> str | None:
+        """The order whose number normalizes like the scan.
+
+        A barcode carries the number as written, so a scan with a separator
+        ("#1002.1") never names an order written without it ("#10021").
+        """
+        order = self._normalized_order_lookup.get(self._normalize_order_number(scanned_text))
+        marks = _separators(scanned_text)
+        if order is None or (marks and marks != _separators(order)):
+            return None
+        return order
+
     def matched_order(self, scanned_text: str) -> str | None:
         """The order a scan names, when it names exactly one."""
         normalized = self._normalize_order_number(scanned_text)
         if normalized in self._order_collisions:
             return None
-        return self._normalized_order_lookup.get(normalized)
+        return self._find_order(scanned_text)
 
     def reopen_order(self, order_number: str) -> bool:
         """Make a packed order unpacked again; its next scan starts from zero.
@@ -1152,7 +1169,11 @@ class PackerLogic(QObject):
             self._build_order_lookup()
 
         # Find matching order in orders_data via pre-built normalized lookup (O(1))
-        matched_order_number = self._normalized_order_lookup.get(scanned_normalized)
+        matched_order_number = self._find_order(scanned_text)
+        # Which of two colliding orders the separators fit does not matter:
+        # they are refused below.
+        if scanned_normalized in self._order_collisions:
+            matched_order_number = self._normalized_order_lookup[scanned_normalized]
         if matched_order_number:
             logger.debug(f"Match found: '{scanned_text}' matches order '{matched_order_number}'")
 
@@ -1490,7 +1511,7 @@ class PackerLogic(QObject):
             self.current_order_extra_scan_count += 1
             self._save_session_state_async()
             return None, "SKU_EXTRA"
-        elif self._normalized_order_lookup.get(self._normalize_order_number(sku)):
+        elif self._find_order(sku):
             # The next order's barcode, scanned before this one is finished (AUDIT-02-11)
             return None, "ORDER_BARCODE"
         else:
