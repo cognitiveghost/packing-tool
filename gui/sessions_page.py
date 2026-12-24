@@ -103,18 +103,15 @@ class SessionsPage(QObject):
         self._pending: tuple[dict, dict] | None = None
 
         self._settings = QSettings("PackingTool", "SessionBrowser")
-        self._auto = self._settings.value("auto_refresh_enabled", True, type=bool)
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._on_tick)
-        if self._auto:
-            last = self._settings.value("last_refresh_time", 0.0, type=float)
-            remaining = max(0, AUTO_REFRESH_MS - int((time.time() - last) * 1000))
-            self._timer.start(remaining or AUTO_REFRESH_MS)
+        last = self._settings.value("last_refresh_time", 0.0, type=float)
+        remaining = max(0, AUTO_REFRESH_MS - int((time.time() - last) * 1000))
+        self._timer.start(remaining or AUTO_REFRESH_MS)
 
         bridge.sessionsFilterChanged.connect(self._on_filter)
         bridge.sessionsFilterCleared.connect(self._on_filter_cleared)
         bridge.refreshSessionsRequested.connect(self.refresh)
-        bridge.autoRefreshChanged.connect(self._on_auto)
         bridge.sessionActionRequested.connect(self._on_action)
         bridge.sessionDetailsRequested.connect(self.open_details)
         bridge.exportSessionsRequested.connect(self._export_sessions)
@@ -222,7 +219,6 @@ class SessionsPage(QObject):
                 loaded=self._loaded,
                 refreshing=self._refreshing,
                 stamp=self._stamp,
-                auto=self._auto,
                 failure=self._failure,
                 open_key=self._open_key,
                 server_down=self._server_down,
@@ -261,10 +257,11 @@ class SessionsPage(QObject):
     def _on_filter(self, tab: str, query: str, date_from: str, date_to: str) -> None:
         self._tab = tab
         self._query = query
-        # The page sends back the dates it was given. While they are still the
-        # default they stay the default, so tomorrow the range is tomorrow's.
+        # "default" is "Last 30 days", kept as no dates at all, so that
+        # tomorrow the range is tomorrow's. Typing today's two dates is the same.
         dates = (date_from, date_to)
-        self._dates = None if dates == default_range(_now()) else dates
+        is_default = date_from == "default" or dates == default_range(_now())
+        self._dates = None if is_default else dates
         self._push()
 
     def _on_filter_cleared(self) -> None:
@@ -272,20 +269,11 @@ class SessionsPage(QObject):
         self._dates = None
         self._push()
 
-    def _on_auto(self, enabled: bool) -> None:
-        self._auto = bool(enabled)
-        self._settings.setValue("auto_refresh_enabled", self._auto)
-        if self._auto:
-            self._timer.start(AUTO_REFRESH_MS)
-        else:
-            self._timer.stop()
-        self._push()
-
     def _on_tick(self) -> None:
         # Not while the page is out of sight: that would put a registry read
         # on the warehouse share in the middle of a scan. The timer stays
         # armed, and the next tick after the page is looked at does the work.
-        if self._auto and self._is_showing():
+        if self._is_showing():
             self.refresh()
             self._settings.setValue("last_refresh_time", time.time())
         self._timer.start(AUTO_REFRESH_MS)

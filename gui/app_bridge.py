@@ -341,7 +341,6 @@ class AppBridge(PageBridge):
     sessionsFilterChanged = Signal(str, str, str, str)  # tab, query, from, to
     sessionsFilterCleared = Signal()
     refreshSessionsRequested = Signal()
-    autoRefreshChanged = Signal(bool)
     sessionActionRequested = Signal(str)  # a session's key
     sessionDetailsRequested = Signal(str)
     exportSessionsRequested = Signal(str)  # "csv" or "xlsx"
@@ -464,10 +463,6 @@ class AppBridge(PageBridge):
     @Slot()
     def refreshSessions(self) -> None:
         self.refreshSessionsRequested.emit()
-
-    @Slot(bool)
-    def setAutoRefresh(self, enabled) -> None:
-        self.autoRefreshChanged.emit(bool(enabled))
 
     @Slot(str)
     def sessionAction(self, key) -> None:

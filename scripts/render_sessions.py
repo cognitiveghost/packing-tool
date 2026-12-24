@@ -1,4 +1,4 @@
-"""Offscreen renders of Sessions and Session details, mockup frames 7a-7h and 8a-8f.
+"""Offscreen renders of Sessions and Session details, mockup frames 7a-7j and 8a-8h.
 
     .venv/bin/python scripts/render_sessions.py [output dir] [--size WIDTHxHEIGHT]
 
@@ -379,6 +379,11 @@ def main(argv: list[str]) -> int:
         select(session_id(1, 2))
         shoot("7b")
 
+        # 7i: the dates menu.
+        js("document.getElementById('s-dates').click()")
+        shoot("7i")
+        js("document.getElementById('s-dates').click()")
+
         # 7c: the take-over question over a stale session.
         stale = by_id[session_id(0, 2)]
         select(stale["session_id"])
@@ -389,6 +394,9 @@ def main(argv: list[str]) -> int:
         ))
         shoot("7c")
         bridge.set_confirm({})
+
+        # 7j: the note about a PC that stopped responding, the actions under it.
+        shoot("7j")
 
         # 7f: a refresh failed; the old list stays, with a row selected.
         select(session_id(0, 1))
@@ -413,6 +421,15 @@ def main(argv: list[str]) -> int:
            ".find(function (n) { return n.dataset.dorder.indexOf('10407') >= 0; });"
            " row.click(); row.scrollIntoView({block: 'center'})")
         shoot("8d")
+        # 8g: "More numbers". 8h: the orders to check.
+        details(finished)
+        js("document.getElementById('d-more').click()")
+        shoot("8g")
+        js("document.getElementById('d-more').click();"
+           " document.getElementById('d-tab-check-button').click()")
+        shoot("8h")
+        js("document.querySelector('[data-dtab=\\'all\\']').click()")
+
         details(finished, query="10999")
         js("document.getElementById('d-query').scrollIntoView()")
         shoot("8e")
