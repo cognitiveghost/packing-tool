@@ -423,7 +423,8 @@ function renderProducts() {
   const key = view.sort.key;
   const dir = view.sort.dir;
   const by = sortLabel(key);
-  const sorted = dir === -1
+  // "most first" only fits the number columns (those a first click sorts downwards).
+  const sorted = dir === -1 && SORT[key] === -1
     ? tn("{n} SKU · sorted by {by}, most first", "{n} SKUs · sorted by {by}, most first",
       skus.length, {by: by})
     : tn("{n} SKU · sorted by {by}", "{n} SKUs · sorted by {by}", skus.length, {by: by});

@@ -558,6 +558,7 @@ def test_a_header_click_sorts_and_a_second_click_reverses(page, qtbot):
     assert _text(view, qtbot, "sku-meta") == "4 SKUs · sorted by SKU · 1 fully packed"
     _eval(qtbot, view, f"({sort}.click(), true)")
     assert _sku_order(view, qtbot) == ["SPF-50", "LST-07", "LIP-RED", "CRM-50"]
+    assert _text(view, qtbot, "sku-meta") == "4 SKUs · sorted by SKU · 1 fully packed"
     # A push keeps the sort the packer chose.
     bridge.set_products({**PRODUCTS, "fully_packed": 2})
     _settle(qtbot, bridge)
