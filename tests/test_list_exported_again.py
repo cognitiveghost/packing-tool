@@ -184,7 +184,9 @@ def packing(main_window, opened, monkeypatch):
     main_window.current_session_path = str(list_path.parent.parent)
     main_window.current_work_dir = str(list_path.parent.parent / "packing" / "DHL_Orders")
     told = []
-    monkeypatch.setattr(main_window, "_acknowledge_list_change", told.append)
+    monkeypatch.setattr(
+        main_window, "_acknowledge_list_change", lambda body, title="": told.append(body)
+    )
     taken_out = []
     monkeypatch.setattr(
         main_window, "_take_out_of_session_info",
@@ -356,3 +358,26 @@ def test_a_slow_read_is_used_by_the_next_check(opened, monkeypatch):
     monkeypatch.setattr("packing_tool.packer_logic.json.load", real_load)
 
     assert logic.refresh_list().status == "changed"
+
+
+@pytest.mark.parametrize(
+    ("break_list", "title"),
+    [
+        (lambda path: path.unlink(), "The packing list was withdrawn"),
+        (lambda path: path.write_text("{not json", encoding="utf-8"), "The packing list cannot be read"),
+    ],
+)
+def test_the_box_is_titled_for_a_withdrawn_or_unreadable_list(
+    main_window, opened, monkeypatch, break_list, title
+):
+    logic, list_path = opened
+    main_window.logic = logic
+    titles = []
+    monkeypatch.setattr(
+        "gui.main_window.ConfirmDialog.exec", lambda box: titles.append(box.windowTitle()) or True
+    )
+    break_list(list_path)
+
+    main_window.on_scanner_input("ORD-1")
+
+    assert titles == [title]

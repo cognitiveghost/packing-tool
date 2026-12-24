@@ -2438,7 +2438,12 @@ class MainWindow(QMainWindow):
             widget.show_notification(text, "status_danger")
             self.flash_border("red")
             _beep(400, 350)
-            self._acknowledge_list_change(text)
+            self._acknowledge_list_change(
+                text,
+                _("The packing list was withdrawn")
+                if check.status == "withdrawn"
+                else _("The packing list cannot be read"),
+            )
             return
 
         reopened = list(logic.reopened_by_list)
@@ -2513,12 +2518,13 @@ class MainWindow(QMainWindow):
         _beep(700, 200)
         self._acknowledge_list_change("\n\n".join(lines))
 
-    def _acknowledge_list_change(self, body: str):
+    def _acknowledge_list_change(self, body: str, title: str = ""):
         """A box only a click closes: a scanner's Enter must not dismiss it."""
         logic = self.logic
         while True:
             dialog = ConfirmDialog(
-                self, title=_("The packing list was exported again"), body=body, verb=_("Checked")
+                self, title=title or _("The packing list was exported again"), body=body,
+                verb=_("Checked"),
             )
             dialog.cancel_button.hide()
             dialog.verb_button.setFocusPolicy(Qt.NoFocus)
