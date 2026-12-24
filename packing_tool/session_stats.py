@@ -1,7 +1,7 @@
 """Live aggregation over the current session's packing list.
 
-Pure pandas, no Qt: the Statistics screen reads these three functions and
-builds widgets from what they return.
+Pure pandas, no Qt: the Packing page's Products tab is built from what these
+functions return.
 
 This is deliberately NOT shared/stats_manager.py. That module is a persisted,
 cross-tool event log (record_analysis, record_packing, get_global_stats) that

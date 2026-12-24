@@ -56,7 +56,7 @@ Do not create releases by hand in the GitHub UI: nothing builds for them.
 
 ## Layout
 
-- `gui/`: the Qt shell (sidebar, command bar, scanner field) and the bridges; `gui/web/` holds the three web documents every screen is drawn in: the app document (Packing, Statistics, Sessions, Session details), the order document (Packer Mode) and the setup document (Worker selection, SKU mapping)
+- `gui/`: the Qt shell (sidebar, command bar, scanner field) and the bridges; `gui/web/` holds the three web documents every screen is drawn in: the app document (Packing, Sessions, Session details), the order document (Packer Mode) and the setup document (Worker selection, SKU mapping)
 - `packing_tool/`: sessions, scanning logic, locks, state
 - `shared/`: code shared with Fulfilment Tool, mirrored from its canonical copy in shopify-fulfillment-tool by `scripts/sync_shared.py` (see `CLAUDE.md`)
 - `docs/adr/`: decisions; `CONTEXT.md`: the domain glossary

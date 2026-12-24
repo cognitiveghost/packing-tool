@@ -1,6 +1,5 @@
 // The app document: Packing, Sessions and Session details (ADR
-// 0003). The page renders what the bridge sends. What Packing and Statistics
-// say is decided in gui/app_bridge.py, what the Sessions pages say in
+// 0003). The page renders what the bridge sends. What Packing says is decided in gui/app_bridge.py, what the Sessions pages say in
 // gui/sessions_payload.py; the page keeps only which order rows were toggled,
 // how the SKU table is sorted, which session is selected and which orders are
 // open in details. Every string from the bridge goes in through textContent.
