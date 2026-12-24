@@ -939,10 +939,14 @@ class PackerModeWidget(QWidget):
 
     def set_focus_to_scanner(self):
         """
-        Sets the keyboard focus to the hidden scanner input field.
+        Sets the keyboard focus to the scanner input field.
         This is crucial for ensuring the barcode scanner's output is captured.
+
+        Only while this screen shows: Qt lets a field on a hidden page hold
+        the keyboard, and a scan would then pack an order nobody can see.
         """
-        self.scanner_input.setFocus()
+        if self.isVisible():
+            self.scanner_input.setFocus()
 
     def update_raw_scan_display(self, text: str):
         """Show the raw text of the last scan beside the outcome."""
