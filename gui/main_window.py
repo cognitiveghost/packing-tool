@@ -200,13 +200,17 @@ def end_check_dialog(parent, body: str) -> ConfirmDialog:
         parent, title=_("Check before ending the session"), body=body, verb=_("End anyway")
     )
     dialog.cancel_button.setText(_("Back to packing"))
-    # A dialog does not grow for wrapped text by itself, so long lines were cut.
+    _fit_wrapped_body(dialog)
+    return dialog
+
+
+def _fit_wrapped_body(dialog: ConfirmDialog) -> None:
+    """A dialog does not grow for wrapped text by itself, so long lines were cut."""
     dialog.setFixedWidth(640)
     label = dialog.body_label
     label.ensurePolished()
     margins = dialog.layout().contentsMargins()
     label.setMinimumHeight(label.heightForWidth(640 - margins.left() - margins.right()))
-    return dialog
 
 
 class MainWindow(QMainWindow):
@@ -1610,6 +1614,11 @@ class MainWindow(QMainWindow):
             return
         if self.logic:
             logic = self.logic
+            # The report and the check below must be of the list as it is now.
+            logic.refresh_list()
+            self._report_list_check(ending=True)
+            if self.logic is not logic or logic.writing_stopped:
+                return
             body = end_check_text(logic.end_check())
             if body and not self._ask_end(body):
                 self.packer_mode_widget.resume_after_complete()
@@ -2236,6 +2245,10 @@ class MainWindow(QMainWindow):
         self.packer_mode_widget.show_notification("", "transparent")
 
         if self.logic.current_order_number is None:
+            # Before the lookup: a list exported again is what gets packed.
+            if self.logic.refresh_list().status in ("withdrawn", "invalid"):
+                self._report_list_check()
+                return
             items, status = self.logic.start_order_packing(text)
             if status == "ORDER_LOADED":
                 order_number_from_scan = self.logic.current_order_number
@@ -2302,6 +2315,12 @@ class MainWindow(QMainWindow):
             if status == "ORDER_BARCODE" and (
                 self.logic.matched_order(text) == self.logic.current_order_number
             ):
+                number = self.logic.current_order_number
+                if self.logic.close_packed_order():
+                    self._handle_order_completion(number)
+                    self.logic.clear_current_order()
+                    self._report_list_check()
+                    return
                 self.packer_mode_widget.show_notification(
                     _("Order {order} is already open", order=self.logic.current_order_number),
                     "status_info",
@@ -2388,6 +2407,164 @@ class MainWindow(QMainWindow):
                 )
                 self._handle_order_completion(current_order_num)
                 self.logic.clear_current_order()
+        self._report_list_check()
+
+    def _report_list_check(self, ending: bool = False):
+        """Tell the packer what a new export of the open list changed.
+
+        ending: the list is being ended, so no session-complete panel is due.
+        """
+        logic = self.logic
+        if not logic:
+            return
+        check, logic.list_check = logic.list_check, None
+        widget = self.packer_mode_widget
+        if check is not None and check.status == "unverified":
+            widget.add_to_notification(_("The packing list could not be checked for changes."))
+            check = None
+        if check is None:
+            # An order opened now may hold units an earlier export took off it.
+            self._tell_of_a_new_list(self._take_out_lines(logic))
+            return
+        if check.status in ("withdrawn", "invalid"):
+            text = (
+                _("This packing list was withdrawn in Fulfilment. Do not ship from it.")
+                if check.status == "withdrawn"
+                else _("The new packing list cannot be read. Export it again in Fulfilment.")
+            )
+            # The last scan counted: show it, or the packer scans it again.
+            for row in logic.current_order_state if logic.current_order_number else []:
+                widget.update_item_row(row["row"], row["packed"], row["packed"] >= row["required"])
+            widget.show_notification(text, "status_danger")
+            self.flash_border("red")
+            _beep(400, 350)
+            self._acknowledge_list_change(
+                text,
+                _("The packing list was withdrawn")
+                if check.status == "withdrawn"
+                else _("The packing list cannot be read"),
+            )
+            return
+
+        reopened = list(logic.reopened_by_list)
+        if reopened:
+            for number in reopened:
+                widget.remove_order_from_history(number)
+            if not self._take_out_of_session_info(logic, reopened):
+                logger.warning(f"Reopened orders still read as packed: {reopened}")
+            if self.logic is not logic:
+                return
+        state = logic.session_packing_state
+        widget.update_session_progress(len(state["completed_orders"]), len(logic.orders_data))
+        widget.set_item_counts(logic.session_item_counts)
+        widget.set_collisions(logic.order_collisions())
+        self.packing_data = {**(self.packing_data or {}), "total_orders": len(logic.orders_data)}
+
+        lines = []
+        number = logic.current_order_number
+        if check.order_changed:
+            widget.display_order(
+                logic.orders_data[number]["items"],
+                logic.current_order_state,
+                metadata=logic.orders_data[number].get("metadata", {}),
+                sku_map=logic.sku_map,
+            )
+            widget.show_unknown_scans(logic.unknown_scans)
+            self._restore_extras()
+            lines.append(_("Order {order} has changed. Check every item.", order=order_label(number)))
+        elif check.order_dropped:
+            widget.clear_screen()
+            lines.append(_("The open order is no longer on the list. Do not ship it."))
+        elif check.order_closed:
+            widget.clear_screen()
+            lines.append(_("The open order is already packed."))
+        lines += self._take_out_lines(logic)
+        if logic.dropped_by_list:
+            orders = ", ".join(str(order_label(n)) for n in logic.dropped_by_list)
+            lines.append(_("Packed orders taken off the list: {orders}. Do not ship them.", orders=orders))
+        if check.packed_changed:
+            orders = ", ".join(str(order_label(n)) for n in check.packed_changed)
+            lines.append(_("Packed orders that changed: {orders}. Check each parcel.", orders=orders))
+        if reopened:
+            orders = ", ".join(str(order_label(n)) for n in reopened)
+            lines.append(_("Packed orders with new items: {orders}. Scan each one again.", orders=orders))
+        self._publish_progress()
+        self._refresh_pages()
+        self._tell_of_a_new_list(lines)
+        # The export may have left nothing to pack.
+        if not ending and self.logic is logic and logic.current_order_number is None:
+            logic._check_all_complete()
+
+    def _take_out_lines(self, logic) -> list[str]:
+        lines = []
+        for number, units in logic.take_out_to_tell().items():
+            items = ", ".join(f"{sku} × {n}" for sku, n in units.items())
+            if number == logic.current_order_number:
+                lines.append(_("Take out of the box: {items}.", items=items))
+            else:
+                lines.append(_(
+                    "Order {order} is off the list. Take out of its box: {items}.",
+                    order=order_label(number), items=items,
+                ))
+        return lines
+
+    def _tell_of_a_new_list(self, lines: list[str]):
+        if not lines:
+            return
+        self.packer_mode_widget.show_notification(
+            _("The packing list was exported again."), "status_warning"
+        )
+        self.flash_border("orange")
+        _beep(700, 200)
+        self._acknowledge_list_change("\n\n".join(lines))
+
+    def _acknowledge_list_change(self, body: str, title: str = ""):
+        """A box only a click closes: a scanner's Enter must not dismiss it."""
+        logic = self.logic
+        while True:
+            dialog = ConfirmDialog(
+                self, title=title or _("The packing list was exported again"), body=body,
+                verb=_("Checked"),
+            )
+            dialog.cancel_button.hide()
+            dialog.verb_button.setFocusPolicy(Qt.NoFocus)
+            _fit_wrapped_body(dialog)
+            if dialog.exec() or self.logic is not logic:
+                break
+        self.packer_mode_widget.set_focus_to_scanner()
+
+    def _take_out_of_session_info(self, logic, numbers: list) -> bool:
+        """Make these orders read as unpacked in session_info.json. False if that failed."""
+        session_path, list_name = self.current_session_path, self.current_packing_list
+        work_dir = Path(self.current_work_dir)
+        # A publish still in flight would put an order back after we take it out.
+        publisher, self._progress_publisher = self._progress_publisher, None
+        failed: list[Exception] = []
+
+        def remove():
+            try:
+                if publisher is not None:
+                    publisher.close()
+                if self.lock_manager.owns_lock(work_dir) is not True:
+                    raise OSError("This PC cannot confirm that it still holds the list")
+                for number in numbers:
+                    self.session_manager.remove_packed_order(session_path, list_name, number)
+            except Exception as error:
+                logger.exception(f"Could not take orders {numbers} out of session_info.json")
+                failed.append(error)
+
+        worker = SessionEndWorker(remove, self)
+        worker.start()
+        while not worker.wait(50):
+            QApplication.processEvents(QEventLoop.ExcludeUserInputEvents)
+        if self.logic is not logic or logic.writing_stopped:  # taken over while we waited
+            return False
+        self._progress_publisher = ProgressPublisher(
+            self.session_manager, getattr(self, "registry_manager", None),
+            self.current_client_id, str(session_path), list_name,
+            may_write=partial(self.lock_manager.owns_lock, work_dir),
+        )
+        return not failed
 
     # REMOVED: _process_shopify_packing_data() method (dead code)
     # This method was never called. Functionality replaced by PackerLogic.load_packing_list_json()
@@ -2458,35 +2635,10 @@ class MainWindow(QMainWindow):
             self.packer_mode_widget.set_focus_to_scanner()
             return
 
-        session_path, list_name = self.current_session_path, self.current_packing_list
-        work_dir = Path(self.current_work_dir)
-        # A publish still in flight would put the order back after we take it out.
-        publisher, self._progress_publisher = self._progress_publisher, None
-        failed: list[Exception] = []
-
-        def remove():
-            try:
-                if publisher is not None:
-                    publisher.close()
-                if self.lock_manager.owns_lock(work_dir) is not True:
-                    raise OSError("This PC cannot confirm that it still holds the list")
-                self.session_manager.remove_packed_order(session_path, list_name, number)
-            except Exception as error:
-                logger.exception(f"Could not reopen order {number}")
-                failed.append(error)
-
-        worker = SessionEndWorker(remove, self)
-        worker.start()
-        while not worker.wait(50):
-            QApplication.processEvents(QEventLoop.ExcludeUserInputEvents)
+        removed = self._take_out_of_session_info(logic, [number])
         if self.logic is not logic or logic.writing_stopped:  # taken over while we waited
             return
-        self._progress_publisher = ProgressPublisher(
-            self.session_manager, getattr(self, "registry_manager", None),
-            self.current_client_id, str(session_path), list_name,
-            may_write=partial(self.lock_manager.owns_lock, work_dir),
-        )
-        if failed or not logic.reopen_order(number):
+        if not removed or not logic.reopen_order(number):
             self.packer_mode_widget.show_notification(
                 _("Order {order} was not reopened. The server did not answer.", order=label),
                 "status_danger",
@@ -2580,6 +2732,7 @@ class MainWindow(QMainWindow):
                 )
             else:
                 self.flash_border("green")
+        self._report_list_check()
         self.packer_mode_widget.set_focus_to_scanner()
 
     def _on_map_sku_from_packer(self, sku: str):
@@ -2662,6 +2815,7 @@ class MainWindow(QMainWindow):
             self.packer_mode_widget.show_notification(
                 _("Extra cleared — continue scanning"), "status_success"
             )
+        self._report_list_check()
         self.packer_mode_widget.set_focus_to_scanner()
 
     def _on_extra_removed(self, norm_sku: str):
@@ -2678,6 +2832,7 @@ class MainWindow(QMainWindow):
             self.packer_mode_widget.show_notification(
                 _("Extra cleared — continue scanning"), "status_success"
             )
+        self._report_list_check()
         self.packer_mode_widget.set_focus_to_scanner()
 
     def _on_all_orders_complete(self):

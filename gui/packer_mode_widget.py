@@ -793,6 +793,18 @@ class PackerModeWidget(QWidget):
         )
         self._push_feedback()
 
+    def add_to_notification(self, text: str):
+        """Add a warning to the band, keeping what it says and offers."""
+        said = self._feedback_text
+        role = self._feedback_role
+        self.show_notification(
+            f"{said} {text}" if said else text,
+            f"status_{role}" if role in ("warning", "danger") else "status_warning",
+            action=self._feedback_action,
+            item=self._feedback_item,
+            code=self._feedback_code,
+        )
+
     def clear_screen_later(self, ms: int):
         """Hold the finished order on screen, then reset.
 

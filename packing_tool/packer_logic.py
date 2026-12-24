@@ -6,8 +6,10 @@ import json
 # Local imports
 import logging
 import os
+import threading
 import time
 from collections import Counter
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
@@ -113,6 +115,41 @@ STATE_READ_RETRY_SECONDS = 0.5
 # This file contains aggregated statistics and performance metrics
 # for the completed packing session
 SUMMARY_FILE_NAME = "session_summary.json"
+
+
+LIST_CHECK_SECONDS = 3.0
+
+
+@dataclass
+class ListCheck:
+    """What a look at the packing list file found, and what it did to the open order."""
+
+    status: str  # "same", "changed", "withdrawn", "invalid" or "unverified"
+    order_changed: bool = False  # the open order has other lines now
+    order_dropped: bool = False  # it is not on the list any more
+    order_closed: bool = False  # it is packed again, as before the last export
+    packed_changed: list[str] = field(default_factory=list)  # packed orders with other lines, not reopened
+
+
+def _list_contents(orders_data: dict) -> dict:
+    """What there is to pack. Notes and tags are left out: they make no order out of date."""
+    return {
+        number: [(str(i.get('SKU')), str(i.get('Quantity'))) for i in order['items']]
+        for number, order in orders_data.items()
+    }
+
+
+def _order_shape(state: list[dict]) -> list[tuple]:
+    return [(_raw_sku(r), r['required'], r['row']) for r in state]
+
+
+def _units_to_take_out(before: list[dict], after: list[dict]) -> dict[str, int]:
+    units: Counter = Counter()
+    for row in before:
+        units[_raw_sku(row)] += row['packed']
+    for row in after:
+        units[_raw_sku(row)] -= row['packed']
+    return {sku: n for sku, n in units.items() if n > 0}
 
 
 def compute_order_timing_metrics(orders_with_timing: list[dict]) -> dict[str, Any]:
@@ -230,6 +267,11 @@ class PackerLogic(QObject):
         super().__init__()
 
         self.client_id = client_id
+        self._list_path: Path | None = None
+        self._list_stamp: tuple | None = None
+        self._list_reader: threading.Thread | None = None
+        self._list_found: list[tuple] = []
+        self.list_check: ListCheck | None = None
         self.profile_manager = profile_manager
         self.work_dir = Path(work_dir)
 
@@ -581,6 +623,7 @@ class PackerLogic(QObject):
             self.session_packing_state['completed_off_list'] = list(state_data.get('completed_off_list', []))
             self.stats_recorded_orders = list(state_data.get('stats_recorded_orders', []))
             self.session_packing_state['reopened'] = dict(state_data.get('reopened', {}))
+            self.session_packing_state['take_out'] = dict(state_data.get('take_out', {}))
             # Load skipped orders timing (maps order_num -> ISO skip timestamp)
             self.session_packing_state['skipped_orders_timing'] = state_data.get('skipped_orders_timing', {})
             # Reasons for skips (absent in sessions written before reasons existed: legacy skips)
@@ -718,6 +761,7 @@ class PackerLogic(QObject):
             "skipped_orders_timing": dict(self.session_packing_state.get('skipped_orders_timing', {})),
             "skipped_orders_reasons": dict(self.session_packing_state.get('skipped_orders_reasons', {})),
             "completed_off_list": list(self.session_packing_state.get('completed_off_list', [])),
+            "take_out": dict(self.session_packing_state.get('take_out', {})),
             "stats_recorded_orders": list(self.stats_recorded_orders),
             # How a reopened order was packed, to put back if the list reverts.
             "reopened": dict(self.session_packing_state.get('reopened', {})),
@@ -1512,6 +1556,10 @@ class PackerLogic(QObject):
                         "packed": found_item['packed'],
                         "is_complete": is_complete,
                     }, status
+                if self._list_blocks_completion():
+                    self._save_session_state_async()
+                    return None, "LIST_CHANGED"
+
                 # Order is complete!
                 status = "ORDER_COMPLETE"
 
@@ -1720,6 +1768,9 @@ class PackerLogic(QObject):
         item['packed'] = item['required']
         self.session_packing_state['in_progress'][self.current_order_number] = self.current_order_state
         all_done = all(s['packed'] >= s['required'] for s in self.current_order_state)
+        if all_done and not self.current_extra_items and self._list_blocks_completion():
+            self._save_session_state_async()
+            return {}, "LIST_CHANGED"
         if all_done and not self.current_extra_items:
             self._complete_current_order()
             del self.session_packing_state['in_progress'][self.current_order_number]
@@ -1790,6 +1841,9 @@ class PackerLogic(QObject):
         if not all_items_done:
             self._save_session_state_async()
             return {}, "EXTRA_CLEARED"
+        if self._list_blocks_completion():
+            self._save_session_state_async()
+            return {}, "LIST_CHANGED"
         # All items packed AND all extras resolved — finalize the order
         self._complete_current_order()
         del self.session_packing_state['in_progress'][self.current_order_number]
@@ -1800,79 +1854,13 @@ class PackerLogic(QObject):
         self._checkpoint_order_complete()  # Checkpoint: order now complete
         return {}, "ORDER_NOW_COMPLETE"
 
-    def load_packing_list_json(self, packing_list_path: Path) -> tuple[int, str]:
-        """
-        Завантажити конкретний пакінг лист з JSON файлу.
-
-        This method loads a specific packing list JSON file generated by Shopify Tool.
-        Packing list JSONs are pre-filtered collections of orders ready for packing,
-        typically organized by courier or delivery method.
-
-        Expected JSON format:
-        {
-          "list_name": "DHL_Orders",
-          "created_at": "2025-11-11T10:00:00",
-          "courier": "DHL",  # Optional, if list is courier-specific
-          "total_orders": 25,
-          "orders": [
-            {
-              "order_number": "ORDER-001",
-              "courier": "DHL",
-              "items": [
-                {"sku": "SKU-123", "quantity": 2, "product_name": "Product A"}
-              ]
-            }
-          ]
-        }
-
-        Args:
-            packing_list_path: Повний шлях до JSON файлу пакінг листа
-                              (e.g., .../packing_lists/DHL_Orders.json)
-
-        Returns:
-            Tuple[int, str]: (кількість замовлень, назва листа)
-
-        Raises:
-            ValueError: Якщо файл не існує або невалідний JSON
-            RuntimeError: If barcode generation fails
-        """
-        logger.info(f"Loading packing list from: {packing_list_path}")
-
-        # Validate file exists
-        packing_list_path = Path(packing_list_path)
-        if not packing_list_path.exists():
-            error_msg = f"Packing list file not found: {packing_list_path}"
-            logger.error(error_msg)
-            raise ValueError(error_msg)
-
-        # Extract list name from filename (without .json extension)
-        list_name = packing_list_path.stem
-
-        # Load JSON data
-        try:
-            with open(packing_list_path, 'r', encoding='utf-8') as f:
-                packing_data = json.load(f)
-
-            logger.debug(f"Loaded packing list: {packing_data.get('list_name', list_name)}")
-
-        except json.JSONDecodeError as e:
-            error_msg = f"Invalid JSON in packing list file: {e}"
-            logger.exception(error_msg)
-            raise ValueError(error_msg)
-        except OSError:
-            # The share, not the list: start_failure words this differently.
-            logger.exception("Could not read the packing list file")
-            raise
-        except Exception as e:
-            error_msg = f"Error reading packing list file: {e}"
-            logger.exception(error_msg)
-            raise ValueError(error_msg)
-
+    def _parse_list(self, packing_data: dict, list_name: str):
+        """(DataFrame, orders_data, total items) of a list's JSON, or None when it is empty."""
         # Extract orders list
         orders_list = packing_data.get('orders', [])
         if not orders_list:
             logger.warning(f"No orders found in packing list: {list_name}")
-            return 0, packing_data.get('list_name', list_name)
+            return None
 
         # Build raw order lookup for metadata preservation
         order_raw_data = {order.get('order_number', ''): order for order in orders_list}
@@ -1928,7 +1916,7 @@ class PackerLogic(QObject):
 
         if df.empty:
             logger.warning("No order items to process")
-            return 0, packing_data.get('list_name', list_name)
+            return None
 
         # Validate required columns
         missing_cols = [col for col in REQUIRED_COLUMNS if col not in df.columns]
@@ -1939,23 +1927,20 @@ class PackerLogic(QObject):
                 error_msg, missing_cols, list(df.columns), "column"
             )
 
-        # Store as packing_list_df and processed_df
-        self.packing_list_df = df
-        self.processed_df = df.copy()
         try:
-            self._total_items = int(pd.to_numeric(df['Quantity'], errors='coerce').sum())
+            total_items = int(pd.to_numeric(df['Quantity'], errors='coerce').sum())
         except Exception as e:
             logger.warning(f"Could not compute total items from Quantity column: {e}")
-            self._total_items = 0
+            total_items = 0
 
         logger.info(f"Converted {len(df)} items from {len(orders_list)} orders to DataFrame")
 
         # Group items by order and populate orders_data
-        self.orders_data = {}
+        orders_data = {}
         for order_number in df['Order_Number'].unique():
             order_df = df[df['Order_Number'] == order_number]
             raw = order_raw_data.get(order_number, {})
-            self.orders_data[order_number] = {
+            orders_data[order_number] = {
                 'items': order_df.to_dict('records'),
                 'metadata': {
                     'order_type':               raw.get('order_type') or '',
@@ -1970,7 +1955,224 @@ class PackerLogic(QObject):
                 },
             }
 
+        return df, orders_data, total_items
+
+    def _apply_list(self, df, orders_data: dict, total_items: int) -> None:
+        self.packing_list_df = df
+        self.processed_df = df.copy()
+        self._total_items = total_items
+        self.orders_data = orders_data
         self._build_order_lookup()
+
+    def _read_list_if_changed(self) -> tuple[str, dict | None, tuple | None]:
+        """(status, JSON, stamp) of the list file, waiting LIST_CHECK_SECONDS at most.
+
+        status: "same", "read", "withdrawn", "invalid" or "unverified".
+        """
+        path, known = self._list_path, self._list_stamp
+        late, self._list_found = self._list_found, []
+        if late and late[0][0] == "read" and late[0][2] != known:
+            return late[0]
+        found: list[tuple] = []
+
+        def read():
+            try:
+                stat = os.stat(path)
+                stamp = (stat.st_mtime_ns, stat.st_size)
+                if stamp == known:
+                    found.append(("same", None, stamp))
+                    return
+                with open(path, encoding='utf-8') as f:
+                    found.append(("read", json.load(f), stamp))
+            except FileNotFoundError:
+                # Without its folder it is the server that is gone, not the list.
+                found.append(("withdrawn" if path.parent.is_dir() else "unverified", None, None))
+            except OSError:
+                logger.exception("Could not check the packing list")
+                found.append(("unverified", None, None))
+            except ValueError:
+                logger.exception("The packing list is no longer readable")
+                found.append(("invalid", None, None))
+
+        # A read still stuck on the share is not joined by a second one.
+        if self._list_reader is None or not self._list_reader.is_alive():
+            self._list_reader = threading.Thread(target=read, name="list-check", daemon=True)
+            self._list_reader.start()
+            self._list_reader.join(LIST_CHECK_SECONDS)
+            if not found:
+                self._list_found = found  # the reader still fills it
+        return found[0] if found else ("unverified", None, None)
+
+    def refresh_list(self) -> ListCheck:
+        """Take in the packing list if Fulfilment exported it again while it is open.
+
+        The result is also left in list_check, for the window to report, when
+        there is something to say.
+        """
+        if self._list_path is None:
+            return ListCheck("same")
+        status, data, stamp = self._read_list_if_changed()
+        if status == "read":
+            try:
+                parsed = self._parse_list(data, self._list_path.stem)
+                status = "read" if parsed else "withdrawn"
+            except Exception:
+                logger.exception("The new packing list is not valid")
+                status = "invalid"
+        if status == "same":
+            return ListCheck("same")
+        if status != "read":
+            self.list_check = ListCheck(status)
+            return self.list_check
+
+        self._list_stamp = stamp
+        old, new = _list_contents(self.orders_data), _list_contents(parsed[1])
+        if old == new:
+            return ListCheck("same")
+
+        number = self.current_order_number
+        unknown_scans = self.unknown_scans
+        before = copy.deepcopy(self.current_order_state) if number else []
+        if number:
+            self.clear_current_order()
+        self._apply_list(*parsed)
+        self._reconcile_with_list()
+
+        check = ListCheck("changed")
+        if number:
+            after = self.session_packing_state['in_progress'].get(number)
+            if after is None:
+                check.order_dropped = number not in self.orders_data
+                check.order_closed = not check.order_dropped
+            else:
+                self.current_order_number = number
+                self.current_order_state = after
+                self.unknown_scans = unknown_scans
+                self._apply_timing(self._parked_timing.pop(number, None))
+                check.order_changed = _order_shape(before) != _order_shape(after)
+                if check.order_changed:
+                    self._follow_lines(after)
+        check.packed_changed = [
+            o for o in self.session_packing_state['completed_orders']
+            if o != number and o in new and old.get(o) != new[o]
+        ]
+        self._save_session_state_async()
+        self.list_check = check
+        return check
+
+    def _follow_lines(self, state: list[dict]) -> None:
+        """Move the open order's scan records to its new lines, dropping units no line holds."""
+        room = {row['row']: row['packed'] for row in state}
+        kept = []
+        for record in self.current_order_items_scanned:
+            for row in state:
+                if row['normalized_sku'] != record.get('sku') or not room[row['row']]:
+                    continue
+                quantity = min(record.get('quantity', 1), room[row['row']])
+                room[row['row']] -= quantity
+                kept.append({**record, 'row': row['row'], 'quantity': quantity})
+                break
+        self.current_order_items_scanned = kept
+
+    def _list_blocks_completion(self) -> bool:
+        """Checked before an order closes: True when it must not close on what is on screen."""
+        check = self.refresh_list()
+        return check.status in ("withdrawn", "invalid") or (
+            check.order_changed or check.order_dropped or check.order_closed
+        )
+
+    def close_packed_order(self) -> bool:
+        """Close the open order when every line is packed and no scan is left to do it.
+
+        That is an order whose unpacked lines a new export removed.
+        """
+        if not self.current_order_number or self.current_extra_items:
+            return False
+        # Nothing packed is nothing to close: a list line without a SKU asks for no scan.
+        if not any(s['packed'] for s in self.current_order_state):
+            return False
+        if not all(s['packed'] >= s['required'] for s in self.current_order_state):
+            return False
+        return self._maybe_complete_after_extra_resolution()[1] == "ORDER_NOW_COMPLETE"
+
+    def load_packing_list_json(self, packing_list_path: Path) -> tuple[int, str]:
+        """
+        Завантажити конкретний пакінг лист з JSON файлу.
+
+        This method loads a specific packing list JSON file generated by Shopify Tool.
+        Packing list JSONs are pre-filtered collections of orders ready for packing,
+        typically organized by courier or delivery method.
+
+        Expected JSON format:
+        {
+          "list_name": "DHL_Orders",
+          "created_at": "2025-11-11T10:00:00",
+          "courier": "DHL",  # Optional, if list is courier-specific
+          "total_orders": 25,
+          "orders": [
+            {
+              "order_number": "ORDER-001",
+              "courier": "DHL",
+              "items": [
+                {"sku": "SKU-123", "quantity": 2, "product_name": "Product A"}
+              ]
+            }
+          ]
+        }
+
+        Args:
+            packing_list_path: Повний шлях до JSON файлу пакінг листа
+                              (e.g., .../packing_lists/DHL_Orders.json)
+
+        Returns:
+            Tuple[int, str]: (кількість замовлень, назва листа)
+
+        Raises:
+            ValueError: Якщо файл не існує або невалідний JSON
+            RuntimeError: If barcode generation fails
+        """
+        logger.info(f"Loading packing list from: {packing_list_path}")
+
+        # Validate file exists
+        packing_list_path = Path(packing_list_path)
+        if not packing_list_path.exists():
+            error_msg = f"Packing list file not found: {packing_list_path}"
+            logger.error(error_msg)
+            raise ValueError(error_msg)
+
+        # Extract list name from filename (without .json extension)
+        list_name = packing_list_path.stem
+
+        # Stamped before the read: an export made meanwhile is read again.
+        stamp = None
+        # Load JSON data
+        try:
+            stat = os.stat(packing_list_path)
+            stamp = (stat.st_mtime_ns, stat.st_size)
+            with open(packing_list_path, 'r', encoding='utf-8') as f:
+                packing_data = json.load(f)
+
+            logger.debug(f"Loaded packing list: {packing_data.get('list_name', list_name)}")
+
+        except json.JSONDecodeError as e:
+            error_msg = f"Invalid JSON in packing list file: {e}"
+            logger.exception(error_msg)
+            raise ValueError(error_msg)
+        except OSError:
+            # The share, not the list: start_failure words this differently.
+            logger.exception("Could not read the packing list file")
+            raise
+        except Exception as e:
+            error_msg = f"Error reading packing list file: {e}"
+            logger.exception(error_msg)
+            raise ValueError(error_msg)
+
+        parsed = self._parse_list(packing_data, list_name)
+        if parsed is None:
+            return 0, packing_data.get('list_name', list_name)
+        self._apply_list(*parsed)
+        self._list_path, self._list_stamp = packing_list_path, stamp
+
         self._reconcile_with_list()
 
         # Initialize session metadata
@@ -2056,6 +2258,7 @@ class PackerLogic(QObject):
         }
         gone = [o for o in state['in_progress'] if o not in on_list]
         for order in gone:
+            self._note_take_out(order, state['in_progress'][order], [])
             del state['in_progress'][order]
             self._parked_timing.pop(order, None)
 
@@ -2074,9 +2277,11 @@ class PackerLogic(QObject):
                 key = _line_key(row, alike)
                 row['packed'] = min(row['required'], packed.get(key, 0))
                 packed[key] = packed.get(key, 0) - row['packed']
+            self._note_take_out(order, saved, fresh)
             saved[:] = fresh  # in place: current_order_state may be this same list
             changed += 1
 
+        self.dropped_by_list = dropped
         self.list_changes = {
             k: v for k, v in
             {"packed_reopened": len(self.reopened_by_list), "packed_dropped": len(dropped),
@@ -2085,6 +2290,28 @@ class PackerLogic(QObject):
         }
         if self.list_changes:
             logger.warning(f"Packing list changed since packing started: {self.list_changes}")
+
+    def _note_take_out(self, order: str, before: list[dict], after: list[dict]) -> None:
+        """Remember the packed units a new list left no line for: they are still in the box."""
+        units = _units_to_take_out(before, after)
+        if units:
+            pending = self.session_packing_state.setdefault('take_out', {})
+            total = Counter(pending.get(order, {}))
+            total.update(units)
+            pending[order] = dict(total)
+
+    def take_out_to_tell(self) -> dict[str, dict[str, int]]:
+        """The units to take out that are due now, each told once.
+
+        Due: the open order, and orders no longer on the list. The others wait
+        until they are opened.
+        """
+        pending = self.session_packing_state.get('take_out', {})
+        due = [o for o in pending if o == self.current_order_number or o not in self.orders_data]
+        told = {o: pending.pop(o) for o in due}
+        if told:
+            self._save_session_state_async()
+        return told
 
     def _undo_untouched_reopenings(self) -> list[str]:
         """Pack again every reopened order nothing was scanned into since.
