@@ -64,7 +64,7 @@ def test_the_pages_slots_reach_their_handlers(main_window_with_list, monkeypatch
     window.session_tabs.setCurrentIndex(PAGE_STATISTICS)
     bridge.showPage("packing")
     assert window.session_tabs.currentIndex() == PAGE_PACKING
-    bridge.openSession()
+    bridge.showPage("sessions")
     assert window.session_tabs.currentIndex() == PAGE_BROWSER
 
 

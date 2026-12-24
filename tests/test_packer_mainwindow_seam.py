@@ -56,6 +56,9 @@ class StubLogic:
     def order_collisions(self):
         return []
 
+    def waiting_overview(self):
+        return {"left": 0, "couriers": [], "back": [], "last": None}
+
     def packed_order_numbers(self):
         return list(self.session_packing_state["completed_orders"])
 

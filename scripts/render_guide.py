@@ -215,6 +215,9 @@ def main(argv: list[str]) -> int:
         # packing: the client, and its seeded lists.
         window.client_combo.setCurrentIndex(window.client_combo.findData(CLIENT))
         sessions_loaded()
+        window.work_list.wait()
+        window.work_list.refresh()
+        window.work_list.wait()
         shoot("packing")
 
         # packer-start, then the first order's barcode and two of its lines.

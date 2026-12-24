@@ -89,6 +89,8 @@ class SessionsPage(QObject):
         self._server_down = False
         self._refresh_worker: RegistryRefreshWorker | None = None
         self._refresh_client: str | None = None
+        # A read for a client since left still runs: closing waits for it too.
+        self._running: set = set()
 
         self._detail_key = ""
         self._detail_entry: dict | None = None
@@ -101,18 +103,15 @@ class SessionsPage(QObject):
         self._pending: tuple[dict, dict] | None = None
 
         self._settings = QSettings("PackingTool", "SessionBrowser")
-        self._auto = self._settings.value("auto_refresh_enabled", True, type=bool)
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._on_tick)
-        if self._auto:
-            last = self._settings.value("last_refresh_time", 0.0, type=float)
-            remaining = max(0, AUTO_REFRESH_MS - int((time.time() - last) * 1000))
-            self._timer.start(remaining or AUTO_REFRESH_MS)
+        last = self._settings.value("last_refresh_time", 0.0, type=float)
+        remaining = max(0, AUTO_REFRESH_MS - int((time.time() - last) * 1000))
+        self._timer.start(remaining or AUTO_REFRESH_MS)
 
         bridge.sessionsFilterChanged.connect(self._on_filter)
         bridge.sessionsFilterCleared.connect(self._on_filter_cleared)
         bridge.refreshSessionsRequested.connect(self.refresh)
-        bridge.autoRefreshChanged.connect(self._on_auto)
         bridge.sessionActionRequested.connect(self._on_action)
         bridge.sessionDetailsRequested.connect(self.open_details)
         bridge.exportSessionsRequested.connect(self._export_sessions)
@@ -154,6 +153,7 @@ class SessionsPage(QObject):
         worker.finished.connect(self._on_worker_finished)
         self._refresh_worker = worker
         self._refresh_client = self._client_id
+        self._running.add(worker)
         worker.start()
 
     def page_shown(self) -> None:
@@ -195,9 +195,8 @@ class SessionsPage(QObject):
     def wait(self, timeout_ms: int = 10000) -> None:
         """Block until the workers are done. Their answers are queued: the
         caller still has to let the event loop run."""
-        for worker in (self._refresh_worker, self._detail_worker):
-            if worker is not None:
-                worker.wait(timeout_ms)
+        for worker in list(self._running):
+            worker.wait(timeout_ms)
 
     def shutdown(self) -> None:
         self._timer.stop()
@@ -220,7 +219,6 @@ class SessionsPage(QObject):
                 loaded=self._loaded,
                 refreshing=self._refreshing,
                 stamp=self._stamp,
-                auto=self._auto,
                 failure=self._failure,
                 open_key=self._open_key,
                 server_down=self._server_down,
@@ -233,6 +231,7 @@ class SessionsPage(QObject):
         worker = self.sender()
         if worker is None:
             return
+        self._running.discard(worker)
         if self._refresh_worker is worker:
             self._refresh_worker = None
         if self._detail_worker is worker:
@@ -258,10 +257,11 @@ class SessionsPage(QObject):
     def _on_filter(self, tab: str, query: str, date_from: str, date_to: str) -> None:
         self._tab = tab
         self._query = query
-        # The page sends back the dates it was given. While they are still the
-        # default they stay the default, so tomorrow the range is tomorrow's.
+        # "default" is "Last 30 days", kept as no dates at all, so that
+        # tomorrow the range is tomorrow's. Typing today's two dates is the same.
         dates = (date_from, date_to)
-        self._dates = None if dates == default_range(_now()) else dates
+        is_default = date_from == "default" or dates == default_range(_now())
+        self._dates = None if is_default else dates
         self._push()
 
     def _on_filter_cleared(self) -> None:
@@ -269,20 +269,11 @@ class SessionsPage(QObject):
         self._dates = None
         self._push()
 
-    def _on_auto(self, enabled: bool) -> None:
-        self._auto = bool(enabled)
-        self._settings.setValue("auto_refresh_enabled", self._auto)
-        if self._auto:
-            self._timer.start(AUTO_REFRESH_MS)
-        else:
-            self._timer.stop()
-        self._push()
-
     def _on_tick(self) -> None:
         # Not while the page is out of sight: that would put a registry read
         # on the warehouse share in the middle of a scan. The timer stays
         # armed, and the next tick after the page is looked at does the work.
-        if self._auto and self._is_showing():
+        if self._is_showing():
             self.refresh()
             self._settings.setValue("last_refresh_time", time.time())
         self._timer.start(AUTO_REFRESH_MS)
@@ -327,7 +318,7 @@ class SessionsPage(QObject):
             "session_id": entry.get("session_id", ""),
             "take_over": None,
         }
-        stale = self._stale_lock(entry.get("work_dir", ""))
+        stale = self._locks.takeable_lock(entry.get("work_dir", ""))
         if stale is not None:
             # Frame 7c: who had it and what comes along, before anything starts.
             self._pending = (info, stale)
@@ -335,32 +326,12 @@ class SessionsPage(QObject):
             return
         self.resumeRequested.emit(info)
 
-    def _stale_lock(self, work_dir: str) -> dict | None:
-        """The lock another process left on this session, if it can be taken.
-
-        A live lock, our own lock and no lock are all None: the start itself
-        deals with those.
-        """
-        if not work_dir:
-            return None
-        try:
-            locked, lock = self._locks.is_locked(Path(work_dir))
-        except OSError:
-            return None
-        if not locked or not lock:
-            return None
-        ours = (
-            lock.get("locked_by") == self._locks.hostname
-            and lock.get("process_id") == self._locks.process_id
-        )
-        if ours or not self._locks.is_lock_stale(lock):
-            return None
-        return lock
-
     def _on_take_over(self, yes: bool) -> None:
         pending, self._pending = self._pending, None
+        if pending is None:
+            return  # the question on screen is the work list's
         self._bridge.set_confirm({})
-        if yes and pending is not None:
+        if yes:
             info, stale = pending
             self.resumeRequested.emit({**info, "take_over": stale})
 
@@ -400,6 +371,7 @@ class SessionsPage(QObject):
         worker.failed.connect(self._on_details_failed)
         worker.finished.connect(self._on_worker_finished)
         self._detail_worker = worker
+        self._running.add(worker)
         worker.start()
 
     def _on_details(self, key: str, details: dict) -> None:
