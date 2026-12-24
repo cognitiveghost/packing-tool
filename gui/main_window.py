@@ -42,11 +42,11 @@ from PySide6.QtWidgets import (
 from gui.app_bridge import (
     closed_session_failure,
     packing_payload,
+    products_payload,
     session_payload,
     start_failure,
-    statistics_payload,
 )
-from gui.app_pages import PAGE_BROWSER, PAGE_PACKING, PAGE_STATISTICS, AppPages
+from gui.app_pages import PAGE_BROWSER, PAGE_PACKING, AppPages
 from gui.command_bar import PAGES, CommandBar
 from gui.components.connection_banner import ConnectionBanner
 from gui.components.sidebar import Sidebar
@@ -101,7 +101,6 @@ logger = logging.getLogger(__name__)
 # tooltip names the shortcut, as the mockup's does.
 RAIL_ITEMS = (
     ("clipboard-list", N_("Packing"), N_("Packing  Ctrl+1")),
-    ("table", N_("Statistics"), N_("Statistics  Ctrl+2")),
     ("folder-open", N_("Sessions"), N_("Sessions  Ctrl+3")),
 )
 
@@ -416,12 +415,11 @@ class MainWindow(QMainWindow):
 
         self.command_bar.open_session_button.clicked.connect(self.open_session_browser)
 
-        # Packing, Statistics, Sessions and Session details are one web
+        # Packing, Sessions and Session details are one web
         # document (ADR 0003). AppPages speaks the QTabWidget calls the code
         # below already makes.
         self.session_tabs = AppPages()
         pages = self.session_tabs.bridge
-        pages.startPackingRequested.connect(lambda: self.switch_to_packer_mode())
         pages.endSessionRequested.connect(lambda: self.end_session())
         pages.clearFilterRequested.connect(lambda: self.search_input.clear())
         pages.chooseClientRequested.connect(lambda: self.client_combo.showPopup())
@@ -604,7 +602,6 @@ class MainWindow(QMainWindow):
         """The document asks for a page by the name the bridge uses."""
         index = {
             "packing": PAGE_PACKING,
-            "statistics": PAGE_STATISTICS,
             "sessions": PAGE_BROWSER,
         }.get(name)
         if index is not None:
@@ -658,9 +655,14 @@ class MainWindow(QMainWindow):
             lambda: None if self._setup_showing() else self.toolbar_end_btn.click()
         )
 
-        for page, _item in enumerate(RAIL_ITEMS):
-            shortcut = QShortcut(QKeySequence(f"Ctrl+{page + 1}"), self)
-            shortcut.activated.connect(lambda p=page: self._go_to_page(p))
+        # Ctrl+2 is Packing's Products tab, so Ctrl+3 stays Sessions.
+        for keys, page, tab in (
+            ("Ctrl+1", PAGE_PACKING, "orders"),
+            ("Ctrl+2", PAGE_PACKING, "products"),
+            ("Ctrl+3", PAGE_BROWSER, None),
+        ):
+            shortcut = QShortcut(QKeySequence(keys), self)
+            shortcut.activated.connect(lambda p=page, t=tab: self._go_to_page(p, t))
 
         help_shortcut = QShortcut(QKeySequence("F1"), self)
         help_shortcut.activated.connect(self._open_user_guide)
@@ -668,16 +670,20 @@ class MainWindow(QMainWindow):
     def _open_user_guide(self):
         open_guide(self, str(self.profile_manager.base_path), "packing-tool")
 
-    def _go_to_page(self, page: int):
+    def _go_to_page(self, page: int, tab: str | None = None):
         """Ctrl+1/2/3. Nothing to go to until a client is chosen, and not
         from Packer Mode: the page behind it would change unseen."""
         in_shell = self.stacked_widget.currentWidget() is self.session_widget
         if self.current_client_id and in_shell:
             self.session_tabs.setCurrentIndex(page)
+            if tab:
+                self.session_tabs.bridge.show_tab(tab)
 
     def _filter_orders(self, text: str):
         """The bar's Filter orders field: the document redraws the index."""
         if self.logic is not None:
+            if text:
+                self.session_tabs.bridge.show_tab("orders")
             self.session_tabs.bridge.set_packing(
                 packing_payload(
                     self.logic.orders_data, self.logic.session_packing_state, text
@@ -688,23 +694,23 @@ class MainWindow(QMainWindow):
         return self.stacked_widget.currentWidget() is self.session_widget
 
     def _push_pages(self):
-        """Send the document what Packing and Statistics show now.
+        """Send the document what Packing shows now.
 
-        With no list open it empties both pages and leaves `session` alone:
+        With no list open it empties the page and leaves `session` alone:
         whoever closed, failed or is opening the session has said which.
         """
         bridge = self.session_tabs.bridge
         logic = self.logic
         if logic is None:
             bridge.set_packing({})
-            bridge.set_statistics({})
+            bridge.set_products({})
             self.command_bar.set_complete(False)
             self._sync_sessions_context()
             return
 
         state = logic.session_packing_state
         packing = packing_payload(logic.orders_data, state, self.search_input.text())
-        statistics = statistics_payload(getattr(logic, "processed_df", None), state)
+        products = products_payload(getattr(logic, "processed_df", None), state)
         complete = packing["totals"]["complete"]
         bridge.set_session(
             session_payload(
@@ -715,13 +721,11 @@ class MainWindow(QMainWindow):
                     if self.current_session_path
                     else ""
                 ),
-                orders=packing["totals"]["orders"],
-                couriers=[courier["name"] for courier in statistics["couriers"]],
                 complete=complete,
             )
         )
         bridge.set_packing(packing)
-        bridge.set_statistics(statistics)
+        bridge.set_products(products)
         self.command_bar.set_complete(complete)
         # A complete list still opens: scanning a packed order offers to reopen it.
         self.packer_mode_button.setEnabled(True)

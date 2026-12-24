@@ -2,7 +2,7 @@
 
 import pytest
 
-from gui.app_pages import PAGE_BROWSER, PAGE_PACKING, PAGE_STATISTICS, AppPages
+from gui.app_pages import PAGE_BROWSER, PAGE_PACKING, AppPages
 
 
 @pytest.fixture
@@ -12,25 +12,17 @@ def pages(qtbot):
     return widget
 
 
-def test_it_has_three_pages_and_starts_on_packing(pages):
-    assert pages.count() == 3
+def test_it_has_two_pages_and_starts_on_packing(pages):
+    assert pages.count() == 2
     assert pages.currentIndex() == PAGE_PACKING
     assert pages.bridge.page == "packing"
 
 
 def test_every_index_is_the_same_view(pages):
-    for index in (PAGE_PACKING, PAGE_STATISTICS, PAGE_BROWSER):
+    for index in (PAGE_PACKING, PAGE_BROWSER):
         assert pages.widget(index) is pages.view
     assert not hasattr(pages, "web_is_current")
     assert not hasattr(pages, "browser")
-
-
-def test_statistics_is_another_page_of_the_document(pages):
-    seen = []
-    pages.currentChanged.connect(seen.append)
-    pages.setCurrentIndex(PAGE_STATISTICS)
-    assert seen == [PAGE_STATISTICS]
-    assert pages.bridge.page == "statistics"
 
 
 def test_sessions_is_a_page_of_the_document(pages):

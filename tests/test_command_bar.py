@@ -83,7 +83,7 @@ def test_a_session_offers_start_packing_as_the_one_primary(bar):
     assert bar.start_packing_button.toolTip() == "Start packing · opens Packer Mode"
 
 
-@pytest.mark.parametrize("page", ["statistics", "browser"])
+@pytest.mark.parametrize("page", ["browser"])
 def test_other_pages_carry_no_packing_actions(bar, page):
     bar.set_session("2026-09-01_1042")
     bar.set_page(page)

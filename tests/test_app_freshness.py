@@ -7,7 +7,7 @@ import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 
-from gui.main_window import PAGE_BROWSER, PAGE_PACKING, PAGE_STATISTICS
+from gui.main_window import PAGE_BROWSER, PAGE_PACKING
 from gui.sessions_payload import session_key
 
 
@@ -66,17 +66,17 @@ def _uncover(window):
     window.stacked_widget.setCurrentWidget(window.session_widget)
 
 
-@pytest.mark.parametrize("page, a_text, b_text", [
-    (PAGE_PACKING, "#A-1001", "#B-2002"),
-    (PAGE_STATISTICS, "SKU-AAA", "SKU-BBB"),
+@pytest.mark.parametrize("tab, a_text, b_text", [
+    ("orders", "#A-1001", "#B-2002"),
+    ("products", "SKU-AAA", "SKU-BBB"),
 ])
 def test_a_page_shown_after_being_hidden_holds_the_current_session_only(
-    shown, qtbot, session_factory, packer_logic_factory, page, a_text, b_text
+    shown, qtbot, session_factory, packer_logic_factory, tab, a_text, b_text
 ):
     window = shown
     pages = window.session_tabs
     view, bridge = pages.view, pages.bridge
-    pages.setCurrentIndex(page)
+    pages.setCurrentIndex(PAGE_PACKING)
     _open(window, _logic(session_factory, packer_logic_factory, "2026-01-01_1", "A-1001", "SKU-AAA"),
           "2026-01-01_1")
     _settle(qtbot, bridge)
@@ -249,8 +249,8 @@ def test_the_shortcuts_still_work_after_a_click_in_the_page(
 
     target = pages.view.focusProxy() or pages.view
     QTest.mouseClick(target, Qt.MouseButton.LeftButton, pos=target.rect().center())
-    QTest.keyClick(window.windowHandle(), Qt.Key.Key_2, Qt.KeyboardModifier.ControlModifier)
-    qtbot.waitUntil(lambda: pages.currentIndex() == PAGE_STATISTICS, timeout=3000)
+    QTest.keyClick(window.windowHandle(), Qt.Key.Key_3, Qt.KeyboardModifier.ControlModifier)
+    qtbot.waitUntil(lambda: pages.currentIndex() == PAGE_BROWSER, timeout=3000)
     QTest.keyClick(window.windowHandle(), Qt.Key.Key_1, Qt.KeyboardModifier.ControlModifier)
     qtbot.waitUntil(lambda: pages.currentIndex() == PAGE_PACKING, timeout=3000)
     QTest.keyClick(window.windowHandle(), Qt.Key.Key_E, Qt.KeyboardModifier.ControlModifier)

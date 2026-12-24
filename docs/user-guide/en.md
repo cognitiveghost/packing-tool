@@ -134,15 +134,14 @@ Two warnings look alike, but they mean different things.
 4. If another PC takes over the list while you are packing, the page says **This list is open on another PC**. The scanner stops. Click **Exit packing**. The orders you packed here up to now are saved.
 5. A session shows **Stale** in the **Sessions** list when the PC that had it has not answered for two minutes. Double-click the session. The app asks **Take over** and the session name. Click **Take over and resume** only when the other PC has really stopped. Click **Cancel** to leave the session alone.
 
-### 9. Statistics
+### 9. The open list
 
-**Statistics** shows the numbers for the open list.
+The top of the **Packing** page shows the list's name and how much is left, for example **82 orders left** of 120, the items packed and any skipped orders. Two tabs on the right switch what is below:
 
-- The top row shows **Orders**, **Completed**, **Items**, **Unique SKUs** and **Progress**.
-- **By courier** shows how many orders are done for each courier.
-- **SKU summary** lists each SKU with its **Total qty**, **Packed** and **Left**. The **Status** column says **Pending**, **Partial** or **Packed**.
+- **Orders** lists every order. Typing in **Filter orders** always shows this tab.
+- **Products** shows **By courier** (how many orders are done for each courier) and **SKU summary** (each SKU with its **Total qty**, **Packed qty** and **Left**). The **Status** column says **Pending**, **Partial** or **Packed**.
 
-![Statistics for an open list, with the orders, items, progress and the SKU summary](img/en/statistics.png)
+![The Products tab of an open list, with the couriers and the SKU summary](img/en/products.png)
 
 ### 10. Sessions and session details
 
@@ -164,8 +163,8 @@ Two warnings look alike, but they mean different things.
 
 - Click **EN** or **BG** at the bottom of the sidebar to change the language.
 - Click **Light** or **Dark** to change the theme.
-- Click ⋯ at the top right of the **Packing**, **Statistics** or **Sessions** page. The menu has **User guide**, **Server connection…**, **Check for updates…** and **Exit**.
-- Press **Ctrl+1** for **Packing**, **Ctrl+2** for **Statistics** and **Ctrl+3** for **Sessions**.
+- Click ⋯ at the top right of the **Packing** or **Sessions** page. The menu has **User guide**, **Server connection…**, **Check for updates…** and **Exit**.
+- Press **Ctrl+1** for **Packing** (the **Orders** tab), **Ctrl+2** for its **Products** tab and **Ctrl+3** for **Sessions**.
 
 ### 12. When something goes wrong
 

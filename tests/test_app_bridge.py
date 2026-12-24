@@ -68,9 +68,7 @@ def _settle(qtbot, bridge):
     qtbot.waitUntil(lambda: bridge.painted_revision >= bridge.revision, timeout=20000)
 
 
-OPEN = session_payload(
-    "open", list_name="DHL_Orders", session_id="2026-10-07_1", orders=4, couriers=["DHL", "DPD"]
-)
+OPEN = session_payload("open", list_name="DHL_Orders", session_id="2026-10-07_1")
 
 
 def test_the_page_carries_the_theme_marker_exactly_once():
@@ -120,10 +118,10 @@ def test_with_no_client_the_page_asks_for_one(page, qtbot):
     # Packing lists every client's work, so only the other pages ask.
     assert not _shown(view, qtbot, "no-client")
     assert _shown(view, qtbot, "work")
-    bridge.set_page("statistics")
+    bridge.set_page("sessions")
     _settle(qtbot, bridge)
     assert _shown(view, qtbot, "no-client")
-    assert _text(view, qtbot, "no-client-title") == "Choose a client to begin"
+    assert _text(view, qtbot, "no-client-title") == "Choose a client"
     _click(view, qtbot, "choose-client")
     qtbot.waitUntil(lambda: chosen == [1], timeout=5000)
 
@@ -193,19 +191,6 @@ def test_3a_the_empty_loading_and_failed_states(page, qtbot):
     assert not _shown(view, qtbot, "w-empty")
 
 
-def test_4a_statistics_with_no_session_points_back_to_packing(page, qtbot):
-    view, bridge = page
-    asked = []
-    bridge.pageRequested.connect(asked.append)
-    bridge.set_shell(client=True, clients=True, server_down=False)
-    bridge.set_page("statistics")
-    _settle(qtbot, bridge)
-    assert _shown(view, qtbot, "stats-empty")
-    assert not _shown(view, qtbot, "work")
-    _click(view, qtbot, "go-packing")
-    qtbot.waitUntil(lambda: asked == ["packing"], timeout=5000)
-
-
 @pytest.mark.parametrize("step, name", [
     (1, "Taking the packing list"),
     (2, "Reading saved progress"),
@@ -220,8 +205,8 @@ def test_3b_opening_names_the_step(page, qtbot, step, name):
     assert _shown(view, qtbot, "opening")
     assert _shown(view, qtbot, "head")
     assert _text(view, qtbot, "head-title") == "DHL_Orders"
-    assert not _shown(view, qtbot, "head-badge")
-    assert not _shown(view, qtbot, "head-start")
+    assert not _shown(view, qtbot, "head-line")
+    assert not _shown(view, qtbot, "head-tabs")
     assert _text(view, qtbot, "step-count") == f"Working · step {step} of 3"
     assert _text(view, qtbot, "step-name") == name
     assert _eval(qtbot, view, "document.querySelectorAll('.app-step-bar.done').length") == step
@@ -246,31 +231,18 @@ def test_3c_a_failed_start_says_why_and_offers_retry_and_close(page, qtbot):
     qtbot.waitUntil(lambda: said == ["retry", "close"], timeout=5000)
 
 
-def test_an_open_session_shows_the_header_with_its_meta(page, qtbot):
+def test_an_open_list_is_headed_by_its_name_and_tabs(page, qtbot):
     view, bridge = page
-    started = []
-    bridge.startPackingRequested.connect(lambda: started.append(1))
     bridge.set_shell(client=True, clients=True, server_down=False)
     bridge.set_session(OPEN)
+    bridge.set_packing(packing_payload(ORDERS, {}))
     _settle(qtbot, bridge)
     assert _text(view, qtbot, "head-title") == "DHL_Orders"
-    assert _text(view, qtbot, "head-id") == "2026-10-07_1"
-    assert _text(view, qtbot, "head-meta") == "4 orders · DHL, DPD"
-    assert _shown(view, qtbot, "head-badge")
-    _click(view, qtbot, "head-start")
-    qtbot.waitUntil(lambda: started == [1], timeout=5000)
-
-
-def test_on_statistics_the_header_is_titled_statistics(page, qtbot):
-    view, bridge = page
-    bridge.set_shell(client=True, clients=True, server_down=False)
-    bridge.set_session(OPEN)
-    bridge.set_page("statistics")
-    _settle(qtbot, bridge)
-    assert _text(view, qtbot, "head-title") == "Statistics"
-    assert _text(view, qtbot, "head-meta") == "DHL_Orders"
-    assert not _shown(view, qtbot, "head-start")
-    assert not _shown(view, qtbot, "head-id")
+    assert _shown(view, qtbot, "head-line")
+    assert _shown(view, qtbot, "head-tabs")
+    assert _text(view, qtbot, "tab-orders-count") == "4"
+    assert _shown(view, qtbot, "orders-tab")
+    assert not _shown(view, qtbot, "products-tab")
 
 
 def test_covered_draws_nothing(page, qtbot):
@@ -322,7 +294,6 @@ def _open_packing(bridge, qtbot, orders=ORDERS, state=STATE, query=""):
     bridge.set_shell(client=True, clients=True, server_down=False)
     bridge.set_session(session_payload(
         "open", list_name="DHL_Orders", session_id="2026-10-07_1",
-        orders=payload["totals"]["orders"], couriers=["DHL", "DPD"],
         complete=payload["totals"]["complete"]))
     bridge.set_packing(payload)
     _settle(qtbot, bridge)
@@ -335,19 +306,15 @@ def _all(view, qtbot, selector, expr="e.textContent"):
     )
 
 
-def test_3d_the_totals_strip(page, qtbot):
+def test_3d_the_head_line(page, qtbot):
     view, bridge = page
     _open_packing(bridge, qtbot)
     assert _shown(view, qtbot, "packing")
-    assert _text(view, qtbot, "tot-done") == "1"
-    assert _text(view, qtbot, "tot-orders") == "of 4"
-    assert _text(view, qtbot, "tot-packed") == "3"
-    assert _text(view, qtbot, "tot-units") == "of 8"
-    assert _text(view, qtbot, "tot-skipped") == "1"
-    assert _text(view, qtbot, "tot-skipped-note") == "still Not started"
-    assert _text(view, qtbot, "tot-pct") == "25%"
-    assert _eval(qtbot, view, "document.getElementById('tot-fill').style.width") == "25%"
-    assert _text(view, qtbot, "tot-left") == "3 orders left · 1 in progress"
+    assert _text(view, qtbot, "head-left") == "3 orders left"
+    assert _text(view, qtbot, "head-of") == "of 4"
+    assert _text(view, qtbot, "head-items") == "3 of 8 items packed"
+    assert _shown(view, qtbot, "head-skipped")
+    assert _text(view, qtbot, "head-skipped") == "1 skipped"
 
 
 def test_3d_groups_in_order_with_counts(page, qtbot):
@@ -449,9 +416,11 @@ def test_3g_complete_shows_the_banner_and_keeps_start_packing(page, qtbot):
     _open_packing(bridge, qtbot, state=done)
     assert _shown(view, qtbot, "complete")
     assert _text(view, qtbot, "complete-text") == "4 of 4 orders packed."
-    assert _text(view, qtbot, "tot-left") == "All orders packed"
-    assert _text(view, qtbot, "tot-skipped-note") == "none"
-    assert _eval(qtbot, view, "document.getElementById('head-start').disabled") is False
+    assert _text(view, qtbot, "head-left") == "All orders packed"
+    assert not _shown(view, qtbot, "head-skipped")
+    _click(view, qtbot, "tab-products")
+    assert _shown(view, qtbot, "complete")  # on both tabs
+    assert _shown(view, qtbot, "products-tab")
     _click(view, qtbot, "complete-end")
     qtbot.waitUntil(lambda: ended == [1], timeout=5000)
 
@@ -460,7 +429,6 @@ def test_an_unfinished_list_has_no_complete_banner(page, qtbot):
     view, bridge = page
     _open_packing(bridge, qtbot)
     assert not _shown(view, qtbot, "complete")
-    assert _eval(qtbot, view, "document.getElementById('head-start').disabled") is False
 
 
 def test_markup_in_a_product_name_is_text(page, qtbot):
@@ -498,15 +466,14 @@ def test_a_new_session_drops_what_the_packer_toggled(page, qtbot):
     _open_packing(bridge, qtbot)
     row = "document.querySelector('.app-order[data-order=\"#11\"]')"
     _eval(qtbot, view, f"({row}.click(), true)")
-    bridge.set_session(session_payload("open", list_name="Other", session_id="2026-10-08_1", orders=4))
+    bridge.set_session(session_payload("open", list_name="Other", session_id="2026-10-08_1"))
     bridge.set_packing(packing_payload(ORDERS, {}))
     _settle(qtbot, bridge)
     assert _eval(qtbot, view, f"{row}.getAttribute('aria-expanded')") == "false"
 
 
-STATS = {
-    "orders": 4, "completed": 1, "items": 7, "unique_skus": 4, "pct": 25,
-    "in_progress": 1, "packed": 3, "fully_packed": 1,
+PRODUCTS = {
+    "fully_packed": 1,
     "couriers": [
         {"name": "DHL", "done": 0, "total": 2},
         {"name": "DPD", "done": 2, "total": 2},
@@ -520,41 +487,49 @@ STATS = {
 }
 
 
-def _open_statistics(bridge, qtbot, stats=STATS):
+def _open_products(bridge, qtbot, products=PRODUCTS):
     bridge.set_shell(client=True, clients=True, server_down=False)
-    bridge.set_session(session_payload(
-        "open", list_name="DHL_Orders", session_id="2026-10-07_1", orders=stats["orders"]))
-    bridge.set_statistics(stats)
-    bridge.set_page("statistics")
+    bridge.set_session(session_payload("open", list_name="DHL_Orders", session_id="2026-10-07_1"))
+    bridge.set_products(products)
     _settle(qtbot, bridge)
+    bridge.show_tab("products")
+    _until_js(qtbot, view_of(bridge), "!document.getElementById('products-tab').hidden")
+
+
+def view_of(bridge):
+    return bridge.parent()
 
 
 def _sku_order(view, qtbot):
     return _all(view, qtbot, ".app-sku .app-sku-code")
 
 
-@pytest.mark.parametrize(("items", "shown"), [(1234, "1234"), (12345, "12 345")])
-def test_bg_statistics_numbers_follow_the_locale(bg, page, qtbot, items, shown):
+@pytest.mark.parametrize(("units", "shown"), [(1234, "1234"), (12345, "12\xa0345")])
+def test_bg_head_numbers_follow_the_locale(bg, page, qtbot, units, shown):
     view, bridge = page
-    _open_statistics(bridge, qtbot, {**STATS, "items": items})
-    assert _text(view, qtbot, "kpi-items") == shown
+    orders = {"#1": {"items": [_line("A", "Alpha", units)]}}
+    _open_packing(bridge, qtbot, orders=orders, state={})
+    assert shown in _text(view, qtbot, "head-items")
 
 
-def test_4b_the_kpi_strip(page, qtbot):
+def test_the_tab_is_kept_over_a_push_and_reset_by_another_list(page, qtbot):
     view, bridge = page
-    _open_statistics(bridge, qtbot)
-    assert _shown(view, qtbot, "statistics")
-    assert (_text(view, qtbot, "kpi-orders"), _text(view, qtbot, "kpi-orders-note")) == ("4", "2 couriers")
-    assert (_text(view, qtbot, "kpi-completed"), _text(view, qtbot, "kpi-completed-note")) == ("1", "1 in progress")
-    assert (_text(view, qtbot, "kpi-items"), _text(view, qtbot, "kpi-items-note")) == ("7", "3 packed")
-    assert (_text(view, qtbot, "kpi-skus"), _text(view, qtbot, "kpi-skus-note")) == ("4", "1 fully packed")
-    assert _text(view, qtbot, "kpi-pct") == "25%"
-    assert _text(view, qtbot, "kpi-pct-note") == "1 of 4 orders complete"
+    _open_products(bridge, qtbot)
+    assert _text(view, qtbot, "tab-products-count") == "4"
+    bridge.set_products({**PRODUCTS, "fully_packed": 2})
+    bridge.set_session(session_payload("open", list_name="DHL_Orders", session_id="2026-10-07_1", complete=True))
+    _settle(qtbot, bridge)
+    assert _shown(view, qtbot, "products-tab")
+    # Another list of the same session opens on Orders.
+    bridge.set_session(session_payload("open", list_name="Other", session_id="2026-10-07_1"))
+    _settle(qtbot, bridge)
+    assert _shown(view, qtbot, "orders-tab")
+    assert not _shown(view, qtbot, "products-tab")
 
 
 def test_4b_couriers_are_bars(page, qtbot):
     view, bridge = page
-    _open_statistics(bridge, qtbot)
+    _open_products(bridge, qtbot)
     assert _all(view, qtbot, ".app-courier-name") == ["DHL", "DPD"]
     assert _all(view, qtbot, ".app-courier .track-fill", "e.style.width") == ["0%", "100%"]
     assert _all(view, qtbot, ".app-courier-left") == ["2 orders left", "All packed"]
@@ -563,9 +538,9 @@ def test_4b_couriers_are_bars(page, qtbot):
 
 def test_4b_the_sku_table_is_sorted_by_left_most_first(page, qtbot):
     view, bridge = page
-    _open_statistics(bridge, qtbot)
+    _open_products(bridge, qtbot)
     assert _sku_order(view, qtbot) == ["SPF-50", "CRM-50", "LST-07", "LIP-RED"]
-    assert _text(view, qtbot, "sku-meta") == "4 SKUs · sorted by Left, most first"
+    assert _text(view, qtbot, "sku-meta") == "4 SKUs · sorted by Left, most first · 1 fully packed"
     assert _eval(
         qtbot, view,
         "document.querySelector('[data-col=\"left\"]').getAttribute('aria-sort')",
@@ -576,22 +551,23 @@ def test_4b_the_sku_table_is_sorted_by_left_most_first(page, qtbot):
 
 def test_a_header_click_sorts_and_a_second_click_reverses(page, qtbot):
     view, bridge = page
-    _open_statistics(bridge, qtbot)
+    _open_products(bridge, qtbot)
     sort = "document.querySelector('.app-sort[data-sort=\"sku\"]')"
     _eval(qtbot, view, f"({sort}.click(), true)")
     assert _sku_order(view, qtbot) == ["CRM-50", "LIP-RED", "LST-07", "SPF-50"]
-    assert _text(view, qtbot, "sku-meta") == "4 SKUs · sorted by SKU"
+    assert _text(view, qtbot, "sku-meta") == "4 SKUs · sorted by SKU · 1 fully packed"
     _eval(qtbot, view, f"({sort}.click(), true)")
     assert _sku_order(view, qtbot) == ["SPF-50", "LST-07", "LIP-RED", "CRM-50"]
+    assert _text(view, qtbot, "sku-meta") == "4 SKUs · sorted by SKU · 1 fully packed"
     # A push keeps the sort the packer chose.
-    bridge.set_statistics({**STATS, "completed": 2})
+    bridge.set_products({**PRODUCTS, "fully_packed": 2})
     _settle(qtbot, bridge)
     assert _sku_order(view, qtbot) == ["SPF-50", "LST-07", "LIP-RED", "CRM-50"]
 
 
 def test_sorting_by_status_goes_pending_partial_packed(page, qtbot):
     view, bridge = page
-    _open_statistics(bridge, qtbot)
+    _open_products(bridge, qtbot)
     _eval(qtbot, view, "(document.querySelector('.app-sort[data-sort=\"state\"]').click(), true)")
     assert _all(view, qtbot, ".app-sku .badge") == ["Pending", "Pending", "Partial", "Packed"]
 
@@ -599,36 +575,35 @@ def test_sorting_by_status_goes_pending_partial_packed(page, qtbot):
 def test_4c_complete_is_full_bars_and_grey_left(page, qtbot):
     view, bridge = page
     done = {
-        **STATS, "completed": 4, "pct": 100, "in_progress": 0, "packed": 7, "fully_packed": 4,
+        "fully_packed": 4,
         "couriers": [{"name": "DHL", "done": 2, "total": 2}, {"name": "DPD", "done": 2, "total": 2}],
-        "skus": [{**row, "packed": row["total"], "left": 0, "state": "packed"} for row in STATS["skus"]],
+        "skus": [{**row, "packed": row["total"], "left": 0, "state": "packed"} for row in PRODUCTS["skus"]],
     }
-    _open_statistics(bridge, qtbot, stats=done)
+    _open_products(bridge, qtbot, products=done)
     assert _all(view, qtbot, ".app-courier .track-fill", "e.style.width") == ["100%", "100%"]
-    assert _text(view, qtbot, "kpi-completed-note") == "none in progress"
+    assert _text(view, qtbot, "sku-meta").endswith(" · 4 fully packed")
     assert _eval(qtbot, view, "document.querySelectorAll('.app-left.zero').length") == 4
-    assert _eval(qtbot, view, "document.getElementById('kpi-fill').style.width") == "100%"
 
 
-def test_statistics_keeps_nothing_of_an_ended_session(page, qtbot):
+def test_products_keeps_nothing_of_an_ended_session(page, qtbot):
     view, bridge = page
-    _open_statistics(bridge, qtbot)
+    _open_products(bridge, qtbot)
     bridge.set_session(session_payload())
-    bridge.set_statistics({})
+    bridge.set_products({})
     _settle(qtbot, bridge)
     assert _eval(qtbot, view, "document.querySelectorAll('.app-sku, .app-courier').length") == 0
-    assert _shown(view, qtbot, "stats-empty")
+    assert not _shown(view, qtbot, "packing")
 
 
 def test_u6_an_open_session_with_no_couriers_or_skus_says_so(page, qtbot):
     view, bridge = page
-    _open_statistics(bridge, qtbot, {**STATS, "couriers": [], "skus": []})
+    _open_products(bridge, qtbot, {**PRODUCTS, "couriers": [], "skus": []})
     assert _text(view, qtbot, "couriers") == "No couriers yet"
     assert _text(view, qtbot, "sku-rows") == "No SKUs yet"
 
 
 def test_u6_the_empty_line_goes_once_there_is_a_courier(page, qtbot):
     view, bridge = page
-    _open_statistics(bridge, qtbot, {**STATS, "couriers": STATS["couriers"][:1], "skus": []})
+    _open_products(bridge, qtbot, {**PRODUCTS, "couriers": PRODUCTS["couriers"][:1], "skus": []})
     assert _all(view, qtbot, "#couriers .app-courier-name") == ["DHL"]
     assert _all(view, qtbot, ".app-empty-line") == ["No SKUs yet"]

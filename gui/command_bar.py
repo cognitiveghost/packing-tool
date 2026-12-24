@@ -31,7 +31,7 @@ from shared.theme import font_css, on_theme_changed, set_button_role
 BAR_HEIGHT = 60
 # Floor density (ADR 0002). Set here: the app sheet does not size controls yet.
 CONTROL_HEIGHT = 44
-PAGES = ("packing", "statistics", "browser")
+PAGES = ("packing", "browser")
 _CLIENT_WIDTH = 250
 _FILTER_MIN, _FILTER_MAX = 170, 300
 _END_TIP = N_("End the current packing session")

@@ -7,9 +7,9 @@ import pandas as pd
 from gui.app_bridge import (
     STEPS,
     packing_payload,
+    products_payload,
     session_payload,
     start_failure,
-    statistics_payload,
 )
 from packing_tool.exceptions import PackingListInvalidError, PackingStateUnreadableError
 
@@ -147,8 +147,8 @@ def test_an_empty_list_is_all_zeros_and_not_complete():
         "in_progress": 0, "pct": 0, "complete": False,
     }
     assert payload["groups"] == []
-    stats = statistics_payload(None, {})
-    assert stats["orders"] == 0 and stats["pct"] == 0 and stats["skus"] == []
+    products = products_payload(None, {})
+    assert products == {"fully_packed": 0, "couriers": [], "skus": []}
 
 
 def test_a_malformed_state_entry_does_not_break_the_payload():
@@ -171,25 +171,25 @@ def _df():
     return pd.DataFrame(rows)
 
 
-def test_statistics_counts_and_notes_inputs():
-    stats = statistics_payload(_df(), STATE)
-    assert (stats["orders"], stats["completed"], stats["items"], stats["unique_skus"]) == (4, 1, 8, 4)
-    assert stats["pct"] == 25
-    assert stats["in_progress"] == 1  # #13 is skipped, so only #10
-    assert stats["packed"] == 4       # 2 of #10, 1 of #12, 1 of #13
-    assert stats["fully_packed"] == 1  # LIP-RED: 3 of 3
+def test_the_head_line_and_products_agree_with_the_state():
+    totals = packing_payload(ORDERS, STATE)["totals"]
+    products = products_payload(_df(), STATE)
+    assert (totals["orders"], totals["done"], totals["units"], totals["packed"]) == (4, 1, 8, 4)
+    assert sum(row["total"] for row in products["skus"]) == totals["units"]
+    assert sum(row["packed"] for row in products["skus"]) == totals["packed"]
+    assert products["fully_packed"] == 1  # LIP-RED: 3 of 3
 
 
-def test_statistics_couriers_carry_done_and_total():
-    stats = statistics_payload(_df(), STATE)
+def test_products_couriers_carry_done_and_total():
+    stats = products_payload(_df(), STATE)
     assert stats["couriers"] == [
         {"name": "DHL", "done": 0, "total": 2},
         {"name": "DPD", "done": 1, "total": 2},
     ]
 
 
-def test_statistics_skus_carry_left_and_state():
-    skus = {row["sku"]: row for row in statistics_payload(_df(), STATE)["skus"]}
+def test_products_skus_carry_left_and_state():
+    skus = {row["sku"]: row for row in products_payload(_df(), STATE)["skus"]}
     assert skus["LIP-RED"] == {
         "sku": "LIP-RED", "product": "Lip balm, red", "total": 3, "packed": 3,
         "left": 0, "state": "packed",
@@ -204,14 +204,6 @@ def test_session_payload_none_and_opening():
     assert opening["step"] == 2
     assert opening["stepName"] == STEPS[1] == "Reading saved progress"
     assert (opening["list"], opening["id"]) == ("DHL_Orders", "2026-10-07_1")
-
-
-def test_session_payload_open_writes_the_meta():
-    one = session_payload("open", orders=1, couriers=["DHL"])
-    assert one["meta"] == "1 order · DHL"
-    many = session_payload("open", orders=120, couriers=["DHL", "DPD", "GLS", "Speedy", "UPS"])
-    assert many["meta"] == "120 orders · DHL, DPD, GLS +2"
-    assert session_payload("open", orders=3)["meta"] == "3 orders"
 
 
 def test_start_failure_names_the_missing_field_and_what_was_found():

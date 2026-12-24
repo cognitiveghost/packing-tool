@@ -4,7 +4,7 @@
 
 <dir> is a folder from Fulfilment's scripts/build_guide_server.py, under the system temp dir. The script copies it
 to a temp dir first and drives MainWindow(config_path=...) against that copy: worker selection, client choice,
-starting a list from the Sessions page, scanning, the statistics, the sessions and their details, the SKU mapping
+starting a list from the Sessions page, scanning, the Products tab, the sessions and their details, the SKU mapping
 page, and a quick map from Packer Mode. Nothing is injected except one quantity in the copy, see FORCE_QTY.
 
 Writes <name>.png into <out> (default docs/user-guide/img/<lang>), light theme, whole window. The names are the
@@ -101,7 +101,7 @@ def main(argv: list[str]) -> int:
         newest_file.write_text(json.dumps(newest_doc, ensure_ascii=False, indent=2), encoding="utf-8")
 
         app = QApplication.instance() or QApplication(sys.argv[:1])
-        from gui.app_pages import PAGE_PACKING, PAGE_STATISTICS
+        from gui.app_pages import PAGE_PACKING
         from gui.main_window import MainWindow
         from gui.sessions_payload import session_key
         from gui.theme import apply_theme, load_saved_theme
@@ -242,10 +242,11 @@ def main(argv: list[str]) -> int:
         window.logic.unknown_scans.clear()
         window.packer_mode_widget.show_unknown_scans([])
 
-        # statistics: drawn while a list is open.
+        # products: the Packing page's second tab, while a list is open.
         shell()
-        window.session_tabs.setCurrentIndex(PAGE_STATISTICS)
-        shoot("statistics")
+        window.session_tabs.bridge.show_tab("products")
+        shoot("products")
+        window.session_tabs.bridge.show_tab("orders")
 
         # packer-force: the forced line of the same order, asked through its own row.
         window.session_tabs.setCurrentIndex(PAGE_PACKING)

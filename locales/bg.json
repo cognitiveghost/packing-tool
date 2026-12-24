@@ -7,7 +7,6 @@
   "A session": "Сесия",
   "Abandoned": "Изоставена",
   "Abandoned sessions": "Изоставени",
-  "Active": "Активна",
   "Add": "Добави",
   "Add mapping": "Добави съпоставяне",
   "Added, not saved": "Добавено, незапазено",
@@ -54,7 +53,6 @@
   "Come back to these": "Върнете се към тези",
   "Complete": "Готово",
   "Completed": "Завършена",
-  "Completed orders": "Завършени",
   "Confirm all remaining units": "Потвърди всички останали бройки",
   "Confirm selected": "Потвърди избрания",
   "Confirmed by hand or forced": "Потвърдени на ръка или принудително",
@@ -130,7 +128,7 @@
   "Fastest": "Най-бърза",
   "Fewer numbers": "По-малко числа",
   "Filter by order number": "Филтрирай по поръчка",
-  "Filter orders": "Филтрирай поръчките",
+  "Filter orders": "Търси поръчка",
   "Finished": "Приключени",
   "Flags": "Флагове",
   "Force confirm": "Потвърди всичко",
@@ -201,7 +199,6 @@
   "No orders match": "Няма съвпадащи поръчки",
   "No orders were recorded for this session.": "За тази сесия не са записани поръчки.",
   "No orders yet": "Още няма поръчки",
-  "No packing data yet": "Все още няма данни за опаковане",
   "No server path is set on this PC yet.\n\nEnter the file server folder, or pick it with Browse, then press Retry.": "Не е зададен път до сървъра на този компютър.\n\nВъведете папката на файловия сървър или я изберете с „Преглед“, после натиснете „Опитай отново“.",
   "No sessions match": "Няма съвпадащи сесии",
   "No sessions yet": "Още няма сесии",
@@ -244,7 +241,6 @@
   "Open session · server unreachable": "Отвори сесия · няма връзка със сървъра",
   "Open to reopen an order": "Отвори, за да върнете поръчка",
   "Opening…": "Отваря се…",
-  "Opens Packer Mode": "Отваря режим „Опаковчик“",
   "Order / Item": "Поръчка / Артикул",
   "Order number or SKU": "Поръчка или SKU",
   "Order numbers look the same": "Номера на поръчки изглеждат еднакви",
@@ -262,11 +258,9 @@
   "Order {order} was not reopened. The server did not answer.": "Поръчка {order} не е отворена отново. Сървърът не отговори.",
   "Order {scan} is already packed": "Поръчка {scan} вече е опакована",
   "Orders": "Поръчки",
-  "Orders complete": "Завършени поръчки",
   "Orders done": "Завършени поръчки",
   "Orders packed": "Опаковани поръчки",
   "Orders per hour": "Поръчки на час",
-  "Orders skipped": "Пропуснати поръчки",
   "Orders with unknown barcodes": "Поръчки с непознати баркодове",
   "Other": "Друго",
   "Other reason": "Друга причина",
@@ -295,7 +289,7 @@
   "Press again to finish": "Натиснете пак за край",
   "Product": "Продукт",
   "Product barcode": "Баркод на артикул",
-  "Progress": "Напредък",
+  "Products": "Продукти",
   "Progress is not saved yet. Waiting for the server.": "Напредъкът още не е запазен. Изчакване на сървъра.",
   "Progress not saved": "Напредъкът не е запазен",
   "Progress not saved — check the network": "Напредъкът не е запазен — проверете мрежата",
@@ -387,13 +381,10 @@
   "Sort by Total qty": "Сортирай по общо количество",
   "Stale": "Застояла",
   "Start": "Започни",
-  "Start a session from the Packing tab to see numbers here.": "Започнете сесия от раздела „Опаковане“, за да видите числата тук.",
   "Start packing": "Започни опаковане",
   "Start packing · opens Packer Mode": "Започни опаковане · отваря режим „Опаковчик“",
   "Started": "Започната",
   "Started / Scanned": "Начало / Сканирано",
-  "Statistics": "Статистика",
-  "Statistics  Ctrl+2": "Статистика  Ctrl+2",
   "Statistics not saved": "Статистиката не е записана",
   "Statistics were not saved.": "Статистиката не беше записана.",
   "Status": "Статус",
@@ -453,13 +444,13 @@
   "Tuesday": "вторник",
   "Undo": "Отмени",
   "Undo last": "Върни последния",
-  "Unique SKUs": "Уникални SKU",
   "Unknown SKU": "Непознат SKU",
   "Unknown SKU {scan} — scan again or map it": "Непознат SKU {scan} — сканирайте отново или го съпоставете",
   "Unknown scans": "Непознати сканирания",
   "Unsaved:": "Незапазени:",
   "Update": "Актуализирай",
   "Use letters, numbers, spaces, dots, hyphens or apostrophes.": "Използвайте букви, цифри, интервали, точки, тирета или апострофи.",
+  "View": "Изглед",
   "View details": "Виж подробностите",
   "Waiting": "Чакащи",
   "Wednesday": "сряда",
@@ -499,8 +490,6 @@
   "items": "артикули",
   "its files are not in the shape this version reads": "файловете ѝ не са във формата, който тази версия чете",
   "no orders packed yet": "още няма опаковани поръчки",
-  "none": "няма",
-  "none in progress": "няма в процес",
   "none skipped": "няма пропуснати",
   "not packed": "не е опакована",
   "nothing": "нищо",
@@ -520,7 +509,6 @@
   "since {start}": "от {start}",
   "skipped": "пропусната",
   "so far": "до момента",
-  "still Not started": "още не е започната",
   "stopped responding": "спря да отговаря",
   "stopped responding, {time}": "спря да отговаря, {time}",
   "untouched": "без активност",
@@ -551,7 +539,6 @@
     "{done} от {n} поръчки"
   ],
   "{done} of {total} orders": "{done} от {total} поръчки",
-  "{done} of {total} orders complete": "{done} от {total} поръчки са завършени",
   "{done} of {total} orders packed.": "{done} от {total} поръчки са опаковани.",
   "{duration} so far": "{duration} до момента",
   "{hits} of {total} orders contain {query}": "{hits} от {total} поръчки съдържат {query}",
@@ -586,10 +573,6 @@
     "{n} корекция",
     "{n} корекции"
   ],
-  "{n} courier": [
-    "{n} куриер",
-    "{n} куриера"
-  ],
   "{n} deleted": [
     "{n} изтрит",
     "{n} изтрити"
@@ -604,7 +587,6 @@
     "{n} допълнителни сканирания · не са в тази поръчка"
   ],
   "{n} fully packed": "{n} напълно опаковани",
-  "{n} in progress": "{n} в процес",
   "{n} item": [
     "{n} артикул",
     "{n} артикула"
@@ -633,12 +615,7 @@
     "{n} поръчка остава",
     "{n} поръчки остават"
   ],
-  "{n} order left · {inProgress} in progress": [
-    "{n} поръчка остава · {inProgress} в процес",
-    "{n} поръчки остават · {inProgress} в процес"
-  ],
   "{n} orders per hour": "{n} поръчки на час",
-  "{n} packed": "{n} опаковани",
   "{n} packed order has new items, scan them": [
     "{n} опакована поръчка има нови артикули, сканирайте ги",
     "{n} опаковани поръчки имат нови артикули, сканирайте ги"
@@ -674,6 +651,7 @@
   "{packed} / {required} items": "{packed} / {required} артикула",
   "{packed} of {items} items": "{packed} от {items} артикула",
   "{packed} of {required}": "{packed} от {required}",
+  "{packed} of {total} items packed": "{packed} от {total} артикула опаковани",
   "{packed} of {total} orders packed, {n} item, in {duration}.": [
     "{packed} от {total} поръчки опаковани, {n} артикул за {duration}.",
     "{packed} от {total} поръчки опаковани, {n} артикула за {duration}."

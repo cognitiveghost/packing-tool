@@ -2,10 +2,11 @@
 
 import json
 
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import QMessageBox, QTabWidget, QTreeWidget
 
 from gui.app_bridge import session_payload
-from gui.main_window import PAGE_BROWSER, PAGE_PACKING, PAGE_STATISTICS
+from gui.main_window import PAGE_BROWSER, PAGE_PACKING
 from shared.components.toast import Toast
 
 
@@ -24,7 +25,7 @@ def test_the_qt_tree_tabs_and_statistics_widget_are_gone(main_window):
 def test_with_no_session_the_document_is_told_so(main_window):
     bridge = _bridge(main_window)
     assert bridge.session["state"] == "none"
-    assert bridge.packing == {} and bridge.statistics == {}
+    assert bridge.packing == {} and bridge.products == {}
     assert bridge.shell == {"client": True, "clients": True, "serverDown": False}
 
 
@@ -33,10 +34,8 @@ def test_a_loaded_list_reaches_both_pages(main_window_with_list):
     bridge = _bridge(window)
     assert bridge.session["state"] == "open"
     assert bridge.session["list"] == "DHL_Orders"
-    assert bridge.session["meta"] == "2 orders · DHL"
     assert bridge.packing["totals"]["orders"] == 2
-    assert bridge.statistics["orders"] == 2
-    assert [c["name"] for c in bridge.statistics["couriers"]] == ["DHL"]
+    assert [c["name"] for c in bridge.products["couriers"]] == ["DHL"]
 
 
 def test_the_filter_field_drives_the_packing_payload(main_window_with_list):
@@ -52,16 +51,14 @@ def test_the_filter_field_drives_the_packing_payload(main_window_with_list):
 def test_the_pages_slots_reach_their_handlers(main_window_with_list, monkeypatch):
     window = main_window_with_list
     called = []
-    monkeypatch.setattr(window, "switch_to_packer_mode", lambda: called.append("start"))
     monkeypatch.setattr(window, "end_session", lambda: called.append("end"))
     monkeypatch.setattr(window.client_combo, "showPopup", lambda: called.append("client"))
     bridge = _bridge(window)
-    bridge.startPacking()
     bridge.endSession()
     bridge.chooseClient()
-    assert called == ["start", "end", "client"]
+    assert called == ["end", "client"]
 
-    window.session_tabs.setCurrentIndex(PAGE_STATISTICS)
+    window.session_tabs.setCurrentIndex(PAGE_BROWSER)
     bridge.showPage("packing")
     assert window.session_tabs.currentIndex() == PAGE_PACKING
     bridge.showPage("sessions")
@@ -105,7 +102,7 @@ def test_ending_a_session_empties_the_document(main_window_with_list):
     window._teardown_session()
     bridge = _bridge(window)
     assert bridge.session["state"] == "none"
-    assert bridge.packing == {} and bridge.statistics == {}
+    assert bridge.packing == {} and bridge.products == {}
     assert window.toolbar_end_btn.property("role") == "secondary"
 
 
@@ -271,6 +268,18 @@ def test_changing_client_drops_a_failure(main_window):
 
 
 def test_a_failed_start_leaves_the_packing_page_showing(main_window):
-    main_window.session_tabs.setCurrentIndex(PAGE_STATISTICS)
+    main_window.session_tabs.setCurrentIndex(PAGE_BROWSER)
     main_window._show_start_failure("Session could not be opened", "x", "L")
     assert main_window.session_tabs.currentIndex() == PAGE_PACKING
+
+
+def test_typing_a_filter_and_the_shortcuts_ask_for_a_tab(main_window_with_list):
+    window = main_window_with_list
+    asked = []
+    _bridge(window).tabRequested.connect(asked.append)
+    window.search_input.setText("SKU")
+    window.search_input.clear()
+    assert asked == ["orders"]  # clearing the field leaves the tab alone
+    for keys in ("Ctrl+2", "Ctrl+1"):
+        next(s for s in window.findChildren(QShortcut) if s.key() == QKeySequence(keys)).activated.emit()
+    assert asked == ["orders", "products", "orders"]

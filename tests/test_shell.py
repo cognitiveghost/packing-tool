@@ -10,7 +10,6 @@ from PySide6.QtWidgets import QStatusBar
 from gui.main_window import (
     PAGE_BROWSER,
     PAGE_PACKING,
-    PAGE_STATISTICS,
     RAIL_ITEMS,
     MainWindow,
 )
@@ -35,20 +34,20 @@ def window(qapp, tmp_path_factory):
 
 
 def test_the_pages_are_one_web_view_and_the_session_browser(window):
-    """ADR 0003: Packing and Statistics are two pages of one document."""
+    """ADR 0003: Packing and Sessions are two pages of one document."""
     from gui.app_pages import AppPages
 
     assert isinstance(window.session_tabs, AppPages)
-    assert window.session_tabs.widget(PAGE_PACKING) is window.session_tabs.widget(PAGE_STATISTICS)
+    assert window.session_tabs.widget(PAGE_PACKING) is window.session_tabs.widget(PAGE_BROWSER)
 
 
 def test_there_is_one_rail_item_per_page(window):
-    assert window.session_tabs.count() == len(RAIL_ITEMS) == 3
+    assert window.session_tabs.count() == len(RAIL_ITEMS) == 2
 
 
 def test_the_rail_drives_the_pages(window):
-    window.nav_rail.set_current(PAGE_STATISTICS)
-    assert window.session_tabs.currentIndex() == PAGE_STATISTICS
+    window.nav_rail.set_current(PAGE_BROWSER)
+    assert window.session_tabs.currentIndex() == PAGE_BROWSER
 
 
 def test_the_pages_drive_the_rail_back(window):
@@ -228,10 +227,10 @@ def test_the_worker_is_in_the_sidebar_footer(window):
     assert window.sidebar.worker_name.toolTip() == window.current_worker_name
 
 
-def test_the_destinations_are_the_mockups_three(window):
-    assert [label for _i, label, _t in RAIL_ITEMS] == ["Packing", "Statistics", "Sessions"]
-    tips = [window.nav_rail.button(i).toolTip() for i in range(3)]
-    assert tips == ["Packing  Ctrl+1", "Statistics  Ctrl+2", "Sessions  Ctrl+3"]
+def test_the_destinations_are_packing_and_sessions(window):
+    assert [label for _i, label, _t in RAIL_ITEMS] == ["Packing", "Sessions"]
+    tips = [window.nav_rail.button(i).toolTip() for i in range(2)]
+    assert tips == ["Packing  Ctrl+1", "Sessions  Ctrl+3"]
     assert window.nav_rail is window.sidebar.rail
 
 
