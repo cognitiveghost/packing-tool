@@ -22,6 +22,7 @@ from PySide6.QtWebEngineWidgets import QWebEngineView
 
 from gui.theme import current_tokens
 from packing_tool.packer_logic import normalize_sku
+from packing_tool.skip_reasons import reason_label
 from shared.i18n import _, _n
 from shared.web_page import PageBridge, mount_page
 
@@ -259,6 +260,36 @@ def session_end_payload(
     return {"title": _("Session complete"), "body": body}
 
 
+def waiting_payload(overview: dict[str, Any]) -> dict[str, Any]:
+    """PackerLogic.waiting_overview() in the words the waiting screen shows."""
+    left = overview["left"]
+    if left:
+        title = _n("Left to pack: {n} order", "Left to pack: {n} orders", left)
+    else:
+        title = _("Only skipped orders are left") if overview["back"] else ""
+    last = overview["last"]
+    if last:
+        last = {
+            "order": str(last["order"]),
+            "label": order_label(last["order"]),
+            "note": _n("{courier}, {n} item", "{courier}, {n} items",
+                       last["items"], courier=last["courier"]),
+        }
+    return {
+        "leftTitle": title,
+        "couriers": overview["couriers"],
+        "back": [
+            {
+                "order": str(entry["order"]),
+                "label": order_label(entry["order"]),
+                "note": _("Started") if entry["started"] else reason_label(entry["reason"]),
+            }
+            for entry in overview["back"]
+        ],
+        "last": last or {},
+    }
+
+
 # main_window.flash_border() has always been called with a colour word. The
 # document speaks in status roles, so the translation lives here rather than in
 # a dict on MainWindow. An unknown word raises: a silently-passed-through value
@@ -309,6 +340,7 @@ class PackerBridge(PageBridge):
     questionChanged = Signal()
     skipChanged = Signal()
     takeoverChanged = Signal()
+    waitingChanged = Signal()
     # JS-facing: the scan cue (S4). The page draws it; Qt has no element left
     # on this screen to flash.
     scanFlashed = Signal(str)
@@ -332,6 +364,8 @@ class PackerBridge(PageBridge):
     questionAnswered = Signal(bool)
     skipAnswered = Signal(str, str)
     skipCancelled = Signal()
+    openOrderRequested = Signal(str)
+    reopenOrderRequested = Signal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -349,6 +383,7 @@ class PackerBridge(PageBridge):
         self._question: dict = {}
         self._skip: dict = {}
         self._takeover: dict = {}
+        self._waiting: dict = {}
 
     # --- out: Python -> JS -------------------------------------------------
 
@@ -433,6 +468,12 @@ class PackerBridge(PageBridge):
     # Another PC holds the list: {"holder", "list"}; {} when this PC does.
     takeover = Property("QVariantMap", _get_takeover, notify=takeoverChanged)
 
+    def _get_waiting(self) -> dict:
+        return self._waiting
+
+    # The screen between orders, waiting_payload()'s; {} while an order is open.
+    waiting = Property("QVariantMap", _get_waiting, notify=waitingChanged)
+
     # --- in: JS -> Python --------------------------------------------------
 
     @Slot(int)
@@ -507,6 +548,14 @@ class PackerBridge(PageBridge):
     def cancelSkip(self) -> None:
         self.skipCancelled.emit()
 
+    @Slot(str)
+    def openWaiting(self, order) -> None:
+        self.openOrderRequested.emit(str(order))
+
+    @Slot(str)
+    def reopenPacked(self, order) -> None:
+        self.reopenOrderRequested.emit(str(order))
+
     # --- Python-facing API -------------------------------------------------
 
     def set_banner(self, payload: dict) -> None:
@@ -570,6 +619,10 @@ class PackerBridge(PageBridge):
     def set_skip(self, payload: dict) -> None:
         self._skip = dict(payload or {})
         self.skipChanged.emit()
+
+    def set_waiting(self, payload: dict) -> None:
+        self._waiting = dict(payload or {})
+        self.waitingChanged.emit()
 
     def set_takeover(self, payload: dict) -> None:
         self._takeover = dict(payload or {})
