@@ -532,6 +532,8 @@ class MainWindow(QMainWindow):
         self.packer_mode_widget.map_sku_requested.connect(self._on_map_sku_from_packer)
         self.packer_mode_widget.extra_confirmed.connect(self._on_extra_confirmed)
         self.packer_mode_widget.reopen_requested.connect(self._on_reopen_order)
+        self.packer_mode_widget.open_order_requested.connect(self._on_open_waiting_order)
+        self.packer_mode_widget.reopen_order_requested.connect(self._on_reopen_waiting_order)
         self.packer_mode_widget.extra_removed.connect(self._on_extra_removed)
         self.packer_mode_widget.end_session_requested.connect(self.end_session)
         self.packer_mode_widget.view_changed.connect(self._on_view_changed)
@@ -2141,6 +2143,7 @@ class MainWindow(QMainWindow):
         )
         self.packer_mode_widget.set_item_counts(self.logic.session_item_counts)
         self.packer_mode_widget.set_collisions(self.logic.order_collisions())
+        self.packer_mode_widget.set_waiting_source(self.logic.waiting_overview)
 
     def switch_to_packer_mode(self):
         """Enter Packer Mode once the app document has painted itself empty.
@@ -2427,6 +2430,18 @@ class MainWindow(QMainWindow):
             )
         self.packer_mode_widget.clear_screen_later(ORDER_CLEAR_MS)
         self._publish_progress()
+
+    def _on_open_waiting_order(self, order: str):
+        """Open on the waiting screen: the same path as scanning the number."""
+        if self.logic and not self.logic.current_order_number:
+            self.on_scanner_input(order)
+
+    def _on_reopen_waiting_order(self, order: str):
+        """Reopen under "Last packed". The band's Reopen keeps its own order."""
+        previous, self._reopen_candidate = self._reopen_candidate, order
+        self._on_reopen_order()
+        if self._reopen_candidate == order:  # declined or failed
+            self._reopen_candidate = previous
 
     def _on_reopen_order(self):
         """The Reopen button beside "already packed"."""

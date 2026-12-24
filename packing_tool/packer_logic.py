@@ -22,7 +22,7 @@ from PySide6.QtCore import QObject, Signal
 
 from packing_tool.async_state_writer import AsyncStateWriter
 from packing_tool.exceptions import PackingListInvalidError, PackingStateUnreadableError
-from packing_tool.session_stats import orders_by_worker
+from packing_tool.session_stats import courier_totals, orders_by_worker
 from packing_tool.skip_reasons import clean_reason
 from packing_tool.timing import timed
 from shared.atomic_write import atomic_write_json
@@ -1097,6 +1097,52 @@ class PackerLogic(QObject):
             ],
             "extra": [number for number, (_items, extra, _unknown) in records.items() if extra],
             "unknown": [number for number, (_items, _extra, unknown) in records.items() if unknown],
+        }
+
+    def waiting_overview(self) -> dict[str, Any]:
+        """What Packer Mode shows between orders. Changes nothing.
+
+        "left" counts the orders still to pack, skipped ones excluded, with one
+        row per courier, largest first. "back" is the skipped orders, then the
+        ones left half packed. "last" is the newest order still counted packed.
+        """
+        state = self.session_packing_state
+        done = set(state.get('completed_orders', []))
+        skipped = [o for o in state.get('skipped_orders', [])
+                   if o in self.orders_data and o not in done]
+        reasons = state.get('skipped_orders_reasons', {})
+        back = [{"order": o, "started": False, "reason": reasons.get(o)} for o in skipped]
+        back += [
+            {"order": o, "started": True, "reason": None}
+            for o, rows in state.get('in_progress', {}).items()
+            if o in self.orders_data and o not in done and o not in skipped
+            and any(row.get('packed', 0) > 0 for row in rows)
+        ]
+
+        couriers = [
+            {"courier": str(row["courier"]), "left": row["orders"] - row["done"]}
+            for row in courier_totals(self.packing_list_df, done | set(skipped))
+            if row["orders"] > row["done"]
+        ]
+        couriers.sort(key=lambda row: -row["left"])
+
+        last = None
+        packed = self._on_list_metadata()
+        # By time: a restored reopening is appended out of order.
+        newest = max(packed, key=lambda o: str(o.get('completed_at') or ''), default=None)
+        if newest and newest.get('order_number') in self.orders_data:
+            number = newest['order_number']
+            last = {
+                "order": number,
+                "courier": str(self.orders_data[number]['items'][0].get('Courier', '')),
+                "items": newest.get('items_count', 0),
+            }
+
+        return {
+            "left": sum(1 for o in self.orders_data if o not in done and o not in skipped),
+            "couriers": couriers,
+            "back": back,
+            "last": last,
         }
 
     def set_worker(self, worker_id: str | None, worker_name: str | None) -> None:

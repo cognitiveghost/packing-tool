@@ -137,6 +137,25 @@ def main(argv: list[str]) -> int:
         fresh()
         shoot("6a-{theme}")
 
+        # The waiting screen with something to show: 8 couriers, long names,
+        # skipped and half-packed orders, the last one packed.
+        fresh()
+        names = ["Speedy", "DHL Express Worldwide", "DPD", "Econt Express", "FedEx",
+                 "GLS", "Lockers and pickup points", "Sameday"]
+        overview = {
+            "left": 81,
+            "couriers": [{"courier": n, "left": 41 - 5 * i} for i, n in enumerate(names)],
+            "back": [
+                {"order": "10403", "started": False, "reason": {"code": "out_of_stock"}},
+                {"order": "10388", "started": False,
+                 "reason": {"code": "other", "text": "customer wants it held until Friday"}},
+                {"order": "10371", "started": True, "reason": None},
+            ],
+            "last": {"order": "10406", "courier": "DPD", "items": 6},
+        }
+        widget.set_waiting_source(lambda: overview)
+        shoot("6a-{theme}-waiting")
+
         order()
         shoot("6b-{theme}")
 
