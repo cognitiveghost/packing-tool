@@ -24,6 +24,7 @@ from gui.packer_bridge import (
     order_label,
     summary_lines,
     unknown_rows,
+    waiting_payload,
 )
 from gui.theme import current_tokens
 from packing_tool.packer_logic import normalize_sku
@@ -113,6 +114,8 @@ class PackerModeWidget(QWidget):
     map_barcode_requested = Signal(str)  # raw barcode from an unmatched scan
     manual_confirm_requested = Signal(str, int)  # (SKU, row) confirmed by hand, not scanned
     view_changed = Signal(str)  # the packer picked another view
+    open_order_requested = Signal(str)  # Open on the waiting screen
+    reopen_order_requested = Signal(str)  # Reopen on the waiting screen
 
     def __init__(self, parent: QWidget = None, sim_mode: bool = False):
         """
@@ -144,6 +147,11 @@ class PackerModeWidget(QWidget):
         self._hand_lock.setSingleShot(True)
         self._hand_lock.setInterval(HAND_LOCK_MS)
         self._hand_lock.timeout.connect(lambda: self._push_rows())
+        # Runs after Open on the waiting screen: the order's own buttons appear
+        # where Open was, so the second click of a double click is dropped.
+        self._open_lock = QTimer(self)
+        self._open_lock.setSingleShot(True)
+        self._open_lock.setInterval(HAND_LOCK_MS)
         # What F2 takes back, newest last: a row for a packed unit, a SKU for an extra.
         self._packed_units: list[int | str] = []
         self._extra_counts: dict[str, int] = {}
@@ -154,6 +162,7 @@ class PackerModeWidget(QWidget):
         self._orders_done = 0
         self._orders_total = 0
         self._item_counts = None
+        self._waiting_source = None
         self._history = []
         self._unsaved = False
         # Why the scanner is off, when it is: see _sync_scanner().
@@ -186,6 +195,8 @@ class PackerModeWidget(QWidget):
         self.bridge.mapBarcodeRequested.connect(self._on_map_barcode)
         self.bridge.endSessionRequested.connect(self.end_session_requested.emit)
         self.bridge.reopenRequested.connect(self.reopen_requested.emit)
+        self.bridge.openOrderRequested.connect(self._on_open_order)
+        self.bridge.reopenOrderRequested.connect(self._on_reopen_packed)
         self.bridge.exitPackingRequested.connect(self.exit_packing_mode.emit)
         self.bridge.questionAnswered.connect(self._on_question_answered)
         self.bridge.skipAnswered.connect(self._on_skip_answered)
@@ -582,13 +593,48 @@ class PackerModeWidget(QWidget):
 
     def _on_extra_confirmed(self, norm_sku: str):
         """Emit extra_confirmed for the given normalized SKU."""
+        if self._open_lock.isActive():
+            return
         self.extra_confirmed.emit(norm_sku)
         self.set_focus_to_scanner()
 
     def _on_extra_removed(self, norm_sku: str):
         """Emit extra_removed for the given normalized SKU."""
+        if self._open_lock.isActive():
+            return
         self.extra_removed.emit(norm_sku)
         self.set_focus_to_scanner()
+
+    def _can_leave_waiting(self) -> bool:
+        """A click on the waiting screen counts only while a scan would."""
+        return not self._order_open and self.scanner_input.isEnabled()
+
+    def _on_open_order(self, order: str):
+        if self._can_leave_waiting():
+            self.open_order_requested.emit(order)
+            # A double click must not reach a hand confirm on the new order.
+            if self._order_open:
+                self._open_lock.start()
+                self._hand_lock.start()
+                self._push_rows()
+        self.set_focus_to_scanner()
+
+    def _on_reopen_packed(self, order: str):
+        if self._can_leave_waiting():
+            self.reopen_order_requested.emit(order)
+        self.set_focus_to_scanner()
+
+    def set_waiting_source(self, source):
+        """Where the waiting screen's data comes from: a () -> overview."""
+        self._waiting_source = source
+        self._push_waiting()
+
+    def _push_waiting(self):
+        """Read the session only when no order is on screen."""
+        if self._order_open or self._waiting_source is None:
+            self.bridge.set_waiting({})
+        else:
+            self.bridge.set_waiting(waiting_payload(self._waiting_source()))
 
     def _on_map_barcode(self, barcode: str):
         """Forward an unmatched scan's barcode; MainWindow owns the page."""
@@ -641,6 +687,7 @@ class PackerModeWidget(QWidget):
             else ""
         )
         self._order_number = order_number
+        self._push_waiting()
         self.bridge.set_banner(banner_payload(order_number, metadata))
         self._order_label.setText(order_label(order_number))
         self._push_rows()
@@ -746,6 +793,18 @@ class PackerModeWidget(QWidget):
         )
         self._push_feedback()
 
+    def add_to_notification(self, text: str):
+        """Add a warning to the band, keeping what it says and offers."""
+        said = self._feedback_text
+        role = self._feedback_role
+        self.show_notification(
+            f"{said} {text}" if said else text,
+            f"status_{role}" if role in ("warning", "danger") else "status_warning",
+            action=self._feedback_action,
+            item=self._feedback_item,
+            code=self._feedback_code,
+        )
+
     def clear_screen_later(self, ms: int):
         """Hold the finished order on screen, then reset.
 
@@ -801,6 +860,7 @@ class PackerModeWidget(QWidget):
         self.show_notification(_("Scan an order barcode"), "status_info")
         self._push_rows()
         self._sync_scanner()
+        self._push_waiting()
 
     def show_session_complete(self, payload: dict[str, str]):
         """Show the session's terminal state in place of the order document.
@@ -838,6 +898,7 @@ class PackerModeWidget(QWidget):
         self._orders_done = 0
         self._orders_total = 0
         self._item_counts = None
+        self._waiting_source = None
         self._unsaved = False
         self.bridge.set_unsaved(False)
         self.bridge.set_collisions("")
@@ -956,6 +1017,8 @@ class PackerModeWidget(QWidget):
         self._orders_done = completed
         self._orders_total = total
         self._push_progress()
+        if not self._order_open:  # reopened from this screen
+            self._push_waiting()
 
     def _sku_label(self, norm_sku: str) -> str:
         """The SKU as the packing list writes it: "01-FACE-1005", not "01face1005"."""

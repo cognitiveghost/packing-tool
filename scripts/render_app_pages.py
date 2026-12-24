@@ -16,6 +16,7 @@ import os
 import sys
 import tempfile
 import time
+from datetime import datetime, timedelta
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -70,6 +71,32 @@ def synthetic_orders() -> list[dict]:
             }
         )
     return orders
+
+
+WORK_CLIENTS = [("ACME", "Acme Cosmetics"), ("NORD", "Nordic Home"), ("PETS", "Petshop BG")]
+
+
+def work_entries() -> dict:
+    """Frame 3a: one list to continue, four waiting, one on another PC."""
+    now = datetime.now().astimezone()
+
+    def entry(status, name, total, done=0, hours=2, **over):
+        stamp = (now - timedelta(hours=hours)).isoformat()
+        return {
+            "session_id": f"{now.date().isoformat()}_1", "packing_list_name": name,
+            "status": status, "total_orders": total, "completed_orders": done,
+            "created_at": stamp, "started_at": stamp, "last_updated": stamp,
+            "work_dir": "w", "session_path": "s", **over,
+        }
+
+    return {
+        "ACME": [entry("paused", "Morning_wave", 120, 38, worker_name="Desislava Ilieva"),
+                 entry("not_started", "Afternoon_wave", 96, hours=1)],
+        "NORD": [entry("not_started", "DHL_Orders", 24, hours=3),
+                 entry("not_started", "Speedy_Orders", 41, hours=3)],
+        "PETS": [entry("not_started", "All_orders", 17, hours=26),
+                 entry("in_progress", "Express", 30, 24, worker_name="Maria", pc_name="WH-PC-02")],
+    }
 
 
 def main(argv: list[str]) -> int:
@@ -200,7 +227,11 @@ def main(argv: list[str]) -> int:
 
         # 3a, 4a: no session.
         pages.setCurrentIndex(PAGE_PACKING)
+        window.work_list.set_clients(WORK_CLIENTS)
+        window.work_list.show_entries(work_entries())
         shoot("3a")
+        window.work_list.show_entries({})
+        shoot("3a-empty")
         pages.setCurrentIndex(PAGE_STATISTICS)
         shoot("4a")
         pages.setCurrentIndex(PAGE_PACKING)

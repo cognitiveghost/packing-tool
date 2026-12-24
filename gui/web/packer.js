@@ -244,13 +244,52 @@ function renderPicked() {
   if (r.map) act(t("Map SKU"), "map", true, "");
 }
 
+function waitRow(entry, label, action) {
+  const row = el("div", "wait-row");
+  const names = el("span", "wait-row__names");
+  names.appendChild(el("span", "wait-row__order", entry.label));
+  names.appendChild(el("span", "wait-row__note", entry.note));
+  row.appendChild(names);
+  const btn = el("button", "btn secondary", label);
+  btn.type = "button";
+  btn.dataset.action = action;
+  btn.dataset.order = entry.order;
+  row.appendChild(btn);
+  return row;
+}
+
+// The screen between orders. Empty parts are not drawn.
+function renderWaiting() {
+  const w = state.bridge.waiting || {};
+  const back = w.back || [];
+  const last = w.last || {};
+  els.waitLeftTitle.textContent = w.leftTitle || "";
+  els.waitCouriers.replaceChildren(...(w.couriers || []).map(function (c) {
+    const row = el("div", "wait-row");
+    row.appendChild(el("span", "wait-row__courier", c.courier));
+    row.appendChild(el("span", "wait-row__count", String(c.left)));
+    return row;
+  }));
+  els.waitBackBox.hidden = back.length === 0;
+  els.waitBack.replaceChildren(...back.map(function (entry) {
+    return waitRow(entry, t("Open order"), "openOrder");
+  }));
+  els.waitLast.hidden = !last.order;
+  els.waitLastRow.replaceChildren(
+    ...(last.order ? [waitRow(last, t("Reopen order"), "reopenPacked")] : []));
+  syncList();
+}
+
 // The card says "No order open" until it has a row of any kind.
 function syncList() {
   const empty =
     lines().length === 0 &&
     els.unmatched.children.length === 0 &&
     els.extras.hidden;
-  els.listEmpty.hidden = !empty;
+  const w = state.bridge.waiting || {};
+  const waiting = empty && Boolean(w.leftTitle || (w.last || {}).order);
+  els.waiting.hidden = !waiting;
+  els.listEmpty.hidden = !empty || waiting;
   els.listScroll.hidden = lines().length === 0;
   els.attention.hidden = els.extras.hidden && els.unmatched.children.length === 0;
   // The big count gives up room to what needs an answer.
@@ -473,6 +512,8 @@ const ACTIONS = {
   keep: function (btn, bridge) { bridge.keepExtra(btn.dataset.sku); },
   remove: function (btn, bridge) { bridge.removeExtra(btn.dataset.sku); },
   reopen: function (btn, bridge) { bridge.reopenOrder(); },
+  openOrder: function (btn, bridge) { bridge.openWaiting(btn.dataset.order); },
+  reopenPacked: function (btn, bridge) { bridge.reopenPacked(btn.dataset.order); },
   endSession: function (btn, bridge) { bridge.endSession(); },
   exitPacking: function (btn, bridge) { bridge.exitPacking(); },
   answerYes: function (btn, bridge) { bridge.answerQuestion(true); },
@@ -499,6 +540,9 @@ const IDS = {
   feedbackReopen: "feedback-reopen",
   banner: "banner", bannerChips: "banner-chips", bannerNotes: "banner-notes",
   bannerNotesText: "banner-notes-text", bannerRepeat: "banner-repeat",
+  waiting: "waiting", waitLeftTitle: "wait-left-title", waitCouriers: "wait-couriers",
+  waitBackBox: "wait-back-box", waitBack: "wait-back",
+  waitLast: "wait-last", waitLastRow: "wait-last-row",
   listEmpty: "list-empty", listScroll: "list-scroll", attention: "attention",
   benchCards: "bench-cards", boxCards: "box-cards", benchLeft: "bench-left", boxCount: "box-count",
   tiles: "tiles", countMain: "count-main", countNum: "count-num", countSku: "count-sku",
@@ -542,6 +586,7 @@ new QWebChannel(qt.webChannelTransport, function (channel) {
     [bridge.questionChanged, renderQuestion],
     [bridge.skipChanged, renderSkip],
     [bridge.takeoverChanged, renderTakeover],
+    [bridge.waitingChanged, renderWaiting],
   ];
 
   onTheme();

@@ -24,11 +24,25 @@
     <button type="button" class="btn primary" id="choose-client" data-action="chooseClient" data-i18n>Choose a client</button>
   </section>
 
-  <section class="card state-card" id="no-session" hidden>
-    <h1 class="state-card-title" data-i18n>No session open</h1>
-    <p class="state-card-text" data-i18n>Open a session to see its orders here.</p>
-    <button type="button" class="btn primary" id="open-session" data-action="openSession" data-i18n>Open session</button>
-  </section>
+  <div class="app-page" id="work" hidden>
+    <div class="app-w-top">
+      <h1 class="app-title app-w-title" data-i18n>To pack</h1>
+      <button type="button" class="btn secondary icon" id="w-refresh" data-action="refreshWork" title="Refresh  F5" aria-label="Refresh" data-i18n-attr="title,aria-label">
+        <svg class="glyph" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
+      </button>
+    </div>
+    <div class="app-w-scroll" id="w-scroll">
+      <div class="app-w-failed" id="w-failed"></div>
+      <div class="card app-w-note" id="w-loading" hidden data-i18n>Reading lists…</div>
+      <section class="card state-card" id="w-empty" hidden>
+        <h2 class="state-card-title" data-i18n>Nothing to pack</h2>
+        <p class="state-card-text" data-i18n>New lists appear here when Fulfilment makes them.</p>
+        <button type="button" class="btn secondary" id="w-sessions" data-action="goSessions" data-i18n>Open Sessions</button>
+      </section>
+      <div id="w-groups"></div>
+      <div class="app-w-older" id="w-older" hidden></div>
+    </div>
+  </div>
 
   <section class="card state-card" id="stats-empty" hidden>
     <h1 class="state-card-title" data-i18n>No packing data yet</h1>
@@ -176,22 +190,25 @@
           <svg class="glyph" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
         </button>
       </label>
-      <div class="app-s-dates" title="Date range" data-i18n-attr="title">
-        <label><span data-i18n>From</span><input type="date" id="s-from"></label>
-        <span class="app-s-dates-rule"></span>
-        <label><span data-i18n>To</span><input type="date" id="s-to"></label>
+      <div class="menu-anchor" id="s-dates-anchor">
+        <button type="button" class="btn secondary" id="s-dates" data-action="toggleDates" title="Date range" aria-haspopup="menu" aria-expanded="false" data-i18n-attr="title">
+          <span id="s-dates-label"></span>
+          <svg class="glyph" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <div class="menu app-s-menu" id="s-dates-menu" role="menu" hidden>
+          <button type="button" class="menu-item" role="menuitemradio" id="s-dates-default" data-action="datesDefault" data-i18n>Last 30 days</button>
+          <button type="button" class="menu-item" role="menuitemradio" id="s-dates-all" data-action="datesAll" data-i18n>All dates</button>
+          <div class="menu-separator"></div>
+          <div class="app-s-dates">
+            <label><span data-i18n>From</span><input type="date" id="s-from"></label>
+            <label><span data-i18n>To</span><input type="date" id="s-to"></label>
+          </div>
+        </div>
       </div>
-      <button type="button" class="btn secondary icon" id="s-refresh" data-action="refreshSessions" title="Refresh  F5" aria-label="Refresh" data-i18n-attr="title,aria-label">
+      <button type="button" class="btn secondary icon" id="s-refresh" data-action="refreshSessions" title="Refresh  F5" aria-label="Refresh" data-i18n-attr="aria-label">
         <svg class="glyph" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
       </button>
-      <div class="app-s-stamp">
-        <span class="app-s-stamp-line" id="s-stamp-line"><span id="s-stamp-label"></span> <span class="mono" id="s-stamp"></span></span>
-        <label class="app-s-auto" title="Refresh every 2 minutes" data-i18n-attr="title">
-          <button type="button" class="switch" role="switch" id="s-auto" data-action="toggleAuto" aria-checked="true"><span class="switch-knob"></span></button>
-          <span data-i18n>Auto-refresh (2 min)</span>
-        </label>
-      </div>
-      <div class="menu-anchor">
+      <div class="menu-anchor" id="s-export-anchor">
         <button type="button" class="btn secondary icon" id="s-export" data-action="toggleExport" title="Export the rows shown" aria-label="Export" aria-haspopup="menu" aria-expanded="false" data-i18n-attr="title,aria-label">
           <svg class="glyph" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg>
         </button>
@@ -206,7 +223,7 @@
     <div class="app-s-main" id="s-main">
       <section class="card app-s-list">
         <div class="tbl-head">
-          <span data-i18n>Status</span><span data-i18n>Session</span><span class="app-s-r" data-i18n>Age</span><span data-i18n>Packing</span><span data-i18n>Orders</span><span class="app-s-r app-s-wide" data-i18n>Items</span><span class="app-s-wide" data-i18n>Last touched</span>
+          <span data-i18n>Status</span><span data-i18n>Packing list</span><span data-i18n>Orders</span><span class="app-s-wide" data-i18n>Last touched</span>
         </div>
         <div class="app-rows">
           <div class="app-s-loading" id="s-loading" hidden>
@@ -245,7 +262,6 @@
               <svg class="glyph" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
             </button>
           </div>
-          <span class="mono app-p-id" id="p-id"></span>
           <span class="app-p-list" id="p-list"></span>
           <span class="app-p-why" id="p-why"></span>
         </div>
@@ -264,7 +280,6 @@
           </div>
           <button type="button" class="btn primary" id="p-action" data-action="paneAction"></button>
           <button type="button" class="btn ghost" id="p-details" data-action="paneDetails" data-i18n>View details</button>
-          <span class="app-p-hint" data-i18n>Or double-click the row</span>
         </div>
       </aside>
     </div>
@@ -277,7 +292,7 @@
       </button>
       <span class="mono app-d-id" id="d-id"></span>
       <span id="d-chip"></span>
-      <span class="app-cut app-d-why" id="d-why"></span>
+      <span class="app-d-why" id="d-why"></span>
       <button type="button" class="btn secondary" id="d-reopen" data-action="reopenList" data-i18n hidden>Open to reopen an order</button>
       <button type="button" class="btn secondary" id="d-export" data-action="exportDetails">
         <svg class="glyph" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg><span data-i18n>Export Excel</span>
@@ -299,14 +314,22 @@
       <span class="app-d-live-stamp"><span data-i18n>Last refreshed</span> <span class="mono" id="d-live-stamp"></span></span>
     </div>
 
-    <section class="card app-d-facts" id="d-facts"></section>
+    <div class="app-d-summary" id="d-summary" hidden>
+      <div class="app-d-summary-text">
+        <div class="app-d-counts" id="d-counts"></div>
+        <div class="app-secondary" id="d-meta"></div>
+      </div>
+      <button type="button" class="btn secondary" id="d-more" data-action="toggleNumbers" aria-expanded="false" hidden></button>
+    </div>
+
+    <section class="card app-d-facts" id="d-facts" hidden></section>
 
     <div class="app-d-reading" id="d-loading" hidden data-i18n>Reading the session's files…</div>
 
     <div class="app-d-ready" id="d-ready" hidden>
       <section class="card strip app-d-cards" id="d-cards"></section>
 
-      <section class="card app-d-metrics">
+      <section class="card app-d-metrics" id="d-metrics">
         <div class="app-d-metrics-title">
           <span class="app-strong" data-i18n>Timing and scan quality</span>
           <span class="strip-note" id="d-metrics-note"></span>
@@ -324,6 +347,10 @@
               <svg class="glyph" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
             </button>
           </label>
+          <div class="segmented" role="radiogroup" aria-label="Orders" id="d-tabs" data-i18n-attr="aria-label">
+            <button type="button" class="segment" role="radio" data-dtab="all" aria-checked="true"><span data-i18n>All</span><span class="segment-count" id="d-tab-all"></span></button>
+            <button type="button" class="segment" role="radio" data-dtab="check" id="d-tab-check-button" aria-checked="false"><span data-i18n>To check</span><span class="segment-count" id="d-tab-check"></span></button>
+          </div>
           <span class="app-secondary" id="d-showing"></span>
           <span class="spacer"></span>
           <button type="button" class="btn secondary" data-action="expandAll" data-i18n>Expand all</button>
@@ -337,7 +364,7 @@
           <svg class="glyph" viewBox="0 0 24 24"><path d="m13.5 8.5-5 5"/><path d="m8.5 8.5 5 5"/><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
           <div class="app-no-match-title" data-i18n>No orders match</div>
           <div class="app-no-match-text" id="d-no-match-text"><span class="mono app-no-match-query" id="d-no-match-query"></span></div>
-          <button type="button" class="btn secondary" data-action="clearDetailsFilter" data-i18n>Clear filter</button>
+          <button type="button" class="btn secondary" id="d-no-match-clear" data-action="clearDetailsAll" data-i18n>Clear filter</button>
         </div>
         <div class="app-d-none" id="d-none" hidden data-i18n>No orders were recorded for this session.</div>
       </section>

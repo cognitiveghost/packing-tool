@@ -156,9 +156,17 @@ def test_7e_the_first_load_shows_dashes_and_skeleton_rows(page, qtbot):
                  "Array.from(document.querySelectorAll('#s-tabs .segment-count'))"
                  ".map(function (n) { return n.textContent; })") == ["–"] * 4
     assert _text(view, qtbot, "s-count") == "–"
-    assert _text(view, qtbot, "s-stamp-label") == "Refreshing…"
+    assert _refresh_title(view, qtbot) == "Refresh  F5\nRefreshing…"
     assert _eval(qtbot, view, "document.getElementById('s-refresh').disabled") is True
     assert not _shown(view, qtbot, "s-empty")
+
+
+def _refresh_title(view, qtbot):
+    return _eval(qtbot, view, "document.getElementById('s-refresh').title")
+
+
+def _pressed(view, qtbot, key):
+    return _eval(qtbot, view, f"{_row_js(key)}.getAttribute('aria-pressed')") == "true"
 
 
 def test_7a_the_toolbar_the_rows_and_the_foot(listed, qtbot):
@@ -174,7 +182,9 @@ def test_7a_the_toolbar_the_rows_and_the_foot(listed, qtbot):
                  ".map(function (n) { return n.textContent; })") == [
         "2026-10-07_2", "2026-10-07_1", "2026-10-06_2", "2026-10-06_1", "2026-10-05_1"]
     assert _text(view, qtbot, "s-count") == "5 sessions"
-    assert _text(view, qtbot, "s-stamp") == "14:06:31"
+    assert _refresh_title(view, qtbot) == "Refresh  F5\nLast refreshed 14:06:31"
+    assert _text(view, qtbot, "s-dates-label") == "Last 30 days"
+    assert not _shown(view, qtbot, "s-dates-menu")
     assert _eval(qtbot, view, "document.getElementById('s-from').value") == "2026-09-07"
     assert not _shown(view, qtbot, "s-pane")
     assert not _shown(view, qtbot, "s-loading")
@@ -191,7 +201,6 @@ def test_selecting_a_row_opens_the_pane_and_folds_two_columns(listed, qtbot):
     assert _eval(qtbot, view,
                  "document.getElementById('s-main').classList.contains('pane-open')") is True
     assert _eval(qtbot, view, f"{_row_js(PAUSED)}.getAttribute('aria-pressed')") == "true"
-    assert _text(view, qtbot, "p-id") == "2026-10-06_2"
     assert _text(view, qtbot, "p-list") == "Afternoon_wave"
     assert _text(view, qtbot, "p-why") == "Set by a person · paused by Maria, 6 Oct, 11:20"
     assert _text(view, qtbot, "p-orders") == "71 / 110"
@@ -270,12 +279,12 @@ def test_a_tab_the_search_and_a_date_reach_python(listed, qtbot):
     got = []
     bridge.sessionsFilterChanged.connect(lambda *args: got.append(args))
     _js(qtbot, view, "document.querySelector('[data-tab=\"open\"]').click()")
-    qtbot.waitUntil(lambda: got == [("open", "", "2026-09-07", "2026-10-07")], timeout=5000)
+    qtbot.waitUntil(lambda: got == [("open", "", "default", "default")], timeout=5000)
 
     _js(qtbot, view,
         "var q = document.getElementById('s-query'); q.focus(); q.value = 'maria';"
         "q.dispatchEvent(new Event('input', {bubbles: true}))")
-    qtbot.waitUntil(lambda: got[-1] == ("all", "maria", "2026-09-07", "2026-10-07"), timeout=5000)
+    qtbot.waitUntil(lambda: got[-1] == ("all", "maria", "default", "default"), timeout=5000)
 
     _js(qtbot, view,
         "var f = document.getElementById('s-from'); f.value = '2026-10-01';"
@@ -310,7 +319,7 @@ def test_a_refresh_keeps_the_selection(listed, qtbot):
     bridge.set_sessions(payload(stamp="14:08:31"))
     _settle(qtbot, bridge)
     assert _shown(view, qtbot, "s-pane")
-    assert _text(view, qtbot, "p-id") == "2026-10-06_2"
+    assert _pressed(view, qtbot, PAUSED)
 
 
 def test_7d_nothing_matches_and_clear_filters(listed, qtbot):
@@ -341,8 +350,6 @@ def test_7f_a_failed_refresh_keeps_the_list_and_offers_retry(listed, qtbot):
     assert _text(view, qtbot, "s-failed-path") == "/srv/Sessions/CLIENT_ACME"
     assert _text(view, qtbot, "s-failed-cause") == "the network path was not found"
     assert _shown(view, qtbot, "s-failed-from-line")
-    assert _eval(qtbot, view,
-                 "document.getElementById('s-stamp-line').classList.contains('failed')") is True
     assert _eval(qtbot, view, "document.querySelectorAll('[data-session]').length") == 5
     _click(view, qtbot, "s-failed-retry")
     qtbot.waitUntil(lambda: asked == [1], timeout=5000)
@@ -366,20 +373,59 @@ def test_7g_a_client_with_no_sessions(page, qtbot):
                  ".map(function (n) { return n.textContent; })") == ["0"] * 4
 
 
-def test_the_switch_the_refresh_button_and_f5_reach_python(listed, qtbot):
+def test_the_refresh_button_and_f5_reach_python(listed, qtbot):
     view, bridge = listed
-    auto, asked = [], []
-    bridge.autoRefreshChanged.connect(auto.append)
+    asked = []
     bridge.refreshSessionsRequested.connect(lambda: asked.append(1))
-    assert _eval(qtbot, view,
-                 "document.getElementById('s-auto').getAttribute('aria-checked')") == "true"
-    _click(view, qtbot, "s-auto")
-    qtbot.waitUntil(lambda: auto == [False], timeout=5000)
     _click(view, qtbot, "s-refresh")
     qtbot.waitUntil(lambda: asked == [1], timeout=5000)
     _js(qtbot, view,
         "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'F5', bubbles: true}))")
     qtbot.waitUntil(lambda: asked == [1, 1], timeout=5000)
+
+
+def test_the_dates_menu_picks_a_range_and_survives_a_refresh(listed, qtbot):
+    view, bridge = listed
+    got = []
+    bridge.sessionsFilterChanged.connect(lambda *args: got.append(args[2:]))
+    _click(view, qtbot, "s-dates")
+    assert _shown(view, qtbot, "s-dates-menu")
+    _js(qtbot, view, "var f = document.getElementById('s-from'); f.focus(); f.value = '2026-10-02'")
+    bridge.set_sessions(payload(stamp="14:08:31"))
+    _settle(qtbot, bridge)
+    assert _shown(view, qtbot, "s-dates-menu")
+    assert _eval(qtbot, view, "document.getElementById('s-from').value") == "2026-10-02"
+    _click(view, qtbot, "s-dates-all")
+    qtbot.waitUntil(lambda: got == [("", "")], timeout=5000)
+    assert not _shown(view, qtbot, "s-dates-menu")
+    bridge.set_sessions(payload(date_from="", date_to=""))
+    _settle(qtbot, bridge)
+    assert _text(view, qtbot, "s-dates-label") == "All dates"
+    _click(view, qtbot, "s-dates")
+    _click(view, qtbot, "s-dates-default")
+    qtbot.waitUntil(lambda: got[-1] == ("default", "default"), timeout=5000)
+
+
+def test_escape_and_a_click_outside_close_the_dates_menu(listed, qtbot):
+    view, _bridge = listed
+    _click(view, qtbot, "s-dates")
+    _js(qtbot, view,
+        "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}))")
+    assert not _shown(view, qtbot, "s-dates-menu")
+    _click(view, qtbot, "s-dates")
+    _click(view, qtbot, "s-export")
+    assert not _shown(view, qtbot, "s-dates-menu")
+    assert _shown(view, qtbot, "s-export-menu")
+
+
+def test_leaving_the_page_closes_the_dates_menu(listed, qtbot):
+    view, bridge = listed
+    _click(view, qtbot, "s-dates")
+    bridge.set_page("packing")
+    _settle(qtbot, bridge)
+    bridge.set_page("sessions")
+    _settle(qtbot, bridge)
+    assert not _shown(view, qtbot, "s-dates-menu")
 
 
 def test_the_export_menu_offers_csv_and_excel(listed, qtbot):
@@ -474,8 +520,7 @@ def test_packing_still_draws_after_sessions(listed, qtbot):
     bridge.set_page("packing")
     _settle(qtbot, bridge)
     assert not _shown(view, qtbot, "sessions")
-    assert _shown(view, qtbot, "no-session")
-    assert _text(view, qtbot, "no-client-title") == "Choose a client to begin"
+    assert _shown(view, qtbot, "work")
 
 
 # --- Session details (frames 8a to 8f) ----------------------------------------------
@@ -538,12 +583,79 @@ def test_8a_a_finished_session(detailed, qtbot):
                  ".map(function (n) { return n.textContent; })") == [
         "Order time", "Item time", "Scan quality"]
     assert _count(view, qtbot, "#d-groups .app-d-tile") == 9
-    assert _text(view, qtbot, "d-showing") == "Showing 4 of 4 recorded orders"
+    assert _text(view, qtbot, "d-showing") == ""
     assert _count(view, qtbot, "#d-rows .app-dorder") == 4
     assert _count(view, qtbot, "#d-rows .app-ditem") == 0
     assert _eval(qtbot, view, "document.getElementById('d-export').disabled") is False
     for hidden in ("d-error", "d-live", "d-loading", "d-no-match", "d-none"):
         assert not _shown(view, qtbot, hidden), hidden
+
+
+_MORE = ("d-facts", "d-cards", "d-metrics")
+
+
+def test_the_summary_says_the_numbers_and_the_rest_waits_behind_a_button(detailed, qtbot):
+    view, bridge = detailed
+    assert _eval(qtbot, view,
+                 "Array.from(document.querySelectorAll('#d-counts span'))"
+                 ".map(function (n) { return n.textContent; })") == [
+        "2 of 4 orders", "6 items", "12.4 orders per hour", "1 skipped"]
+    assert _text(view, qtbot, "d-meta") == (
+        "Morning_wave · Petya · WH-PC-01 · 6 Oct, 08:02 to 11:14 · 3h 12m")
+    assert not any(_shown(view, qtbot, block) for block in _MORE)
+    assert _text(view, qtbot, "d-more") == "More numbers"
+    _click(view, qtbot, "d-more")
+    assert all(_shown(view, qtbot, block) for block in _MORE)
+    # A refresh of the same session keeps it open; another session starts closed.
+    bridge.set_details(detail(stamp="14:07:00"))
+    _settle(qtbot, bridge)
+    assert all(_shown(view, qtbot, block) for block in _MORE)
+    assert _text(view, qtbot, "d-more") == "Fewer numbers"
+    bridge.set_details(detail({"session_id": "2026-10-05_9"}))
+    _settle(qtbot, bridge)
+    assert not any(_shown(view, qtbot, block) for block in _MORE)
+
+
+def _labels(view, qtbot):
+    return _eval(qtbot, view,
+                 "Array.from(document.querySelectorAll('#d-rows .app-order-label'))"
+                 ".map(function (n) { return n.textContent; })")
+
+
+def test_to_check_narrows_the_orders_and_clear_filter_clears_both(detailed, qtbot):
+    view, bridge = detailed
+    cleared = []
+    bridge.detailsFilterChanged.connect(cleared.append)
+    assert _text(view, qtbot, "d-tab-all") == "4"
+    assert _text(view, qtbot, "d-tab-check") == "1"
+    _click(view, qtbot, "d-tab-check-button")
+    assert _labels(view, qtbot) == ["#10407"]
+    _js(qtbot, view, "document.querySelector('[data-action=\"expandAll\"]').click()")
+    _js(qtbot, view, "document.querySelector('[data-dtab=\"all\"]').click()")
+    # Expand all opened only what was listed.
+    assert _eval(qtbot, view,
+                 "document.querySelectorAll('[data-dorder][aria-expanded=\"true\"]').length") == 1
+    _click(view, qtbot, "d-tab-check-button")
+    bridge.set_details(detail(query="10408"))
+    _settle(qtbot, bridge)
+    assert _shown(view, qtbot, "d-no-match")
+    assert _text(view, qtbot, "d-no-match-text") == "No order to check has “10408” in its number."
+    assert _text(view, qtbot, "d-showing") == "Showing 0 of 4 recorded orders"
+    _click(view, qtbot, "d-no-match-clear")
+    qtbot.waitUntil(lambda: cleared == [""], timeout=5000)
+    assert _eval(qtbot, view,
+                 "document.querySelector('[data-dtab=\"all\"]').getAttribute('aria-checked')"
+                 ) == "true"
+
+
+def test_to_check_is_off_when_nothing_needs_it(page, qtbot):
+    view, bridge = page
+    bridge.set_details(detail(files=dp.details(session_summary={
+        "metrics": {}, "orders": [dp.ORDER_B], "skipped_orders": []})))
+    bridge.set_page("details")
+    _settle(qtbot, bridge)
+    assert _eval(qtbot, view,
+                 "document.getElementById('d-tab-check-button').disabled") is True
 
 
 def test_8b_an_active_session_says_it_is_still_packing(page, qtbot):
@@ -621,6 +733,19 @@ def test_a_long_other_reason_ends_in_an_ellipsis(page, qtbot):
                  "document.querySelector('#d-rows div.app-dorder').offsetHeight") == 44
 
 
+def test_an_order_with_many_flags_wraps_them(page, qtbot):
+    view, bridge = page
+    bridge.set_details(detail())
+    bridge.set_page("details")
+    view.resize(900, 700)
+    _settle(qtbot, bridge)
+    row = _order_js("#10407")
+    assert _eval(qtbot, view, f"{row}.offsetHeight") > 44
+    assert _eval(qtbot, view,
+                 f"Array.from({row}.querySelectorAll('.app-flag-text'))"
+                 ".every(function (n) { return n.scrollWidth <= n.clientWidth; })") is True
+
+
 def test_expand_all_and_collapse_all(detailed, qtbot):
     view, _bridge = detailed
     _js(qtbot, view, "document.querySelector('[data-action=\"expandAll\"]').click()")
@@ -694,6 +819,8 @@ def test_8f_unreadable_files_keep_the_facts_and_disable_export(page, qtbot):
     assert _text(view, qtbot, "d-error-path").endswith("packing_state.json")
     assert _text(view, qtbot, "d-error-cause") == "permission denied"
     assert _count(view, qtbot, "#d-facts .app-d-fact") == 7
+    assert _shown(view, qtbot, "d-facts")
+    assert not _shown(view, qtbot, "d-summary")
     assert not _shown(view, qtbot, "d-ready")
     assert not _shown(view, qtbot, "d-loading")
     assert _eval(qtbot, view, "document.getElementById('d-export').disabled") is True
@@ -709,7 +836,9 @@ def test_while_the_files_are_read_one_line_says_so(page, qtbot):
     assert _shown(view, qtbot, "d-loading")
     assert _text(view, qtbot, "d-loading") == "Reading the session's files…"
     assert not _shown(view, qtbot, "d-ready")
-    assert _count(view, qtbot, "#d-facts .app-d-fact") == 7
+    assert not _shown(view, qtbot, "d-facts")
+    assert not _shown(view, qtbot, "d-more")
+    assert _text(view, qtbot, "d-meta").startswith("Morning_wave · Petya · WH-PC-01")
 
 
 def test_export_back_and_alt_left_reach_python(detailed, qtbot):
@@ -750,7 +879,6 @@ def test_closing_details_selects_that_sessions_row(page, qtbot):
     bridge.set_page("sessions")
     _settle(qtbot, bridge)
     assert _shown(view, qtbot, "s-pane")
-    assert _text(view, qtbot, "p-id") == "2026-10-06_1"
     assert _eval(qtbot, view, f"{_row_js(DETAIL_KEY)}.getAttribute('aria-pressed')") == "true"
 
 

@@ -29,15 +29,24 @@ The bottom of the sidebar shows the connection, the language and the theme:
 
 ### 3. Open a session and start packing
 
-A session is one packing list for one client.
+A session is one packing list for one client. When no list is open, the **Packing** page shows **To pack**: the lists of every client.
+
+- **Continue** holds lists somebody started and did not finish. Click **Continue**. If the PC that had a list stopped responding, the button says **Take over…** and the app asks before it takes over.
+- **Waiting** holds lists nobody has packed yet. Click **Start**.
+- **Being packed** holds lists open on another PC. The row names the worker and the PC.
+
+You do not choose the client first: the button does it. You can also double-click a row. In each group the oldest list is at the top. The page reads the lists again every 2 minutes; click the refresh button or press **F5** to read them now.
+
+The page shows lists made or worked on in the last 14 days. Older ones are on the **Sessions** page, where you can find any session:
 
 1. Choose the client in the box at the top left of the window.
 2. Click **Open session**. The **Sessions** page opens.
 3. Find the session you need. A session that nobody has packed yet shows **Not started**.
 4. Double-click the session. You can also click it and then click **Start packing** in the panel on the right.
-5. Packer Mode opens and says **Scan an order barcode**.
 
-![The Packing page with client ALMA chosen and no session open](img/en/packing.png)
+After either way, Packer Mode opens and says **Scan an order barcode**.
+
+![The Packing page with no list open, showing the lists of every client](img/en/packing.png)
 
 ### 4. Pack an order
 
@@ -48,6 +57,12 @@ Packer Mode has one order open at a time. Scan the order first, then its items.
 3. Scan the barcode of each item. Each scan packs one unit. The banner names the product and its count, for example **Day cream 50 ml — 2 of 3**.
 4. When every line is complete, the banner says **Order 100002161 packed. Scan the next order.** Scan the next order.
 5. The dot beside the box says **Ready to scan**. It says **Scanner disabled** when scanning is paused, for example while a question is open.
+
+While no order is open, the screen under the banner shows what is next:
+
+- **Left to pack**: the number of orders still to pack, one line per courier. Skipped orders are not counted.
+- **Come back to these**: skipped orders with their reason, and orders left half packed (**Started**). **Open order** does the same as scanning its barcode.
+- **Last packed**: the newest packed order. **Reopen order** asks first, then the order starts again from zero.
 
 ![Packer Mode waiting for an order, with the banner Scan an order barcode](img/en/packer-start.png)
 
@@ -103,7 +118,7 @@ Two warnings look alike, but they mean different things.
 ### 7. Skip an order and end the session
 
 1. If an order cannot be finished now, click **Skip order** or press Esc. The order goes into the history as **Skipped**. The units you already packed on it are kept, and you can scan the next order.
-2. Scan a skipped order again when you can finish it. It is packed as usual.
+2. Scan a skipped order again when you can finish it, or click **Open order** beside it on the waiting screen. It is packed as usual.
 3. When every order is packed, the panel says **Session complete** with the totals, for example "5 of 5 orders packed, 17 items.", and offers **End session** and **Exit packing**.
 4. Click **End session**, or press Ctrl+E. If something is left to look at (orders not packed or skipped, lines confirmed by hand or forced, extra or unknown scans), Packing Tool lists it first. Click **Back to packing** to deal with it, or **End anyway**. Packing Tool then saves a report in the session's `reports` folder and closes the session.
 
@@ -133,10 +148,13 @@ Two warnings look alike, but they mean different things.
 
 1. Click **Sessions** in the sidebar.
 2. Use the tabs **All**, **Open**, **Finished** and **Abandoned** to filter the list. To find a session, type in **Search sessions**.
-3. The **Status** column says **Not started**, **Packing**, **Paused**, **Stale**, **Packed** or **Abandoned**. A session is **Packed** when every order is packed. It is **Paused** when it was left or ended before that.
-4. The legend at the bottom says **Set by a person** for a solid dot, and **Inferred by the system** for a hollow dot.
-5. Double-click a finished session, or select it and click **View details**. The details page shows the **Worker**, the **PC**, the times and the counts: **Orders packed**, **Items packed** and **Skipped orders**.
-6. To save the details as an Excel file, click **Export Excel**. To go back, click **Back to Sessions**.
+3. The list shows the last 30 days. To change that, click **Last 30 days**, then pick **All dates** or set **From** and **To**.
+4. The list refreshes every 2 minutes. To refresh it now, click the arrows button or press **F5**. Its tooltip says when the list was last refreshed.
+5. The **Status** column says **Not started**, **Packing**, **Paused**, **Stale**, **Packed** or **Abandoned**. A session is **Packed** when every order is packed. It is **Paused** when it was left or ended before that.
+6. The legend at the bottom says **Set by a person** for a solid dot, and **Inferred by the system** for a hollow dot.
+7. Double-click a finished session, or select it and click **View details**. The details page starts with the number of orders and items, the worker, the PC and the times. Click **More numbers** for the timings and the scan counts.
+8. Orders that had a forced confirm, an extra scan or an unknown scan are listed first. Click **To check** to see only those.
+9. To save the details as an Excel file, click **Export Excel**. To go back, click **Sessions** at the top.
 
 ![The Sessions page with a completed, a paused and a not started session](img/en/sessions.png)
 

@@ -214,15 +214,13 @@ def test_the_timer_refreshes_only_while_the_page_is_showing(made, monkeypatch):
     assert made.page._timer.isActive()
 
 
-def test_the_switch_is_saved_and_stops_the_timer(made):
-    assert made.bridge.sessions["auto"] is True
-    made.bridge.setAutoRefresh(False)
-    assert made.bridge.sessions["auto"] is False
-    assert QSettings("PackingTool", "SessionBrowser").value(
-        "auto_refresh_enabled", True, type=bool) is False
-    assert not made.page._timer.isActive()
-    made.bridge.setAutoRefresh(True)
-    assert made.page._timer.isActive()
+def test_the_default_range_is_kept_as_no_dates(made):
+    made.page.show_entries([entry("a")])
+    made.bridge.setSessionsFilter("all", "", "", "")
+    assert made.bridge.sessions["datesLabel"] == "All dates"
+    made.bridge.setSessionsFilter("all", "", "default", "default")
+    assert made.bridge.sessions["datesLabel"] == "Last 30 days"
+    assert made.page._dates is None
 
 
 # --- the filter ----------------------------------------------------------------------
@@ -634,3 +632,12 @@ def test_an_export_that_fails_says_so_in_a_dialog(made, tmp_path, monkeypatch):
     made.bridge.exportSessions("csv")
     assert boxes == ["Export Failed"]
     assert made.toasts == []
+
+
+def test_closing_waits_for_a_read_of_a_client_since_left(made):
+    made.page.load_client("TEST")
+    first = made.page._refresh_worker
+    made.page.load_client("OTHER")
+    assert made.page._refresh_worker is not first
+    made.page.wait()
+    assert first.isFinished()
