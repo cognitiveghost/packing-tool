@@ -12,7 +12,7 @@
 
 **Packer bridge** — the one `QWebChannel` object the order document talks to. State Python owns crosses as a notify property; what the page reports crosses as a slot.
 
-**App document** — the web page that draws the shell's pages: Packing, Statistics, Sessions and Session details. One page in one web view (ADR 0003); Packer Mode's order document is a different page in its own view.
+**App document** — the web page that draws the shell's pages: Packing, Sessions and Session details. One page in one web view (ADR 0003); Packer Mode's order document is a different page in its own view.
 
 **App bridge** — the one `QWebChannel` object the app document talks to. It says which of the four pages shows, what the session is (none, opening, failed, open) and each page's data; the page reports clicks through slots.
 
@@ -44,7 +44,7 @@
 
 **Command bar** — the 60px row above a screen, carrying what that screen is and what can be done to it. Above the pages it holds the sidebar toggle, the client selector, the open session's id, the page's actions and the ⋯ overflow menu (Server connection…, Exit); above Packer Mode it holds the order number, scanner capture, Skip order and Exit packing.
 
-**Sidebar** — the Qt column left of the pages: the app mark, the three destinations (Packing, Statistics, Sessions) and a footer with SKU mapping and *Switch worker…* (each opens a page of the setup document), Light/Dark and the connection card. 200px, collapsing to a 56px rail. With no client chosen its destinations are disabled.
+**Sidebar** — the Qt column left of the pages: the app mark, the two destinations (Packing, Sessions) and a footer with SKU mapping and *Switch worker…* (each opens a page of the setup document), Light/Dark and the connection card. 200px, collapsing to a 56px rail. With no client chosen its destinations are disabled.
 
 **Connection card** — the sidebar footer's statement of whether the file server answers: *Server connected*, *Reconnecting…* (while a check runs) or *Server unreachable* (with Retry). The server is checked on Retry, after a failed session action or save, and every 30 seconds.
 
@@ -70,9 +70,9 @@
 
 **Take over** — resuming a session whose lock is stale. The page asks first, saying which PC had it, since when and what comes along; only that lock is released, and only if it is still stale. A session that is live on another PC cannot be taken over.
 
-**KPI strip** — one card split into cells, each a label over a large number: Packing's totals strip and Statistics' KPI strip.
+**KPI strip** — one card split into cells, each a label over a large number: Session details' number boxes, for example.
 
-**SKU roll-up** — one order's lines consolidated to one row per distinct SKU, in the order document's side column. Not the same as the Statistics screen's **SKU summary**, which spans the whole session.
+**SKU roll-up** — one order's lines consolidated to one row per distinct SKU, in the order document's side column. Not the same as the Products tab's **SKU summary**, which spans the whole session.
 
 **Packing state** — one packing list's saved progress (`packing_state.json` in its work directory): completed, skipped and in-progress orders, with timing. The source of truth for a session's progress.
 

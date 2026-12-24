@@ -4,7 +4,7 @@ import pytest
 from PySide6.QtCore import QSettings
 from PySide6.QtGui import QKeySequence, QShortcut
 
-from gui.main_window import PAGE_BROWSER, PAGE_PACKING, PAGE_STATISTICS, MainWindow
+from gui.main_window import PAGE_BROWSER, PAGE_PACKING, MainWindow
 from packing_tool.profile_manager import ProfileManager
 
 
@@ -28,7 +28,7 @@ def _assert_no_client(window):
     assert window.client_combo.currentIndex() == -1
     assert window.session_tabs.bridge.shell["client"] is False
     assert window.session_tabs.currentIndex() == PAGE_PACKING
-    assert not any(window.nav_rail.button(i).isEnabled() for i in range(3))
+    assert not any(window.nav_rail.button(i).isEnabled() for i in range(2))
     assert not window.sidebar.sku_button.isEnabled()
     assert not window.command_bar.open_session_button.isEnabled()
 
@@ -36,7 +36,7 @@ def _assert_no_client(window):
 def _assert_client(window, client_id):
     assert window.current_client_id == client_id
     assert window.session_tabs.bridge.shell["client"] is True
-    assert all(window.nav_rail.button(i).isEnabled() for i in range(3))
+    assert all(window.nav_rail.button(i).isEnabled() for i in range(2))
     assert window.sidebar.sku_button.isEnabled()
     assert window.command_bar.open_session_button.isEnabled()
 
@@ -123,7 +123,7 @@ def test_ctrl_1_2_3_switch_pages(main_window):
     _shortcut(main_window, "Ctrl+3").activated.emit()
     assert main_window.session_tabs.currentIndex() == PAGE_BROWSER
     _shortcut(main_window, "Ctrl+2").activated.emit()
-    assert main_window.session_tabs.currentIndex() == PAGE_STATISTICS
+    assert main_window.session_tabs.currentIndex() == PAGE_PACKING
     _shortcut(main_window, "Ctrl+1").activated.emit()
     assert main_window.session_tabs.currentIndex() == PAGE_PACKING
 

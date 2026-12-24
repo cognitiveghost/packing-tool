@@ -15,8 +15,7 @@ from shared.theme import current_theme_name, current_tokens, set_current
 @pytest.fixture
 def sidebar(qapp):
     widget = Sidebar()
-    for name, label in (("clipboard-list", "Packing"), ("table", "Statistics"),
-                        ("folder-open", "Sessions")):
+    for name, label in (("clipboard-list", "Packing"), ("folder-open", "Sessions")):
         widget.rail.add_item(icon(name), label)
     yield widget
     widget.deleteLater()
@@ -63,7 +62,7 @@ def test_every_destination_and_sku_mapping_is_44px_tall(sidebar, expanded):
     """Floor density. shared's NavRail ships 32px items; FloorNavRail overrides
     its private _shape, so this is the test that fails if a sync renames it."""
     sidebar.set_expanded(expanded)
-    for index in range(3):
+    for index in range(2):
         assert sidebar.rail.button(index).height() == ITEM_HEIGHT == 44
     assert sidebar.sku_button.height() == 44
 
@@ -111,10 +110,10 @@ def test_a_long_path_is_elided_and_kept_in_the_tooltip(sidebar):
 
 def test_no_client_disables_the_destinations_and_sku_mapping(sidebar):
     sidebar.set_client_chosen(False)
-    assert not any(sidebar.rail.button(i).isEnabled() for i in range(3))
+    assert not any(sidebar.rail.button(i).isEnabled() for i in range(2))
     assert not sidebar.sku_button.isEnabled()
     sidebar.set_client_chosen(True)
-    assert all(sidebar.rail.button(i).isEnabled() for i in range(3))
+    assert all(sidebar.rail.button(i).isEnabled() for i in range(2))
     assert sidebar.sku_button.isEnabled()
 
 

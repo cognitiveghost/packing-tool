@@ -8,7 +8,7 @@ import pytest
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import QMessageBox
 
-from gui.main_window import PAGE_BROWSER, PAGE_PACKING, PAGE_STATISTICS
+from gui.main_window import PAGE_BROWSER, PAGE_PACKING
 from packing_tool.session_lock_manager import SessionLockManager
 
 ORDERS = [("#1", "DHL", [{"sku": "A", "quantity": 1, "product_name": "A"}])]
@@ -94,7 +94,7 @@ def test_the_sessions_signals_reach_their_handlers(main_window, monkeypatch):
                         lambda info: called.append(("start", info)))
     monkeypatch.setattr(main_window, "_handle_resume_session_from_browser",
                         lambda info: called.append(("resume", info)))
-    main_window.session_tabs.setCurrentIndex(PAGE_STATISTICS)
+    main_window.session_tabs.setCurrentIndex(PAGE_PACKING)
     main_window.sessions.startRequested.emit({"a": 1})
     main_window.sessions.resumeRequested.emit({"b": 2})
     main_window.sessions.showPackingRequested.emit()
@@ -105,7 +105,7 @@ def test_the_sessions_signals_reach_their_handlers(main_window, monkeypatch):
 def test_showing_sessions_refreshes_it(main_window, monkeypatch):
     calls = []
     monkeypatch.setattr(main_window.sessions, "page_shown", lambda: calls.append(1))
-    main_window.session_tabs.setCurrentIndex(PAGE_STATISTICS)
+    main_window.session_tabs.setCurrentIndex(PAGE_PACKING)
     assert calls == []
     main_window.session_tabs.setCurrentIndex(PAGE_BROWSER)
     assert calls == [1]

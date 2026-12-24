@@ -1,4 +1,4 @@
-// The app document: Packing, Statistics, Sessions and Session details (ADR
+// The app document: Packing, Sessions and Session details (ADR
 // 0003). The page renders what the bridge sends. What Packing and Statistics
 // say is decided in gui/app_bridge.py, what the Sessions pages say in
 // gui/sessions_payload.py; the page keeps only which order rows were toggled,
@@ -13,6 +13,7 @@ const view = {
   bridge: null,
   sessionId: null,
   query: null,
+  ptab: "orders",        // Packing's tab: orders or products
   toggled: Object.create(null),  // order numbers are data: no inherited keys
   sort: { key: "left", dir: -1 },
   toastTimer: 0,
@@ -59,11 +60,13 @@ function slotted(node, text, slot) {
   node.replaceChildren(parts[0], slot, parts.slice(1).join("{query}"));
 }
 
-// The page's own state belongs to one session: a new id drops it.
+// The page's own state belongs to one open list: another one drops it.
 function syncSession() {
-  const id = (view.bridge.session || {}).id || "";
+  const session = view.bridge.session || {};
+  const id = session.id ? session.id + "\n" + session.list : "";
   if (id === view.sessionId) return;
   view.sessionId = id;
+  view.ptab = "orders";
   view.toggled = Object.create(null);
   view.sort = { key: "left", dir: -1 };
 }
@@ -78,8 +81,6 @@ function renderFrame() {
   const state = session.state || "none";
   const page = bridge.page;
   const packing = page === "packing";
-  const stats = page === "statistics";
-  const work = packing || stats;  // the two pages of the session open here
   const client = !!shell.client;
   const on = function (condition) { return !bridge.covered && condition; };
 
@@ -89,31 +90,25 @@ function renderFrame() {
   show(els.wSessions, client);
   show(els.noClient, on(!client && !list));
   show(els.chooseClient, !!shell.clients);
-  els.noClientTitle.textContent = work ? t("Choose a client to begin") : t("Choose a client");
-  els.noClientText.textContent = work
+  els.noClientTitle.textContent = packing ? t("Choose a client to begin") : t("Choose a client");
+  els.noClientText.textContent = packing
     ? t("Sessions, packing lists and SKU mapping all belong to one client.")
     : t("Pick a client in the bar above to see its sessions.");
-  show(els.statsEmpty, on(client && state === "none" && stats));
-  show(els.head, on(client && work && state !== "none"));
-  show(els.opening, on(client && work && state === "opening"));
-  show(els.failed, on(client && work && state === "failed"));
+  show(els.head, on(client && packing && state !== "none"));
+  show(els.opening, on(client && packing && state === "opening"));
+  show(els.failed, on(client && packing && state === "failed"));
   show(els.packing, on(client && state === "open" && packing));
-  show(els.statistics, on(client && state === "open" && stats));
   show(els.sessions, on(client && page === "sessions"));
   show(els.details, on(client && page === "details"));
   if (bridge.covered) show(els.toast, false);
   renderConfirm();
 
   const open = state === "open";
-  els.headTitle.textContent = packing || !open ? session.list || "" : t("Statistics");
+  els.headTitle.textContent = session.list || "";
   els.headTitle.title = els.headTitle.textContent;
-  show(els.headBadge, open);
-  show(els.headId, open && packing);
-  show(els.headDot, open && packing);
-  els.headId.textContent = session.id || "";
-  els.headMeta.textContent = !open ? "" : packing ? session.meta || "" : session.list || "";
-  show(els.headStart, open && packing);
-  els.headStart.disabled = false;
+  show(els.headLine, open);
+  show(els.headTabs, open);
+  renderTabs();
 
   const step = session.step || 0;
   els.stepCount.textContent = t("Working · step {step} of 3", {step: step});
@@ -126,6 +121,36 @@ function renderFrame() {
 
   els.failedTitle.textContent = session.title || "";
   els.failedText.textContent = session.text || "";
+}
+
+function renderTabs() {
+  const products = view.ptab === "products";
+  els.tabOrders.setAttribute("aria-checked", String(!products));
+  els.tabProducts.setAttribute("aria-checked", String(products));
+  show(els.ordersTab, !products);
+  show(els.productsTab, products);
+}
+
+function showTab(tab) {
+  syncSession();
+  view.ptab = tab;
+  renderTabs();
+}
+
+// The header's line under the list's name.
+function renderHead(totals) {
+  const orders = totals.orders || 0;
+  const left = orders - (totals.done || 0);
+  els.headLeft.textContent = totals.complete
+    ? t("All orders packed")
+    : tn("{n} order left", "{n} orders left", left, {n: num(left)});
+  els.headOf.textContent = totals.complete ? "" : t("of {total}", {total: num(orders)});
+  els.headItems.textContent = t("{packed} of {total} items packed",
+    {packed: num(totals.packed || 0), total: num(totals.units || 0)});
+  show(els.headSkippedDot, !!totals.skipped);
+  show(els.headSkipped, !!totals.skipped);
+  els.headSkipped.textContent = t("{n} skipped", {n: num(totals.skipped || 0)});
+  els.tabOrdersCount.textContent = num(orders);
 }
 
 // --- the work list (no list open) ---------------------------------------------
@@ -260,20 +285,8 @@ function renderPacking() {
   }
   const orders = totals.orders || 0;
   const done = totals.done || 0;
-  const pct = totals.pct || 0;
-
-  els.totDone.textContent = num(done);
-  els.totOrders.textContent = t("of {total}", {total: num(orders)});
-  els.totPacked.textContent = num(totals.packed || 0);
-  els.totUnits.textContent = t("of {total}", {total: num(totals.units || 0)});
-  els.totSkipped.textContent = num(totals.skipped || 0);
-  els.totSkippedNote.textContent = totals.skipped ? t("still Not started") : t("none");
-  els.totPct.textContent = pct + "%";
-  els.totFill.style.width = pct + "%";
-  els.totLeft.textContent = totals.complete
-    ? t("All orders packed")
-    : tn("{n} order left · {inProgress} in progress", "{n} orders left · {inProgress} in progress",
-      orders - done, {n: num(orders - done), inProgress: num(totals.in_progress || 0)});
+  renderHead(totals);
+  renderTabs();
 
   show(els.complete, !!totals.complete);
   els.completeText.textContent = t("{done} of {total} orders packed.", {done: num(done), total: num(orders)});
@@ -318,7 +331,7 @@ function toggleOrder(number) {
   if (row) row.focus();
 }
 
-// --- Statistics ---------------------------------------------------------------
+// --- Packing: the Products tab ------------------------------------------------
 
 // Column: its label and the direction a first click sorts it.
 const SORT = { sku: 1, product: 1, total: -1, packed: -1, left: -1, state: 1 };
@@ -389,28 +402,13 @@ function emptyLine(text) {
   return el("div", "app-empty-line", text);
 }
 
-function renderStatistics() {
+function renderProducts() {
   syncSession();
-  const stats = view.bridge.statistics || {};
-  const couriers = stats.couriers || [];
-  const skus = stats.skus || [];
-  const pct = stats.pct || 0;
-
-  els.kpiOrders.textContent = num(stats.orders || 0);
-  els.kpiOrdersNote.textContent = tn("{n} courier", "{n} couriers", couriers.length,
-    {n: num(couriers.length)});
-  els.kpiCompleted.textContent = num(stats.completed || 0);
-  els.kpiCompletedNote.textContent = stats.in_progress
-    ? t("{n} in progress", {n: num(stats.in_progress)})
-    : t("none in progress");
-  els.kpiItems.textContent = num(stats.items || 0);
-  els.kpiItemsNote.textContent = t("{n} packed", {n: num(stats.packed || 0)});
-  els.kpiSkus.textContent = num(stats.unique_skus || 0);
-  els.kpiSkusNote.textContent = t("{n} fully packed", {n: num(stats.fully_packed || 0)});
-  els.kpiPct.textContent = pct + "%";
-  els.kpiFill.style.width = pct + "%";
-  els.kpiPctNote.textContent = t("{done} of {total} orders complete",
-    {done: num(stats.completed || 0), total: num(stats.orders || 0)});
+  const products = view.bridge.products || {};
+  const couriers = products.couriers || [];
+  const skus = products.skus || [];
+  els.tabProductsCount.textContent = num(skus.length);
+  renderTabs();
 
   els.couriers.replaceChildren.apply(els.couriers,
     couriers.length ? couriers.map(courierBlock) : [emptyLine(t("No couriers yet"))]);
@@ -418,10 +416,12 @@ function renderStatistics() {
   const key = view.sort.key;
   const dir = view.sort.dir;
   const by = sortLabel(key);
-  els.skuMeta.textContent = dir === -1
+  const sorted = dir === -1
     ? tn("{n} SKU · sorted by {by}, most first", "{n} SKUs · sorted by {by}, most first",
       skus.length, {by: by})
     : tn("{n} SKU · sorted by {by}", "{n} SKUs · sorted by {by}", skus.length, {by: by});
+  els.skuMeta.textContent = sorted + " · " +
+    t("{n} fully packed", {n: num(products.fully_packed || 0)});
   els.sortHeads.forEach(function (head) {
     const on = head.dataset.col === key;
     if (on) head.setAttribute("aria-sort", dir === 1 ? "ascending" : "descending");
@@ -435,7 +435,7 @@ function renderStatistics() {
 
 function sortBy(key) {
   view.sort = { key: key, dir: view.sort.key === key ? -view.sort.dir : SORT[key] };
-  renderStatistics();
+  renderProducts();
 }
 
 // --- Sessions -----------------------------------------------------------------
@@ -863,8 +863,6 @@ const ACTIONS = {
   workAction: function (bridge, node) { bridge.workAction(node.dataset.key); },
   refreshWork: function (bridge) { bridge.refreshWork(); },
   goSessions: function (bridge) { bridge.showPage("sessions"); },
-  goPacking: function (bridge) { bridge.showPage("packing"); },
-  startPacking: function (bridge) { bridge.startPacking(); },
   endSession: function (bridge) { bridge.endSession(); },
   retryStart: function (bridge) { bridge.retryStart(); },
   closeFailure: function (bridge) { bridge.closeFailure(); },
@@ -913,6 +911,11 @@ function onClick(event) {
     toggleOrder(order.dataset.order);
     return;
   }
+  const ptab = event.target.closest("[data-ptab]");
+  if (ptab) {
+    showTab(ptab.dataset.ptab);
+    return;
+  }
   const sort = event.target.closest("[data-sort]");
   if (sort) {
     sortBy(sort.dataset.sort);
@@ -941,24 +944,18 @@ const IDS = {
   chooseClient: "choose-client",
   work: "work", wFailed: "w-failed", wLoading: "w-loading", wEmpty: "w-empty",
   wSessions: "w-sessions", wGroups: "w-groups", wOlder: "w-older",
-  statsEmpty: "stats-empty",
-  head: "head", headTitle: "head-title", headBadge: "head-badge", headId: "head-id",
-  headDot: "head-dot", headMeta: "head-meta", headStart: "head-start",
+  head: "head", headTitle: "head-title", headLine: "head-line", headLeft: "head-left",
+  headOf: "head-of", headItems: "head-items", headSkippedDot: "head-skipped-dot",
+  headSkipped: "head-skipped", headTabs: "head-tabs",
+  tabOrders: "tab-orders", tabOrdersCount: "tab-orders-count",
+  tabProducts: "tab-products", tabProductsCount: "tab-products-count",
   opening: "opening", stepCount: "step-count", stepName: "step-name",
   stepList: "step-list", stepId: "step-id",
   failed: "failed", failedTitle: "failed-title", failedText: "failed-text",
-  packing: "packing", statistics: "statistics",
-  totDone: "tot-done", totOrders: "tot-orders", totPacked: "tot-packed", totUnits: "tot-units",
-  totSkipped: "tot-skipped", totSkippedNote: "tot-skipped-note", totPct: "tot-pct",
-  totFill: "tot-fill", totLeft: "tot-left",
+  packing: "packing", ordersTab: "orders-tab", productsTab: "products-tab",
   complete: "complete", completeText: "complete-text",
   filterLine: "filter-line", filterText: "filter-text", filterQuery: "filter-query",
   noMatch: "no-match", noMatchText: "no-match-text", noMatchQuery: "no-match-query", rows: "rows",
-  kpiOrders: "kpi-orders", kpiOrdersNote: "kpi-orders-note",
-  kpiCompleted: "kpi-completed", kpiCompletedNote: "kpi-completed-note",
-  kpiItems: "kpi-items", kpiItemsNote: "kpi-items-note",
-  kpiSkus: "kpi-skus", kpiSkusNote: "kpi-skus-note",
-  kpiPct: "kpi-pct", kpiFill: "kpi-fill", kpiPctNote: "kpi-pct-note",
   couriers: "couriers", skuMeta: "sku-meta", skuRows: "sku-rows",
   sessions: "sessions", details: "details",
   sFailed: "s-failed", sFailedPath: "s-failed-path", sFailedAt: "s-failed-at",
@@ -1022,8 +1019,9 @@ new QWebChannel(qt.webChannelTransport, function (channel) {
   renderWork();
   bridge.packingChanged.connect(renderPacking);
   renderPacking();
-  bridge.statisticsChanged.connect(renderStatistics);
-  renderStatistics();
+  bridge.productsChanged.connect(renderProducts);
+  renderProducts();
+  bridge.tabRequested.connect(showTab);
   bridge.sessionsChanged.connect(renderSessions);
   renderSessions();
   bridge.confirmChanged.connect(renderConfirm);

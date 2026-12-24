@@ -1,6 +1,6 @@
 """The shell's pages: one web view (ADR 0003).
 
-Packing, Statistics, Sessions and Session details are pages of one document
+Packing, Sessions and Session details are pages of one document
 in one QWebEngineView. This widget speaks the part of QTabWidget MainWindow's
 call sites already use, so they kept `session_tabs` and did not change.
 """
@@ -11,7 +11,7 @@ from PySide6.QtWidgets import QVBoxLayout, QWidget
 
 from gui.app_bridge import mount_app_page
 
-PAGE_PACKING, PAGE_STATISTICS, PAGE_BROWSER = range(3)
+PAGE_PACKING, PAGE_BROWSER = range(2)
 
 
 class AppPages(QWidget):
@@ -27,7 +27,7 @@ class AppPages(QWidget):
         self._index = PAGE_PACKING
 
     def count(self) -> int:
-        return 3
+        return 2
 
     def currentIndex(self) -> int:
         return self._index
@@ -40,10 +40,10 @@ class AppPages(QWidget):
         if index == PAGE_BROWSER:
             # Details left for another page are the details come back to.
             return "details" if self.bridge.details else "sessions"
-        return "statistics" if index == PAGE_STATISTICS else "packing"
+        return "packing"
 
     def setCurrentIndex(self, index: int) -> None:
-        if index == self._index or index not in (PAGE_PACKING, PAGE_STATISTICS, PAGE_BROWSER):
+        if index == self._index or index not in (PAGE_PACKING, PAGE_BROWSER):
             return
         self._index = index
         self.bridge.set_page(self._page_name(index))

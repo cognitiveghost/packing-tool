@@ -1,8 +1,8 @@
 """The app document's bridge and payloads (ADR 0003).
 
-One web document draws the shell's pages: Packing, Statistics, Sessions and
+One web document draws the shell's pages: Packing, Sessions and
 Session details. The payload functions below are pure -- no Qt, no I/O -- and
-decide what Packing and Statistics say; gui/sessions_payload.py does the same
+decide what Packing says; gui/sessions_payload.py does the same
 for the two Sessions pages. gui/web/app.js renders them. The page keeps a
 little view state of its own: the order rows the packer toggled, the SKU
 table's sort, the selected session and the orders opened in details.
@@ -20,7 +20,7 @@ from PySide6.QtWebEngineWidgets import QWebEngineView
 from gui.packer_bridge import _int, order_label
 from gui.theme import current_tokens
 from packing_tool.exceptions import PackingListInvalidError, PackingStateUnreadableError
-from packing_tool.session_stats import courier_totals, session_totals, sku_summary
+from packing_tool.session_stats import courier_totals, sku_summary
 from shared.i18n import N_, _, _n
 from shared.web_page import PageBridge, mount_page
 
@@ -174,7 +174,6 @@ def packing_payload(
             "packed": packed_units,
             "skipped": skipped_count,
             "in_progress": counts["in_progress"],
-            # int(), as session_stats.session_totals does: the two pages agree.
             "pct": int(done_count / total * 100) if total else 0,
             "complete": total > 0 and done_count == total,
         },
@@ -194,12 +193,10 @@ def packing_payload(
     }
 
 
-def statistics_payload(df, state: dict[str, Any]) -> dict[str, Any]:
-    """The Statistics page, from packing_tool.session_stats."""
+def products_payload(df, state: dict[str, Any]) -> dict[str, Any]:
+    """Packing's Products tab, from packing_tool.session_stats."""
     state = state or {}
     completed = state.get("completed_orders") or []
-    skipped = set(state.get("skipped_orders") or [])
-    totals = session_totals(df, completed)
     skus = [
         {
             "sku": str(row["sku"]),
@@ -212,17 +209,6 @@ def statistics_payload(df, state: dict[str, Any]) -> dict[str, Any]:
         for row in sku_summary(df, state)
     ]
     return {
-        "orders": totals["orders"],
-        "completed": totals["completed"],
-        "items": totals["items"],
-        "unique_skus": totals["unique_skus"],
-        "pct": totals["progress_pct"],
-        "in_progress": sum(
-            1
-            for number in (state.get("in_progress") or {})
-            if number not in skipped and number not in completed
-        ),
-        "packed": sum(row["packed"] for row in skus),
         "fully_packed": sum(1 for row in skus if row["state"] == "packed"),
         "couriers": [
             {"name": str(row["courier"]), "done": row["done"], "total": row["orders"]}
@@ -240,17 +226,9 @@ def session_payload(
     step: int = 0,
     title: str = "",
     text: str = "",
-    orders: int = 0,
-    couriers=(),
     complete: bool = False,
 ) -> dict[str, Any]:
     """What the document knows about the session: none, opening, failed or open."""
-    names = [str(name) for name in couriers]
-    meta = _n("{n} order", "{n} orders", orders)
-    if names:
-        meta += " · " + ", ".join(names[:3])
-        if len(names) > 3:
-            meta += f" +{len(names) - 3}"
     return {
         "state": state,
         "list": str(list_name),
@@ -259,7 +237,6 @@ def session_payload(
         "stepName": _(STEPS[step - 1]) if 1 <= step <= len(STEPS) else "",
         "title": str(title),
         "text": str(text),
-        "meta": meta if state == "open" else "",
         "complete": bool(complete),
     }
 
@@ -347,14 +324,14 @@ class AppBridge(PageBridge):
     shellChanged = Signal()
     sessionChanged = Signal()
     packingChanged = Signal()
-    statisticsChanged = Signal()
+    productsChanged = Signal()
+    tabRequested = Signal(str)  # "orders" or "products", for the page
     sessionsChanged = Signal()
     detailsChanged = Signal()
     confirmChanged = Signal()
     workChanged = Signal()
     # Python-facing. The page reports through the slots below and never
     # connects to these.
-    startPackingRequested = Signal()
     endSessionRequested = Signal()
     retryStartRequested = Signal()
     closeFailureRequested = Signal()
@@ -384,7 +361,7 @@ class AppBridge(PageBridge):
         self._shell: dict = {"client": False, "clients": True, "serverDown": False}
         self._session: dict = session_payload()
         self._packing: dict = {}
-        self._statistics: dict = {}
+        self._products: dict = {}
         self._sessions: dict = {}
         self._details: dict = {}
         self._confirm: dict = {}
@@ -417,10 +394,10 @@ class AppBridge(PageBridge):
 
     packing = Property("QVariantMap", _get_packing, notify=packingChanged)
 
-    def _get_statistics(self) -> dict:
-        return self._statistics
+    def _get_products(self) -> dict:
+        return self._products
 
-    statistics = Property("QVariantMap", _get_statistics, notify=statisticsChanged)
+    products = Property("QVariantMap", _get_products, notify=productsChanged)
 
     def _get_sessions(self) -> dict:
         return self._sessions
@@ -451,10 +428,6 @@ class AppBridge(PageBridge):
     @Slot()
     def refreshWork(self) -> None:
         self.refreshWorkRequested.emit()
-
-    @Slot()
-    def startPacking(self) -> None:
-        self.startPackingRequested.emit()
 
     @Slot()
     def endSession(self) -> None:
@@ -568,11 +541,15 @@ class AppBridge(PageBridge):
             self._packing = payload
             self.packingChanged.emit()
 
-    def set_statistics(self, payload: dict) -> None:
+    def set_products(self, payload: dict) -> None:
         payload = dict(payload or {})
-        if payload != self._statistics:
-            self._statistics = payload
-            self.statisticsChanged.emit()
+        if payload != self._products:
+            self._products = payload
+            self.productsChanged.emit()
+
+    def show_tab(self, name: str) -> None:
+        """Ask the page for a Packing tab. The tab itself is the page's state."""
+        self.tabRequested.emit(str(name))
 
     def set_sessions(self, payload: dict) -> None:
         payload = dict(payload or {})

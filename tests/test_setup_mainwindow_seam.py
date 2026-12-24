@@ -7,7 +7,7 @@ from PySide6.QtGui import QCloseEvent, QKeySequence, QShortcut
 from setup_web import eval_js, settle, until_js
 
 import gui.main_window as mw
-from gui.main_window import PAGE_STATISTICS
+from gui.main_window import PAGE_BROWSER
 from packing_tool.profile_manager import ProfileManager
 
 
@@ -68,7 +68,7 @@ def test_quit_on_worker_selection_closes_the_window(config_ini, monkeypatch):
 
 def test_switch_worker_opens_the_page_and_back_changes_nothing(main_window, qtbot):
     window = main_window
-    window.session_tabs.setCurrentIndex(PAGE_STATISTICS)
+    window.session_tabs.setCurrentIndex(PAGE_BROWSER)
     window.sidebar.switchWorkerRequested.emit()
     assert on_setup(window)
     payload = window.setup_pages.bridge.workers
@@ -77,7 +77,7 @@ def test_switch_worker_opens_the_page_and_back_changes_nothing(main_window, qtbo
     window.setup_pages.bridge.leaveWorkers()
     qtbot.waitUntil(lambda: in_shell(window), timeout=3000)
     assert window.current_worker_name == "Test Worker"
-    assert window.session_tabs.currentIndex() == PAGE_STATISTICS
+    assert window.session_tabs.currentIndex() == PAGE_BROWSER
 
 
 def test_switching_to_another_worker_tells_the_sidebar(main_window, qtbot):

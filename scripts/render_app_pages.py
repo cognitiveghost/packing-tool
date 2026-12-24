@@ -1,4 +1,4 @@
-"""Offscreen renders of Packing and Statistics, mockup frames 3a-3g, 4a-4c, 5a, 5b.
+"""Offscreen renders of Packing and its Products tab, mockup frames 3a-3g, 4a-4c, 5a, 5b.
 
     .venv/bin/python scripts/render_app_pages.py [output dir] [--size WIDTHxHEIGHT]
 
@@ -114,7 +114,7 @@ def main(argv: list[str]) -> int:
 
         app = QApplication.instance() or QApplication(sys.argv[:1])
         from gui.app_bridge import session_payload, start_failure
-        from gui.main_window import PAGE_PACKING, PAGE_STATISTICS, MainWindow
+        from gui.main_window import PAGE_PACKING, MainWindow
         from gui.theme import apply_theme, load_saved_theme
         from packing_tool.exceptions import PackingListInvalidError
         from packing_tool.packer_logic import PackerLogic
@@ -225,16 +225,13 @@ def main(argv: list[str]) -> int:
         window.client_combo.setCurrentIndex(window.client_combo.findData("ACME"))
         settle()
 
-        # 3a, 4a: no session.
+        # 3a: no session.
         pages.setCurrentIndex(PAGE_PACKING)
         window.work_list.set_clients(WORK_CLIENTS)
         window.work_list.show_entries(work_entries())
         shoot("3a")
         window.work_list.show_entries({})
         shoot("3a-empty")
-        pages.setCurrentIndex(PAGE_STATISTICS)
-        shoot("4a")
-        pages.setCurrentIndex(PAGE_PACKING)
 
         # 3b: opening, step 2 of 3.
         bridge.set_session(
@@ -260,16 +257,16 @@ def main(argv: list[str]) -> int:
         window.search_input.setText("99999")
         shoot("3f")
         window.search_input.clear()
-        pages.setCurrentIndex(PAGE_STATISTICS)
+        bridge.show_tab("products")
         shoot("4b")
         shoot("5b")
-        pages.setCurrentIndex(PAGE_PACKING)
+        bridge.show_tab("orders")
         close_session(logic)
 
         # 3g, 4c: complete.
         logic = open_session(complete=True)
         shoot("3g")
-        pages.setCurrentIndex(PAGE_STATISTICS)
+        bridge.show_tab("products")
         shoot("4c")
         close_session(logic)
 

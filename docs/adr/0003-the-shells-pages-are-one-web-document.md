@@ -47,3 +47,8 @@ hidden view is another frame that can go stale, with no stack-all fix to lean on
 
 **Packer Mode in the same document.** Rejected: its scanner invariant is a property of its view, and one
 view cannot both refuse the keyboard and take it for the pages' buttons.
+
+## Note, 2026-12-23
+
+Statistics is no longer a page. Its courier card and SKU table are the **Products** tab of Packing, beside
+**Orders**; the tab is state of the page. The document draws Packing, Sessions and Session details.
