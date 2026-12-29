@@ -17,13 +17,13 @@
 # This is where all client profiles, SKU mappings, and session data are stored.
 # Use UNC path format: \\SERVER\SHARE\PATH
 #
-# Default: \\192.168.88.101\_Fulfilment_\0UFulfilment
+# Default: \\SERVER\SHARE\Fulfilment
 #
 # The application will create this structure inside:
 #   Clients/     - Client profiles and SKU mappings
 #   Sessions/    - Packing sessions organized by client
 #
-FileServerPath = \\192.168.88.101\_Fulfilment_\0UFulfilment
+FileServerPath = \\SERVER\SHARE\Fulfilment
 
 # Connection timeout in seconds (increase if server is slow)
 ConnectionTimeout = 5

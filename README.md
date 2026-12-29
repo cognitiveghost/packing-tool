@@ -60,7 +60,7 @@ Do not create releases by hand in the GitHub UI: nothing builds for them.
 - `packing_tool/`: sessions, scanning logic, locks, state
 - `shared/`: code shared with Fulfilment Tool, mirrored from its canonical copy in shopify-fulfillment-tool by `scripts/sync_shared.py` (see `CLAUDE.md`)
 - `docs/adr/`: decisions; `CONTEXT.md`: the domain glossary
-- `docs/design/ui-refresh/`: the approved mockups, the final renders of every screen, and `for-shared.md`, what is waiting to move into `shared/`
+- `docs/design/ui-refresh/`: the approved mockups, and `for-shared.md`, what is waiting to move into `shared/`. Screen renders are not tracked; `scripts/render_all.py` writes them to `renders/`
 
 ## Links
 
