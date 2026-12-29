@@ -47,3 +47,9 @@ test_*.log
 
 # Claude Code per-machine settings
 .claude/settings.local.json
+
+# Machine-specific config; start from config.ini.example
+config.ini
+
+# Output of scripts/render_all.py
+/docs/design/ui-refresh/renders/
