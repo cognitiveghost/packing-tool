@@ -3,8 +3,11 @@
 MainWindow is expensive to construct, so this module builds one and shares it.
 """
 
+from types import SimpleNamespace
+
 import pytest
-from PySide6.QtCore import QSettings
+from PySide6.QtCore import QPoint, QSettings, Qt
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QStatusBar
 
 from gui.main_window import (
@@ -255,15 +258,66 @@ def test_the_window_is_designed_for_1366_by_768(window):
 
 
 
-def test_ending_a_session_clears_the_session_tooltip(window):
+def test_the_open_list_is_the_path_and_ending_it_clears_it(window):
     window._show_session("2026-09-01_1042", "packing_list_A")
-    assert window.command_bar.session_label.toolTip() == "packing_list_A"
+    button = window.command_bar.list_button
+    assert button.text() == "packing_list_A"
+    assert "2026-09-01_1042" in button.toolTip()
     window._show_session(None)
-    assert window.command_bar.session_label.text() == ""
-    assert window.command_bar.session_label.toolTip() == ""
+    assert button.isHidden() and button.text() == ""
+
+
+def test_a_client_cannot_be_picked_over_an_open_list(window, monkeypatch):
+    said = []
+    monkeypatch.setattr(window, "_toast", lambda message, role="success": said.append(message))
+    monkeypatch.setattr(window, "logic", object())
+    monkeypatch.setattr(window, "current_client_id", "A")
+    monkeypatch.setattr(window, "current_session_path", "/x/2026-09-01_1042")
+    window.command_bar.clientPicked.emit("B")
+    window.command_bar.listPicked.emit("A|other")
+    assert window.current_client_id == "A"
+    assert said == ["2026-09-01_1042 is open. End it before opening another."] * 2
+
+
+def test_ctrl_k_is_the_search_field(window):
+    from PySide6.QtGui import QKeySequence, QShortcut
+
+    assert len([s for s in window.findChildren(QShortcut) if s.key() == QKeySequence("Ctrl+K")]) == 1
 
 
 def test_the_title_names_the_app_and_its_version(window):
     from packing_tool import APP_NAME, __version__
 
     assert window.windowTitle() == f"{APP_NAME} {__version__}"
+
+
+def test_nothing_in_the_shell_starts_focused(window, qapp):
+    window.show()
+    qapp.processEvents()
+    assert window.focusWidget() in (None, window)
+
+
+def test_a_click_on_the_packing_bar_leaves_the_scanner_focused(window, qapp):
+    window.show()
+    bar = window.packer_mode_widget.packer_bar
+    window.stacked_widget.setCurrentWidget(window.packer_mode_widget)
+    window.packer_mode_widget.set_focus_to_scanner()
+    qapp.processEvents()
+    scanner = window.packer_mode_widget.scanner_input
+    assert window.focusWidget() is scanner
+    for target in (bar, window.packer_mode_widget.orders_label, window.packer_mode_widget.client_label):
+        QTest.mouseClick(target, Qt.LeftButton, pos=QPoint(2, 2))
+        assert window.focusWidget() is scanner, target
+    window.stacked_widget.setCurrentWidget(window.session_widget)
+
+
+def test_opening_and_ending_a_list_forgets_the_to_pack_search(window):
+    window._show_session(None)
+    window.search_input.setText("DHL")
+    assert window.work_list._query == "DHL"
+    window.logic = SimpleNamespace(orders_data={}, session_packing_state={})
+    window._show_session("2026-12-30_1", "DHL_Orders")
+    window.logic = None
+    window._show_session(None)
+    assert window.search_input.text() == ""
+    assert window.work_list._query == ""

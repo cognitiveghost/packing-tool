@@ -16,7 +16,18 @@ const view = {
   ask: null,        // {kind: "delete" | "reload" | "leave", id}
   askReturn: null,  // what had the focus when the question opened
   stray: "",        // keys that reached no field (ADR 0004)
+  lastKey: 0,       // when the last of those came, to tell a person from a scanner
+  keyPick: 0,       // the timer behind a number key
 };
+
+// Worker selection only. A scanner types its characters close together, so a
+// digit picks a worker, and Enter presses a button, only with this long a
+// silence around it. Longer than a scanner's gaps over a slow connection.
+const PICK_WAIT_MS = 400;
+// An Enter this close after typed characters ends a scan, however late it is.
+const SCAN_ENTER_MS = 2000;
+// Moving about is not typing: an Enter right after an arrow is a person.
+const MOVE_KEYS = ["Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const ARROW = "M5 12h14M12 5l7 7-7 7";
@@ -82,6 +93,8 @@ function key(text) {
 function renderPage() {
   const page = view.bridge.page;
   view.stray = "";
+  view.lastKey = performance.now();  // a scan may be in flight
+  clearTimeout(view.keyPick);
   if (page !== "workers") closeForm();
   if (page !== "mapping") {
     view.search = "";
@@ -97,25 +110,21 @@ function renderPage() {
 
 // --- Worker selection -------------------------------------------------------------
 
-function workerCard(card) {
-  const node = el("button", "card su-card" + (card.picked ? " picked" : ""));
+function workerRow(row) {
+  const node = el("button", "su-worker" + (row.picked ? " picked" : ""));
   node.type = "button";
-  node.dataset.worker = card.id;
-  const top = el("div", "su-card-top");
-  top.appendChild(el("span", "su-avatar", card.initials));
-  if (card.badge) top.appendChild(el("span", "badge neutral", card.badge));
-  const text = el("div", "su-card-text");
-  text.appendChild(cut("su-card-name", card.name));
-  text.appendChild(el("span", "su-card-line", card.stats));
-  text.appendChild(el("span", "su-card-line", card.last));
-  node.appendChild(top);
-  node.appendChild(text);
+  node.dataset.worker = row.id;
+  node.appendChild(el("span", "su-avatar", row.initials));
+  node.appendChild(cut("su-worker-name", row.name));
+  if (row.badge) node.appendChild(el("span", "badge neutral", row.badge));
+  node.appendChild(el("span", "su-worker-last", row.last));
+  node.appendChild(el("span", "su-key", row.key));
   return node;
 }
 
 function renderWorkers() {
   const data = view.bridge.workers || {};
-  const cards = data.cards || [];
+  const rows = data.rows || [];
   const failed = data.mode === "failed";
   const error = data.error || {};
   els.wLeave.textContent = data.leave || "";
@@ -123,16 +132,37 @@ function renderWorkers() {
   els.wFailedTitle.textContent = error.title || "";
   els.wFailedText.textContent = error.text || "";
   els.wFailedPath.textContent = error.path || "";
-  show(els.wEmpty, !failed && !cards.length);
-  show(els.wGrid, !failed);
-  keepFocus(els.wGrid, "[data-worker]", ["worker"], function () {
-    els.wGrid.querySelectorAll("[data-worker]").forEach(function (node) { node.remove(); });
-    cards.forEach(function (card) { els.wGrid.insertBefore(workerCard(card), els.wNew); });
+  show(els.wEmpty, !failed && !rows.length);
+  show(els.wList, !failed && rows.length > 0);
+  keepFocus(els.wList, "[data-worker]", ["worker"], function () {
+    els.wList.replaceChildren.apply(els.wList, rows.map(workerRow));
   });
-  els.wGrid.style.setProperty("--su-cols", String(Math.min(4, cards.length + 1)));
-  els.wGrid.classList.toggle("lone", !cards.length);
-  show(els.wNew, !view.creating);
-  show(els.wForm, view.creating);
+  show(els.wNew, !failed && !view.creating);
+  show(els.wForm, !failed && view.creating);
+  // Nothing has the focus yet: the last packer gets it, so Enter picks them.
+  // Retry, hidden by its own success, still counts as nothing.
+  const held = document.activeElement;
+  if (!view.creating && (held === document.body || held.closest("[hidden]"))) {
+    const first = els.wList.querySelector("[data-worker]");
+    if (first) first.focus();
+  }
+}
+
+// A number key picks its row, but only when a person pressed it: a barcode is
+// mostly digits, and must not sign anyone in.
+function numberKey(key) {
+  if (view.creating || !/^[1-9]$/.test(key)) return;
+  view.keyPick = setTimeout(function () {
+    const row = ((view.bridge.workers || {}).rows || []).find(function (r) { return r.key === key; });
+    if (row && view.bridge.page === "workers" && !view.creating) view.bridge.pickWorker(row.id);
+  }, PICK_WAIT_MS);
+}
+
+function stepWorker(by) {
+  const rows = Array.from(els.wList.querySelectorAll("[data-worker]"));
+  if (!rows.length) return;
+  const at = rows.indexOf(document.activeElement);
+  rows[at < 0 ? 0 : Math.max(0, Math.min(rows.length - 1, at + by))].focus();
 }
 
 function nameProblem(text) {
@@ -563,6 +593,10 @@ function escapePressed() {
 function onKey(event) {
   const target = event.target;
   const inField = target instanceof HTMLInputElement && !target.disabled;
+  // Alt and Ctrl count too: some scanners send their characters that way.
+  const now = performance.now();
+  const gap = now - view.lastKey;
+  if (MOVE_KEYS.indexOf(event.key) < 0) view.lastKey = now;
   if ((event.ctrlKey || event.metaKey) && String(event.key).toLowerCase() === "s") {
     event.preventDefault();
     save();
@@ -581,6 +615,28 @@ function onKey(event) {
     else if (target === els.dBarcode) barcodeEnter();
     else if (target === els.dSku) commitDraft();
     return;
+  }
+  if (view.bridge.page === "workers") {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      stepWorker(event.key === "ArrowDown" ? 1 : -1);
+      return;
+    }
+    if (event.key === "Enter") {
+      clearTimeout(view.keyPick);
+      if (gap >= SCAN_ENTER_MS) view.stray = "";  // typed long ago: a person
+      // A second Enter, or one with nothing kept, must not press a button.
+      if (!view.stray && (gap < PICK_WAIT_MS || event.repeat)) {
+        event.preventDefault();
+        return;
+      }
+    } else if (event.key.length === 1) {
+      clearTimeout(view.keyPick);
+      if (gap >= PICK_WAIT_MS) {
+        view.stray = "";  // a new burst
+        if (!event.repeat) numberKey(event.key);
+      }
+    }
   }
   // No field has this key, so it is a scan in flight (ADR 0004): buffered,
   // and handed to Python whole when its Enter arrives. An Enter with nothing
@@ -624,6 +680,7 @@ const ACTIONS = {
 
 function onClick(event) {
   view.stray = "";
+  clearTimeout(view.keyPick);
   const action = event.target.closest("[data-action]");
   if (action) {
     if (!action.disabled) ACTIONS[action.dataset.action]();
@@ -652,7 +709,7 @@ const IDS = {
   root: "setup", themeVars: "theme-vars",
   workers: "workers", wLeave: "w-leave", wFailed: "w-failed", wFailedTitle: "w-failed-title",
   wFailedText: "w-failed-text", wFailedPath: "w-failed-path", wEmpty: "w-empty",
-  wGrid: "w-grid", wNew: "w-new", wForm: "w-form", wName: "w-name",
+  wList: "w-list", wNew: "w-new", wForm: "w-form", wName: "w-name",
   wNameError: "w-name-error",
   mapping: "mapping", mClient: "m-client", mAdd: "m-add", mError: "m-error",
   mErrorTitle: "m-error-title", mErrorText: "m-error-text", mErrorPath: "m-error-path",

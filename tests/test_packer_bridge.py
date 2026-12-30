@@ -351,14 +351,25 @@ def test_clicking_a_line_selects_it_and_its_actions_call_their_slots(page, qtbot
     qtbot.waitUntil(lambda: undone == [0], timeout=5000)
 
 
-def test_the_strip_counts_orders(page, qtbot):
+def test_the_strip_names_the_order(page, qtbot):
     view, bridge = page
-    bridge.set_progress({"orders_done": 8, "orders_total": 13, "items_packed": 41, "items_total": 66})
-    _until_js(
-        qtbot, view,
-        "document.getElementById('progress-numbers').textContent === '8 of 13 orders'",
-    )
-    assert _eval(qtbot, view, "document.getElementById('progress-numbers').title") == "41 of 66 items"
+    bridge.set_banner({"order": "#1001", "chips": ["DPD"]})
+    _until_js(qtbot, view, "document.getElementById('banner-number').textContent === '#1001'")
+    assert _eval(qtbot, view, "getComputedStyle(document.getElementById('strip')).display") != "none"
+    bridge.set_banner({})
+    _until_js(qtbot, view, "getComputedStyle(document.getElementById('strip')).display === 'none'")
+
+
+def test_the_bars_view_button_opens_and_closes_the_menu(page, qtbot):
+    view, bridge = page
+    toggled = []
+    bridge.menuToggled.connect(toggled.append)
+    hidden = "document.getElementById('view-menu').hidden"
+    bridge.toggleViewMenu.emit()
+    _until_js(qtbot, view, f"{hidden} === false")
+    bridge.toggleViewMenu.emit()
+    _until_js(qtbot, view, f"{hidden} === true")
+    qtbot.waitUntil(lambda: toggled == [True, False], timeout=5000)
 
 
 def test_no_orders_yet_says_so(page, qtbot):
@@ -402,10 +413,8 @@ def test_the_widget_pushes_orders_and_item_numbers_together(qtbot):
     qtbot.addWidget(widget)
     widget.display_order(ITEMS, STATE)
     widget.update_session_progress(8, 13)
-    progress = widget.bridge.progress
-    assert (progress["orders_done"], progress["orders_total"]) == (8, 13)
-    assert (progress["items_packed"], progress["items_total"]) == (4, 11)
-    assert (progress["skus_packed"], progress["skus_total"]) == (1, 2)
+    assert widget.orders_label.text() == "8 of 13 orders"
+    assert widget.orders_label.toolTip() == "4 of 11 items"
 
 
 def test_a_skipped_order_is_marked_as_such_in_history(qtbot):
@@ -507,10 +516,10 @@ def test_clearing_the_screen_returns_to_waiting_and_keeps_the_session(qtbot):
 
     assert widget.bridge.items == []
     assert widget.bridge.extras == []
-    assert widget.bridge.banner == {"order": "", "chips": [], "repeat": False, "notes": ""}
+    assert widget.bridge.banner == {"order": "", "chips": [], "fields": [], "repeat": False, "notes": ""}
     assert widget.bridge.feedback["text"] == "Scan an order barcode"
     assert widget.bridge.history == [{"order": "10428", "status": "complete"}]
-    assert widget.bridge.progress["orders_done"] == 8
+    assert widget.orders_label.text() == "8 of 13 orders"
 
 
 def test_clearing_the_screen_re_enables_the_scanner_and_disables_skip(qtbot):
@@ -522,7 +531,7 @@ def test_clearing_the_screen_re_enables_the_scanner_and_disables_skip(qtbot):
     widget.scanner_input.setEnabled(False)
     widget.clear_screen()
     assert widget.scanner_input.isEnabled() is True
-    assert widget.skip_order_button.isEnabled() is False
+    assert widget.bridge.footer["skip"] is False
 
 
 def test_the_waiting_document_shows_no_list_and_no_banner(page, qtbot):
@@ -990,7 +999,7 @@ def test_each_other_view_draws_the_order_and_hides_the_table(page, qtbot, name):
     assert _eval(qtbot, view, shown % "sku-list") == "none"
     assert _eval(qtbot, view, "getComputedStyle(document.querySelector('.side')).display") == "none"
     assert "SPF-50" in _eval(qtbot, view, f"document.getElementById('{name}').textContent")
-    assert _eval(qtbot, view, "document.getElementById('viewer').textContent") == "Petya's view"
+    assert "Petya" in _eval(qtbot, view, "document.getElementById('view-menu-worker').textContent")
 
 
 def test_bench_to_box_splits_the_units(page, qtbot):

@@ -38,6 +38,39 @@ def _cause(error: ProfileManagerError) -> str:
     return str(error.__cause__ or error)
 
 
+class _Clash(Exception):
+    """The barcode maps to another SKU than the one the packer agreed to drop."""
+
+
+def save_barcode(profile_manager, client_id: str, barcode: str, sku: str, *, replacing: str = ""):
+    """Map one scanned barcode to a SKU now: (whole mapping, problem, clash SKU).
+
+    The Map barcode window's save. `replacing` is the SKU the window showed
+    and offered to replace. The check runs under the file's lock, so another
+    PC cannot slip a mapping in between it and the write.
+    """
+    def key(text: str) -> str:
+        return normalize_sku("".join(str(text).split()))
+
+    def edit(mapping: dict) -> None:
+        same = [code for code in mapping if key(code) == key(barcode)]
+        for code in same:
+            if normalize_sku(mapping[code]) not in (normalize_sku(sku), normalize_sku(replacing)):
+                raise _Clash(mapping[code])
+        for code in same:
+            del mapping[code]
+        mapping[barcode] = sku
+
+    try:
+        return profile_manager.change_sku_mapping(client_id, edit), "", ""
+    except _Clash as clash:
+        other = str(clash)
+        return None, _("This barcode already maps to {sku}.", sku=other), other
+    except ProfileManagerError as error:
+        logger.exception("Could not save the quick mapping")
+        return None, f"{_('Not saved. Try again.')} {_cause(error)}", replacing
+
+
 class SetupPages(QWidget):
     workerChosen = Signal(str, str)  # id, name; after "Opening…" has painted
     quitRequested = Signal()

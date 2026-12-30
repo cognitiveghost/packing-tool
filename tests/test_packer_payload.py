@@ -94,6 +94,13 @@ def test_the_banner_carries_bare_values_in_artboard_order():
     assert banner_payload("10429", META) == {
         "order": "10429",
         "chips": ["Retail", "DPD", "PL", "Box M", "repeat customer", "checked"],
+        "fields": [
+            {"label": "Courier", "value": "DPD"},
+            {"label": "Country", "value": "PL"},
+            {"label": "Box", "value": "M"},
+            {"label": "Type", "value": "Retail"},
+            {"label": "Tags", "value": "repeat customer, checked"},
+        ],
         "repeat": False,
         "notes": "Fragile -- handle with care",
     }
@@ -111,7 +118,13 @@ def test_pandas_nan_and_blanks_never_reach_a_chip():
             "notes": "nan",
         },
     )
-    assert payload == {"order": "1", "chips": ["Box L", "urgent"], "repeat": False, "notes": ""}
+    assert payload == {
+        "order": "1",
+        "chips": ["Box L", "urgent"],
+        "fields": [{"label": "Box", "value": "L"}, {"label": "Tags", "value": "urgent"}],
+        "repeat": False,
+        "notes": "",
+    }
 
 
 def test_a_system_note_stands_in_for_a_missing_note():
@@ -152,6 +165,7 @@ def test_no_metadata_still_names_the_order():
     assert banner_payload("10429", None) == {
         "order": "10429",
         "chips": [],
+        "fields": [],
         "repeat": False,
         "notes": "",
     }

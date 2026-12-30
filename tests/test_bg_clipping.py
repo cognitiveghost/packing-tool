@@ -13,6 +13,7 @@ from test_app_sessions_page import (  # `page` and `detailed` are fixtures
     _eval,
     _select,
     _settle,
+    _until_js,
     detailed,  # noqa: F401
     entry,
     page,  # noqa: F401
@@ -125,3 +126,36 @@ def test_bg_sidebar_labels_are_not_elided(bg, floor_sheet, qtbot):
     link = bar.worker_link
     assert QFontMetrics(link.font()).horizontalAdvance(link.text()) <= link.contentsRect().width()
     assert bar.connection_label.text() == _("Server connected")
+
+
+# The close-up view's side columns at 1366x768 and at 125% Windows scaling.
+_SIDEWAYS = ("Array.from(document.querySelectorAll('#near-side, #near-side *, .nq, .nq *'))"
+             ".filter(function (n) { return n.offsetParent && n.clientWidth &&"
+             " !n.title && n.scrollWidth > n.clientWidth + 1; })"
+             ".map(function (n) { return n.id || n.className; })")
+
+
+@pytest.mark.parametrize("size", [(1366, 697), (1093, 558)], ids=["100%", "125%"])
+@pytest.mark.parametrize("between", [True, False], ids=["between-orders", "order-open"])
+def test_bg_close_up_side_columns(bg, floor_sheet, qtbot, size, between):
+    widget = _showing(qtbot)
+    widget.set_close_view(True)
+    bridge = widget.bridge
+    if between:
+        widget.set_waiting_source(lambda: {
+            "left": 81, "couriers": [], "back": [],
+            "last": {"order": "10406", "courier": "Speedy Express", "items": 24}})
+        widget.clear_screen()
+    else:
+        widget.display_order(ITEMS, STATE, metadata={
+            "destination_country": "Bosnia and Herzegovina", "shipping_provider": "Speedy Express",
+            "order_min_box": "XL", "order_type": "Wholesale", "system_note": "Repeat",
+            "tags": ["Gift wrapping requested", "VERYLONGTAGWITHOUTANYSPACES"]})
+        widget.log_scan("4006381333931", i18n._("not in order"))
+    widget.resize(*size)
+    qtbot.wait(150)
+    view = widget.document_view
+    qtbot.waitUntil(lambda: bridge.painted_revision >= bridge.revision, timeout=20000)
+    if between:
+        _until_js(qtbot, view, "!document.getElementById('near-last').hidden")
+    assert (cut_text(qtbot, view), _eval(qtbot, view, _SIDEWAYS)) == ([], [])

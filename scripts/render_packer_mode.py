@@ -84,6 +84,7 @@ def main(argv: list[str]) -> int:
         load_saved_theme(app)
         i18n.set_language(lang, i18n.catalogue_files(ROOT, lang))
         widget = PackerModeWidget()
+        widget.set_path("Acme Cosmetics", "Morning_wave")
         widget.resize(width, height)
         widget.show()
         bridge = widget.bridge
@@ -204,6 +205,46 @@ def main(argv: list[str]) -> int:
         order()
         widget.show_takeover("Georgi Dimitrov", "acme-packing-07-10")
         shoot("6j-{theme}")
+
+        # The close-up view (handover: packer-look 2026-12-30): a long order,
+        # its note, the menu open, and between orders.
+        long = [("LIP-RED", "Lip balm, red", 2), ("CRM-50ML", "Day cream 50 ml", 3),
+                ("CLN-200", "Gel cleanser 200 ml", 1), ("SPF-50", "Sunscreen SPF 50", 8)]
+        long += [(f"SKU-{n:03d}", f"Hand cream {n} ml, travel size", 1) for n in range(75, 87)]
+        items = [{"SKU": sku, "Product_Name": name, "Quantity": qty, "Order_Number": "10407"}
+                 for sku, name, qty in long]
+        state = [{"row": row, "packed": 0, "required": qty}
+                 for row, (_sku, _name, qty) in enumerate(long)]
+        queue = {"last_seconds": 130, "rows": [
+            {"order": str(10407 + n), "courier": ["DPD", "Speedy", "DHL"][n % 3],
+             "units": 24 if n == 0 else 1 + n % 5, "state": "left"} for n in range(81)
+        ] + [{"order": "10403", "courier": "DPD", "units": 2, "state": "skipped"}]}
+        meta = dict(METADATA, destination_country="Bulgaria", order_min_box="M")
+        fresh()
+        widget.set_close_view(True)
+        widget.set_queue_source(lambda: queue)
+        widget.display_order(items, state, metadata=meta, sku_map={})
+        widget.update_item_row(0, 2, True)
+        scanned(1, 2, "Day cream 50 ml — 2 of 3", "CRM-50ML")
+        shoot("7a-{theme}-close")
+        widget.log_scan("4006381333931", "unknown")
+        widget.show_unknown_scans(["4006381333931"])
+        widget.show_notification(
+            "Unknown SKU 4006381333931 — scan again or map it", "status_danger")
+        shoot("7b-{theme}-close-unknown")
+        widget.ask_barcode("4006381333931", "Acme Cosmetics")
+        settle()
+        js("document.querySelector(\".map-line[data-sku='CLN-200']\").click()")
+        shoot("7e-{theme}-close-map")
+        widget.show_barcode_problem("This barcode already maps to TNR-150.", replacing="TNR-150")
+        shoot("7f-{theme}-close-map-clash")
+        widget.close_barcode_dialog()
+        bridge.toggleViewMenu.emit()
+        shoot("7c-{theme}-close-menu")
+        bridge.toggleViewMenu.emit()
+        widget.set_waiting_source(lambda: overview)
+        widget.clear_screen()
+        shoot("7d-{theme}-close-waiting")
 
         widget.close()
     return 0

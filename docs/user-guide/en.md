@@ -15,17 +15,17 @@ The steps are:
 
 ### 2. Start the app and choose a worker
 
-1. Open **Packing Tool**. Its window title and sidebar say **Packer Assistant**. The first screen says **Select your profile**.
-2. Click your name. The card says **Opening…** for a moment, then the **Packing** page opens.
-3. If your name is not listed, click **New worker**, type your name and click **Create**.
-4. To close the app from this screen, click **Quit**. Once you are in, click **Switch worker…** at the bottom of the sidebar to choose another worker.
+1. Open **Packing Tool**. Its window title and sidebar say **Packer Assistant**. The first screen asks **Who is packing?** The worker who was active last is at the top.
+2. Click your name, or press the number beside it (**1** to **9**). **Enter** picks the highlighted name, and the arrow keys move it. The row says **Opening…** for a moment, then the **Packing** page opens. Scanning a barcode on this screen picks nobody.
+3. If your name is not listed, click **+ New worker**, type your name and click **Create**.
+4. To close the app from this screen, click **Quit**. Once you are in, click **Switch** beside your name at the bottom of the sidebar to choose another worker.
 
-![The worker selection screen with three workers and the New worker card](img/en/workers.png)
+![The worker list with three workers and the + New worker button](img/en/workers.png)
 
 The bottom of the sidebar shows the connection, the language and the theme:
 
 - **Server connected**, with the path of the file server, means this PC can reach the server. If it says **Server unreachable**, see section 12.
-- Click **EN** or **BG** to change the language. Click **Light** or **Dark** to change the theme.
+- Click **EN** or **BG** to change the language. Click the sun or moon icon to change the theme.
 
 ### 3. Open a session and start packing
 
@@ -35,12 +35,12 @@ A session is one packing list for one client. When no list is open, the **Packin
 - **Waiting** holds lists nobody has packed yet. Click **Start**.
 - **Being packed** holds lists open on another PC. The row names the worker and the PC.
 
-You do not choose the client first: the button does it. You can also double-click a row. In each group the oldest list is at the top. The page reads the lists again every 2 minutes; click the refresh button or press **F5** to read them now.
+You do not choose the client first: the button does it. To see fewer lists, click **All clients** in the top bar and pick a client, or type in **Find a list** (Ctrl+K). You can also double-click a row. In each group the oldest list is at the top. The page reads the lists again every 2 minutes; click the refresh button or press **F5** to read them now.
 
 The page shows lists made or worked on in the last 14 days. Older ones are on the **Sessions** page, where you can find any session:
 
-1. Choose the client in the box at the top left of the window.
-2. Click **Open session**. The **Sessions** page opens.
+1. Click **Sessions** in the sidebar.
+2. Choose the client in the top bar.
 3. Find the session you need. A session that nobody has packed yet shows **Not started**.
 4. Double-click the session. You can also click it and then click **Start packing** in the panel on the right.
 
@@ -56,7 +56,7 @@ Packer Mode has one order open at a time. Scan the order first, then its items.
 2. The order opens. Each line shows how many units are packed and how many are needed. A full line says **done**.
 3. Scan the barcode of each item. Each scan packs one unit. The banner names the product and its count, for example **Day cream 50 ml — 2 of 3**.
 4. When every line is complete, the banner says **Order 100002161 packed. Scan the next order.** Scan the next order.
-5. The dot beside the box says **Ready to scan**. It says **Scanner disabled** when scanning is paused, for example while a question is open.
+5. A green dot in the box means **Ready to scan**. The box says **Scanner disabled** when scanning is paused, for example while a question is open.
 
 While no order is open, the screen under the banner shows what is next:
 
@@ -70,7 +70,15 @@ While no order is open, the screen under the banner shows what is next:
 
 ### Choose how the order looks
 
-The four buttons above the order change only how it is drawn. Scanning and the keys work the same in all of them. The app remembers the choice for each worker.
+The view button in the top bar, beside **Exit packing**, opens a list of views. A view changes only how the order is drawn. Scanning and the keys work the same in all of them.
+
+**Close-up** is for a station where you sit at the screen. It is saved on this PC, for whoever works there.
+
+- The products are in small lines, so about twice as many fit. A note for the order is a yellow line above them.
+- On the left is the list of orders: **Left**, **Skipped** and **Packed**. On a small screen these are under one button. When no order is open, click an order to open it, or a packed one to reopen it. The app asks before it reopens.
+- On the right are the order's number, courier, country, box and tags, the time on this order and the last scans.
+
+The other four views are read from a distance. The app remembers which one each worker uses.
 
 - **Table**: one line per product, with your history beside it.
 - **Bench to box**: what is still on the bench on the left, what is in the box on the right.
@@ -111,13 +119,13 @@ Two warnings look alike, but they mean different things.
 **No match** means the barcode is not an item of this order, and the SKU mapping does not turn it into one. The banner says **Unknown SKU 0000000000000 — scan again or map it**, and the scan appears as a row marked **No match** with the text **Not a SKU or barcode this client knows**. Only the latest unmatched code is shown. **Show all** lists the others.
 
 1. Look at the product. If it is the wrong product, or a product from another order, set it aside.
-2. If it is an item of this order, but its barcode is not in the mapping, click **Map barcode…** on the row. Add the barcode in Part 2, "Map a SKU from Packer Mode". Then scan the item again.
+2. If it is an item of this order, but its barcode is not in the mapping, click **Map barcode…** on the row. A small window asks **Which product is this barcode?** and lists the lines of this order that are not packed yet. Click the product, then **Save as** its SKU. The mapping is saved for every PC and the scan counts at once. The scanner is off while the window is open.
 
 ![Packer Mode with a No match row for barcode 0000000000000 and its Map barcode button](img/en/packer-nomatch.png)
 
 ### 7. Skip an order and end the session
 
-1. If an order cannot be finished now, click **Skip order** or press Esc. The order goes into the history as **Skipped**. The units you already packed on it are kept, and you can scan the next order.
+1. If an order cannot be finished now, click **Skip order** at the bottom of the screen, or press Esc. The order goes into the history as **Skipped**. The units you already packed on it are kept, and you can scan the next order.
 2. Scan a skipped order again when you can finish it, or click **Open order** beside it on the waiting screen. It is packed as usual.
 3. When every order is packed, the panel says **Session complete** with the totals, for example "5 of 5 orders packed, 17 items.", and offers **End session** and **Exit packing**.
 4. Click **End session**, or press Ctrl+E. If something is left to look at (orders not packed or skipped, lines confirmed by hand or forced, extra or unknown scans), Packing Tool lists it first. Click **Back to packing** to deal with it, or **End anyway**. Packing Tool then saves a report in the session's `reports` folder and closes the session.
@@ -138,7 +146,8 @@ Two warnings look alike, but they mean different things.
 
 The top of the **Packing** page shows the list's name and how much is left, for example **82 orders left** of 120, the items packed and any skipped orders. Two tabs on the right switch what is below:
 
-- **Orders** lists every order. Typing in **Filter orders** always shows this tab.
+- **Orders** lists every order. Typing in **Filter orders** in the top bar (Ctrl+K) always shows this tab. The client and the list's name are at the top left. While a list is open, picking another client or list only tells you to end this one first.
+- Right-click an order to open it in packing (or **Reopen order** when it is packed), to see only its courier's orders (**Clear filter** brings the rest back), or to copy its number (Ctrl+C on a selected order does the same). A row in **To pack** and in **Sessions** has a right-click menu too.
 - **Products** shows **By courier** (how many orders are done for each courier) and **SKU summary** (each SKU with its **Total qty**, **Packed qty** and **Left**). The **Status** column says **Pending**, **Partial** or **Packed**.
 
 ![The Products tab of an open list, with the couriers and the SKU summary](img/en/products.png)
@@ -162,7 +171,7 @@ The top of the **Packing** page shows the list's name and how much is left, for 
 ### 11. Language, theme and updates
 
 - Click **EN** or **BG** at the bottom of the sidebar to change the language.
-- Click **Light** or **Dark** to change the theme.
+- Click the sun or moon icon at the bottom of the sidebar to change the theme.
 - Click ⋯ at the top right of the **Packing** or **Sessions** page. The menu has **User guide**, **Server connection…**, **Check for updates…** and **Exit**.
 - Press **Ctrl+1** for **Packing** (the **Orders** tab), **Ctrl+2** for its **Products** tab and **Ctrl+3** for **Sessions**.
 
@@ -211,11 +220,11 @@ Only one session can be open on this PC. Click **End session**, then open the ot
 
 ### Workers
 
-1. On the first screen, click **New worker**, type a name in the box and click **Create**. A name can be up to 24 characters.
+1. On the first screen, click **+ New worker**, type a name in the box and click **Create**. A name can be up to 24 characters.
 2. The app refuses a name with these messages:
    - **Enter a name.** The box is empty.
    - **Use letters, numbers, spaces, dots, hyphens or apostrophes.** The name has other characters.
-   - **There’s already a worker called Maria. Pick that card, or add a surname.** A worker with that name already exists. The comparison ignores capital letters.
+   - **There’s already a worker called Maria. Pick it in the list, or add a surname.** A worker with that name already exists. The comparison ignores capital letters.
 
 ### SKU mapping
 
@@ -240,7 +249,7 @@ If the file server cannot be reached, the page shows **Couldn’t save to the fi
 Use this when a scan has no mapping. The page opens over Packer Mode, and the add is saved at once.
 
 1. On an item line with a **Map SKU** button, click it. The SKU is filled in and cannot be changed. Scan or type the product barcode, then click **Add**.
-2. On a **No match** row, click **Map barcode…**. The barcode is filled in and cannot be changed. Type the SKU, or pick it from the lines below. If the SKU is not on this order, the page says **Not on this order. Pick one of the lines below.**
+2. **Map barcode…** on a **No match** row opens a small window over the order (see Part 1, "Extra and No match"). If the barcode already maps to another SKU, the window says so, and the button changes to **Replace with** your pick. **Another SKU…** opens the SKU mapping page with the barcode filled in: type the SKU, or pick any line of this order. If the SKU is not on this order, the page says **Not on this order. Pick one of the lines below.**
 3. Click **Back to packing** to leave without a change.
 
 ![The SKU mapping page opened from Packer Mode, with the SKU 01-FACE-1002 filled in](img/en/quick-map.png)

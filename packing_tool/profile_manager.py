@@ -537,7 +537,7 @@ class ProfileManager:
         with open(path.with_name(path.name + ".lock"), "a+") as handle, locked_file(handle):
             yield path
 
-    def _change_sku_mapping(self, client_id: str, change) -> dict[str, str]:
+    def change_sku_mapping(self, client_id: str, change) -> dict[str, str]:
         """Apply change(mapping) to the mapping as it is on disk now, under the lock.
 
         An unreadable packer_config.json raises: a mapping read as empty must
@@ -580,7 +580,7 @@ class ProfileManager:
             mapping.clear()
             mapping.update(mappings)
 
-        self._change_sku_mapping(client_id, replace)
+        self.change_sku_mapping(client_id, replace)
         return True
 
     def update_sku_mapping(
@@ -596,7 +596,7 @@ class ProfileManager:
                 mapping.pop(barcode, None)
             mapping.update(add or {})
 
-        return self._change_sku_mapping(client_id, edit)
+        return self.change_sku_mapping(client_id, edit)
 
     # ========================================================================
     # SESSION MANAGEMENT

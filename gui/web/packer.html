@@ -18,6 +18,15 @@
      scanner types into a Qt field and this view never takes the keyboard
      (ADR 0001). -->
 <div class="pm" id="pm">
+  <aside class="nq" id="queue">
+    <div class="nq-tabs" id="queue-tabs" role="tablist"></div>
+    <button type="button" class="nq-pick" id="queue-pick" data-action="tabMenu" aria-haspopup="menu" aria-expanded="false">
+      <span id="queue-pick-label"></span>
+      <svg class="glyph" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+    </button>
+    <div class="nq-rows" id="queue-rows"></div>
+  </aside>
+
   <div class="doc-main" id="doc-main">
     <div class="pm-flash" id="flash"></div>
 
@@ -37,17 +46,10 @@
 
     <div class="pm-strip" id="strip">
       <div class="pm-order" id="banner" hidden>
+        <span class="pm-number" id="banner-number"></span>
         <span class="pm-order-chips" id="banner-chips"></span>
         <span class="doc-banner-notes" id="banner-notes" hidden><span id="banner-notes-text"></span></span>
         <span class="badge warning" id="banner-repeat" data-i18n hidden>Repeat</span>
-      </div>
-      <span class="pm-orders" id="progress-numbers"></span>
-      <span class="pm-viewer" id="viewer"></span>
-      <div class="pm-views" id="views" role="radiogroup">
-        <button type="button" class="pm-view" role="radio" data-action="view" data-view="table" data-i18n>Table</button>
-        <button type="button" class="pm-view" role="radio" data-action="view" data-view="bench" data-i18n>Bench to box</button>
-        <button type="button" class="pm-view" role="radio" data-action="view" data-view="tiles" data-i18n>Tiles</button>
-        <button type="button" class="pm-view" role="radio" data-action="view" data-view="count" data-i18n>Big count</button>
       </div>
     </div>
 
@@ -57,6 +59,14 @@
       <span class="feedback__raw" id="feedback-raw-box" hidden>
         <span class="feedback__raw-code" id="feedback-raw"></span>
       </span>
+    </div>
+
+    <div class="near-note" id="near-note" hidden>
+      <svg class="glyph" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+      <span id="near-note-text"></span>
+    </div>
+    <div class="near-head" id="near-head" hidden>
+      <span data-i18n>SKU</span><span data-i18n>Product</span><span data-i18n>Packed</span><span></span>
     </div>
 
     <div class="pm-list" id="list">
@@ -131,6 +141,39 @@
     <div class="history" id="history-rows"></div>
   </aside>
 
+  <aside class="ns" id="near-side">
+    <div class="ns-order" id="near-order" hidden>
+      <div class="ns-head"><span class="ns-number" id="near-number"></span><span class="badge warning" id="near-repeat" data-i18n hidden>Repeat</span></div>
+      <div class="ns-row"><span data-i18n>Items</span><strong id="near-units"></strong></div>
+      <div class="ns-bar"><span id="near-bar"></span></div>
+      <div id="near-fields"></div>
+      <div class="ns-row"><span data-i18n>Time on this order</span><strong class="ns-time" id="near-time"></strong></div>
+      <div class="ns-scans" id="near-scans-box">
+        <div class="ns-title" data-i18n>Last scans</div>
+        <div id="near-scans"></div>
+      </div>
+    </div>
+    <div class="ns-last" id="near-last" hidden>
+      <div class="ns-title" data-i18n>Last packed</div>
+      <div class="ns-number" id="near-last-number"></div>
+      <div class="ns-note" id="near-last-note"></div>
+      <button type="button" class="btn secondary" id="near-last-reopen" data-action="reopenPacked" data-i18n>Reopen order</button>
+    </div>
+  </aside>
+
+  <div class="pm-menu" id="view-menu" role="menu" hidden>
+    <div class="pm-menu-group" data-i18n>Sitting at the screen, saved on this PC</div>
+    <button type="button" class="pm-menu-item" role="menuitemradio" data-action="view" data-view="near" data-i18n>Close-up</button>
+    <div class="pm-menu-line"></div>
+    <div class="pm-menu-group" id="view-menu-worker"></div>
+    <button type="button" class="pm-menu-item" role="menuitemradio" data-action="view" data-view="table" data-i18n>Table</button>
+    <button type="button" class="pm-menu-item" role="menuitemradio" data-action="view" data-view="bench" data-i18n>Bench to box</button>
+    <button type="button" class="pm-menu-item" role="menuitemradio" data-action="view" data-view="tiles" data-i18n>Tiles</button>
+    <button type="button" class="pm-menu-item" role="menuitemradio" data-action="view" data-view="count" data-i18n>Big count</button>
+  </div>
+
+  <div class="pm-menu" id="tab-menu" role="menu" hidden></div>
+
   <div class="scrim" id="question" hidden>
     <section class="dialog">
       <p class="dialog-title"><span data-i18n>Force confirm</span> <span class="mono" id="question-sku"></span>?</p>
@@ -150,6 +193,22 @@
       <div class="dialog-actions">
         <button class="btn secondary" type="button" data-action="skipCancel" data-i18n>Cancel</button>
         <button class="btn primary" type="button" id="skip-yes" data-action="skipYes" data-i18n>Skip order</button>
+      </div>
+    </section>
+  </div>
+
+  <div class="scrim" id="map" hidden>
+    <section class="dialog map-dialog" role="dialog" aria-modal="true" aria-labelledby="map-title">
+      <p class="dialog-title" id="map-title" data-i18n>Which product is this barcode?</p>
+      <p class="map-code mono" id="map-code"></p>
+      <p class="map-head" id="map-head"></p>
+      <div class="map-lines" id="map-lines" role="radiogroup" aria-labelledby="map-head"></div>
+      <p class="map-note"><span id="map-more"></span> <span id="map-saved"></span></p>
+      <p class="map-problem" id="map-problem" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button class="btn ghost map-other" type="button" data-action="mapOther" data-i18n>Another SKU…</button>
+        <button class="btn secondary" type="button" data-action="mapCancel" data-i18n>Cancel</button>
+        <button class="btn primary" type="button" id="map-save" data-action="mapSave" disabled></button>
       </div>
     </section>
   </div>

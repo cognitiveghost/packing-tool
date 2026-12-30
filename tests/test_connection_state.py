@@ -6,9 +6,9 @@ slow poll. test_path_reachable is replaced, so no test waits on a real share.
 """
 
 import pytest
-from PySide6.QtWidgets import QMessageBox
 
 import gui.main_window as mw
+from gui import messages
 from shared.components.toast import Toast
 
 
@@ -58,7 +58,6 @@ def test_a_failed_check_raises_the_banner_and_disables_session_actions(
     text = main_window.connection_banner.message_label.text()
     assert main_window._connection_down_since in text
     assert len(main_window._connection_down_since) == 5  # HH:MM
-    assert not main_window.command_bar.open_session_button.isEnabled()
     assert main_window.session_tabs.bridge.shell["serverDown"] is True
 
 
@@ -69,7 +68,6 @@ def test_retry_recovers_hides_the_banner_and_says_so(main_window, qtbot, reach):
     main_window.connection_banner.retry_button.click()
     qtbot.waitUntil(lambda: main_window._connection_state == "ok", timeout=3000)
     assert main_window.connection_banner.isHidden()
-    assert main_window.command_bar.open_session_button.isEnabled()
     assert main_window.session_tabs.bridge.shell["serverDown"] is False
     shown = Toast.for_window(main_window)
     assert shown is not None and shown.text().startswith("Server connected again · ")
@@ -179,7 +177,7 @@ def test_a_failed_session_end_checks_the_server(
     blocker = tmp_path / "not_a_folder"
     blocker.write_text("")
     window.current_work_dir = str(blocker)  # reports/ cannot be made under a file
-    monkeypatch.setattr(QMessageBox, "critical", lambda *a, **k: None)
+    monkeypatch.setattr(messages, "notice", lambda *a: None)
     reach["ok"] = False
     window.end_session()
     qtbot.waitUntil(lambda: window._connection_state == "down", timeout=3000)

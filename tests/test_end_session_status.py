@@ -31,7 +31,7 @@ def _end_in_window(window, session_dir, work_dir, logic, monkeypatch):
     window.session_manager = SessionManager(client_id="TESTCL")
     failures = []
     monkeypatch.setattr(
-        "gui.main_window.QMessageBox.critical", lambda *a, **k: failures.append(a)
+        "gui.main_window.messages.notice", lambda *a: failures.append(a)
     )
     window.end_session()
     assert failures == []

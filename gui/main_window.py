@@ -27,7 +27,7 @@ from datetime import datetime
 import pandas as pd
 from openpyxl.styles import PatternFill
 from PySide6.QtCore import QEventLoop, QSettings, Qt, QTimer, Signal
-from PySide6.QtGui import QCloseEvent, QKeySequence, QShortcut
+from PySide6.QtGui import QCloseEvent, QColor, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QHBoxLayout,
@@ -39,6 +39,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from gui import messages
 from gui.app_bridge import (
     closed_session_failure,
     packing_payload,
@@ -47,14 +48,15 @@ from gui.app_bridge import (
     start_failure,
 )
 from gui.app_pages import PAGE_BROWSER, PAGE_PACKING, AppPages
-from gui.command_bar import PAGES, CommandBar
+from gui.command_bar import PAGES, ROLE_COLOUR, ROLE_NAME, CommandBar
 from gui.components.connection_banner import ConnectionBanner
 from gui.components.sidebar import Sidebar
 from gui.packer_bridge import order_label, session_end_payload
 from gui.packer_mode_widget import PackerModeWidget
+from gui.row_menu import RowMenus
 from gui.sessions_page import SessionsPage
 from gui.sessions_payload import session_key
-from gui.setup_pages import SetupPages
+from gui.setup_pages import SetupPages, save_barcode
 from gui.setup_payload import order_choices, quick_payload
 from gui.theme import apply_theme, current_tokens
 from gui.work_list import WorkList
@@ -208,7 +210,7 @@ def _fit_wrapped_body(dialog: ConfirmDialog) -> None:
     dialog.setFixedWidth(640)
     label = dialog.body_label
     label.ensurePolished()
-    margins = dialog.layout().contentsMargins()
+    margins = dialog.body.contentsMargins()
     label.setMinimumHeight(label.heightForWidth(640 - margins.left() - margins.right()))
 
 
@@ -359,6 +361,11 @@ class MainWindow(QMainWindow):
             logger.info(f"Test mode: Using dummy worker {self.current_worker_name}")
 
         self._init_ui()
+        # Nothing starts focused: the first button in the Tab order would take
+        # the scanner's keys otherwise.
+        # No click focus: a click on a bar must not take it from the scanner.
+        self.setFocusPolicy(Qt.NoFocus)
+        self.setFocus()
 
         # Load available clients and restore last selected
         self.load_available_clients()
@@ -412,8 +419,10 @@ class MainWindow(QMainWindow):
 
         self.toolbar_end_btn = self.command_bar.end_session_button
         self.toolbar_end_btn.clicked.connect(self.end_session)
-
-        self.command_bar.open_session_button.clicked.connect(self.open_session_browser)
+        # To pack shows one client's lists only; "" for every client's.
+        self._list_filter_client = ""
+        self.command_bar.clientPicked.connect(self._on_client_picked)
+        self.command_bar.listPicked.connect(self._on_list_picked)
 
         # Packing, Sessions and Session details are one web
         # document (ADR 0003). AppPages speaks the QTabWidget calls the code
@@ -421,7 +430,18 @@ class MainWindow(QMainWindow):
         self.session_tabs = AppPages()
         pages = self.session_tabs.bridge
         pages.endSessionRequested.connect(lambda: self.end_session())
-        pages.clearFilterRequested.connect(lambda: self.search_input.clear())
+        pages.clearFilterRequested.connect(self._clear_filter)
+        # (the list's logic, courier): "Show only <courier>" from an order's
+        # right-click menu. It belongs to one list, and a search replaces it.
+        self._courier_filter = (None, "")
+        self.row_menus = RowMenus(
+            self.session_tabs.view,
+            pages,
+            can_open=self._can_open_listed,
+            open_order=self._open_listed_order,
+            reopen_order=self._reopen_listed_order,
+            show_courier=self._show_courier,
+        )
         pages.chooseClientRequested.connect(lambda: self.client_combo.showPopup())
         pages.pageRequested.connect(self._show_named_page)
         pages.retryStartRequested.connect(lambda: self._retry_start())
@@ -475,6 +495,9 @@ class MainWindow(QMainWindow):
             lambda info: self._handle_resume_session_from_browser(info)
         )
         self.work_list.serverUnreachable.connect(lambda: self.check_connection())
+        self.work_list.changed.connect(
+            lambda: self.command_bar.set_lists(self.work_list.lists())
+        )
 
         self.sessions.showPackingRequested.connect(
             lambda: self.session_tabs.setCurrentIndex(PAGE_PACKING)
@@ -539,10 +562,18 @@ class MainWindow(QMainWindow):
         self.packer_mode_widget.extra_removed.connect(self._on_extra_removed)
         self.packer_mode_widget.end_session_requested.connect(self.end_session)
         self.packer_mode_widget.view_changed.connect(self._on_view_changed)
+        self.packer_mode_widget.close_view_changed.connect(
+            lambda near: self._shell_settings.setValue("packer/close_view", near)
+        )
+        self.packer_mode_widget.set_close_view(
+            self._shell_settings.value("packer/close_view", False, type=bool)
+        )
         self._apply_view()
         self.packer_mode_widget.map_barcode_requested.connect(
             self._on_map_barcode_from_packer
         )
+        self.packer_mode_widget.map_elsewhere_requested.connect(self._open_barcode_page)
+        self.packer_mode_widget.barcode_mapping_picked.connect(self._on_barcode_picked)
 
         # Worker selection and SKU mapping: the setup document, full window
         # (spec 2026-10-09 section 4). Lambdas, so a test that replaces a
@@ -654,6 +685,10 @@ class MainWindow(QMainWindow):
         end_shortcut.activated.connect(
             lambda: None if self._setup_showing() else self.toolbar_end_btn.click()
         )
+        search_shortcut = QShortcut(QKeySequence("Ctrl+K"), self)
+        search_shortcut.activated.connect(
+            lambda: self.command_bar.focus_search() if self._shell_showing() else None
+        )
 
         # Ctrl+2 is Packing's Products tab, so Ctrl+3 stays Sessions.
         for keys, page, tab in (
@@ -680,15 +715,98 @@ class MainWindow(QMainWindow):
                 self.session_tabs.bridge.show_tab(tab)
 
     def _filter_orders(self, text: str):
-        """The bar's Filter orders field: the document redraws the index."""
+        """The bar's search field: the open list's orders, or, with none open,
+        the lists of To pack. The document redraws either."""
+        if self.logic is None:
+            self.work_list.set_filter(self._list_filter_client, text)
+            return
+        if text:
+            self._courier_filter = (None, "")
+            self.session_tabs.bridge.show_tab("orders")
+        self.session_tabs.bridge.set_packing(self._packing_payload(text))
+
+    def _packing_payload(self, text: str) -> dict:
+        owner, courier = self._courier_filter
+        return packing_payload(
+            self.logic.orders_data,
+            self.logic.session_packing_state,
+            text,
+            courier if owner is self.logic else "",
+        )
+
+    def _show_courier(self, courier: str):
+        """The right-click's "Show only <courier>": the search gives way to it."""
+        if not self.logic:
+            return
+        self.search_input.clear()
+        self._courier_filter = (self.logic, courier)
+        self.session_tabs.bridge.set_packing(self._packing_payload(""))
+
+    def _clear_filter(self):
+        self._courier_filter = (None, "")
+        self.search_input.clear()
+        self._refresh_pages()  # an empty field says nothing changed
+
+    def _can_open_listed(self, number: str) -> bool:
+        """Whether an order can be opened or reopened from the list: none
+        other is open, and the list is still this PC's to write."""
+        logic = self.logic
+        return bool(
+            logic
+            and logic.current_order_number in (None, number)
+            and not logic.writing_stopped
+            and number in logic.orders_data
+        )
+
+    def _open_listed_order(self, number: str):
+        """"Open in packing": Packer Mode, and the same path as scanning the number."""
+        if not self._can_open_listed(number):
+            return
+        self.switch_to_packer_mode()
+        self._on_open_waiting_order(number)
+
+    def _reopen_listed_order(self, number: str):
+        if not self._can_open_listed(number):
+            return
+        outcome = self._on_reopen_waiting_order(number)
+        if outcome is None:  # declined
+            return
+        # Said here too: the scan page's own line is out of sight.
+        done, message = outcome
+        if done:
+            self._toast(message)
+        else:
+            messages.notice(self, _("Reopen order"), message)
+
+    def _refuse_switch(self) -> None:
+        """One list at a time: the open one has to be ended first."""
+        open_id = (
+            Path(self.current_session_path).name
+            if self.current_session_path
+            else _("A session")
+        )
+        self._toast(
+            _("{session} is open. End it before opening another.", session=open_id),
+            role="info",
+        )
+
+    def _on_client_picked(self, client_id: str) -> None:
+        """A row of the bar's client drop-down; "" is All clients."""
         if self.logic is not None:
-            if text:
-                self.session_tabs.bridge.show_tab("orders")
-            self.session_tabs.bridge.set_packing(
-                packing_payload(
-                    self.logic.orders_data, self.logic.session_packing_state, text
-                )
-            )
+            if client_id != self.current_client_id:
+                self._refuse_switch()  # AUDIT-02-6
+            return
+        if self.session_tabs.currentIndex() == PAGE_PACKING:
+            self._list_filter_client = client_id
+            self.command_bar.set_filter_client(client_id)
+            self.work_list.set_filter(client_id, self.search_input.text())
+        if client_id:
+            self.client_combo.setCurrentIndex(self.client_combo.findData(client_id))
+
+    def _on_list_picked(self, key: str) -> None:
+        """A row of the bar's list drop-down, which only an open list has."""
+        if key and self.logic is not None:
+            self._refuse_switch()
 
     def _shell_showing(self) -> bool:
         return self.stacked_widget.currentWidget() is self.session_widget
@@ -709,7 +827,7 @@ class MainWindow(QMainWindow):
             return
 
         state = logic.session_packing_state
-        packing = packing_payload(logic.orders_data, state, self.search_input.text())
+        packing = self._packing_payload(self.search_input.text())
         products = products_payload(getattr(logic, "processed_df", None), state)
         complete = packing["totals"]["complete"]
         bridge.set_session(
@@ -825,6 +943,7 @@ class MainWindow(QMainWindow):
         self._push_pages()
         self.session_tabs.bridge.set_covered(False)
         self.stacked_widget.setCurrentWidget(self.session_widget)
+        self.setFocus()  # Qt would pass it to the first button in the Tab order
         self.work_list.refresh()  # the rows may be as old as the setup visit
 
     def switch_worker(self) -> None:
@@ -908,6 +1027,12 @@ class MainWindow(QMainWindow):
                     display_name = client_id
 
                 self.client_combo.addItem(display_name, client_id)
+                row = self.client_combo.count() - 1
+                self.client_combo.setItemData(row, names[-1][1], ROLE_NAME)
+                ui = (config or {}).get("ui_settings") or {}
+                colour = str(ui.get("custom_color") or "")
+                if QColor.isValidColorName(colour):
+                    self.client_combo.setItemData(row, colour, ROLE_COLOUR)
                 logger.debug(f"Added client: {client_id}")
 
             # The remembered client; failing that the only one; failing that
@@ -917,6 +1042,7 @@ class MainWindow(QMainWindow):
             if index < 0 and len(clients) == 1:
                 index = 0
             self.client_combo.setCurrentIndex(index)
+            self.client_combo.refit()
             logger.info(f"Client at startup: {self.client_combo.currentData()}")
 
             logger.info(f"Loaded {len(clients)} clients")
@@ -925,10 +1051,8 @@ class MainWindow(QMainWindow):
 
         except Exception as e:
             logger.exception("Error loading clients")
-            QMessageBox.warning(
-                self,
-                _("Error"),
-                _("Failed to load clients:\n\n{detail}", detail=str(e)),
+            messages.notice(
+                self, _("Error"), _("Failed to load clients:\n\n{detail}", detail=str(e))
             )
 
         finally:
@@ -999,6 +1123,11 @@ class MainWindow(QMainWindow):
 
         self.current_client_id = client_id
         self._close_failure()
+        # A filtered To pack follows the client: the path names one, not two.
+        if self._list_filter_client and self._list_filter_client != client_id:
+            self._list_filter_client = client_id
+            self.command_bar.set_filter_client(client_id)
+            self.work_list.set_filter(client_id, self.search_input.text())
 
         # Save as last selected client
         self.settings.setValue("last_client", client_id)
@@ -1188,7 +1317,7 @@ class MainWindow(QMainWindow):
                 self._leave_setup()
             return
         self._teardown_session()
-        QMessageBox.critical(
+        messages.notice(
             self,
             _("This list is open on another PC"),
             _(
@@ -1315,7 +1444,7 @@ class MainWindow(QMainWindow):
             event.ignore()
             return
         if self.logic and self.logic.writing_stopped:
-            QMessageBox.warning(
+            messages.notice(
                 self,
                 _("This list is open on another PC"),
                 _("Another PC has taken this list over. The last scans here were not saved."),
@@ -1962,7 +2091,7 @@ class MainWindow(QMainWindow):
 
         except Exception as e:
             # Neutral title: this can fire after the report was already saved.
-            QMessageBox.critical(
+            messages.notice(
                 self,
                 _("Session end failed"),
                 _("Could not finish ending the session:\n\n{detail}", detail=str(e)),
@@ -1992,21 +2121,21 @@ class MainWindow(QMainWindow):
 
     def _ask_stats_retry(self) -> bool:
         """The statistics would not save at End session: try again, or end without."""
-        box = QMessageBox(
-            QMessageBox.Warning,
-            _("Statistics not saved"),
-            _(
+        choice = messages.ask(
+            self,
+            title=_("Statistics not saved"),
+            body=_(
                 "This session's statistics could not be saved. Close any program that "
                 "has a statistics file open, check the server connection, then try again."
             ),
-            parent=self,
+            choices=[
+                messages.Choice("skip", _("End without statistics"), "danger", left=True),
+                messages.Choice("retry", _("Try again"), "primary"),
+            ],
+            default="retry",
+            escape="retry",
         )
-        retry = box.addButton(_("Try again"), QMessageBox.AcceptRole)
-        skip = box.addButton(_("End without statistics"), QMessageBox.DestructiveRole)
-        box.setDefaultButton(retry)
-        box.setEscapeButton(retry)
-        box.exec()
-        return box.clickedButton() is not skip
+        return choice != "skip"
 
     def _wait_for_state_write(self, logic) -> bool:
         """Wait for the pending state write off the UI thread. True: all on disk."""
@@ -2014,22 +2143,18 @@ class MainWindow(QMainWindow):
 
     def _ask_unsaved(self) -> str:
         """The packer's choice when the state will not save: retry, leave or stay."""
-        box = QMessageBox(
-            QMessageBox.Warning,
-            _("Progress not saved"),
-            _("The last scans are not saved to the server."),
-            parent=self,
+        return messages.ask(
+            self,
+            title=_("Progress not saved"),
+            body=_("The last scans are not on the server yet. If you leave now, they are lost."),
+            choices=[
+                messages.Choice("leave", _("Leave without saving"), "danger", left=True),
+                messages.Choice("stay", _("Stay here")),
+                messages.Choice("retry", _("Try again"), "primary"),
+            ],
+            default="retry",
+            escape="stay",
         )
-        retry = box.addButton(_("Try again"), QMessageBox.AcceptRole)
-        leave = box.addButton(_("Leave without saving"), QMessageBox.DestructiveRole)
-        stay = box.addButton(_("Cancel"), QMessageBox.RejectRole)
-        box.setDefaultButton(retry)
-        box.setEscapeButton(stay)
-        box.exec()
-        clicked = box.clickedButton()
-        if clicked is retry:
-            return "retry"
-        return "leave" if clicked is leave else "stay"
 
     def _ask_end(self, body: str) -> bool:
         """The end-of-session check. Back to packing is the default, so a scan
@@ -2061,7 +2186,7 @@ class MainWindow(QMainWindow):
             return
         if not self._wait_for_state_write(logic):
             if not accepted:
-                QMessageBox.warning(
+                messages.notice(
                     self,
                     _("Progress not saved"),
                     _(
@@ -2118,7 +2243,6 @@ class MainWindow(QMainWindow):
             self.packing_data = None
 
         self.packer_mode_button.setEnabled(False)
-        self.client_combo.setEnabled(True)
 
         self._show_session(None)
 
@@ -2151,12 +2275,17 @@ class MainWindow(QMainWindow):
         """
         state = self.logic.session_packing_state
         self.packer_mode_widget.reset_for_new_session()
+        self.packer_mode_widget.set_path(
+            self.client_combo.currentData(ROLE_NAME) or self.client_combo.currentText(),
+            self.current_packing_list or "",
+        )
         self.packer_mode_widget.update_session_progress(
             len(state.get("completed_orders", [])), len(self.logic.orders_data)
         )
         self.packer_mode_widget.set_item_counts(self.logic.session_item_counts)
         self.packer_mode_widget.set_collisions(self.logic.order_collisions())
         self.packer_mode_widget.set_waiting_source(self.logic.waiting_overview)
+        self.packer_mode_widget.set_queue_source(self.logic.queue_overview)
 
     def switch_to_packer_mode(self):
         """Enter Packer Mode once the app document has painted itself empty.
@@ -2169,11 +2298,17 @@ class MainWindow(QMainWindow):
         if self._entering_packer_mode:
             return
         pages = self.session_tabs
+        logic = self.logic
+        # Now, not after the paint: by then a list exported again may have
+        # finished the session, and its panel would be wiped.
+        self.packer_mode_widget.resume_after_complete()
 
         def enter():
             self._entering_packer_mode = False
+            if self.logic is not logic:  # taken over while the page painted
+                self._show_shell()
+                return
             self.stacked_widget.setCurrentWidget(self.packer_mode_widget)
-            self.packer_mode_widget.resume_after_complete()
             self.packer_mode_widget.resume_scanner()
             self.packer_mode_widget.set_focus_to_scanner()
 
@@ -2330,6 +2465,7 @@ class MainWindow(QMainWindow):
                     "status_info",
                 )
             elif status == "ORDER_BARCODE":
+                self.packer_mode_widget.log_scan(text, _("other order"))
                 self.packer_mode_widget.show_notification(
                     _(
                         "{scan} is an order. Finish or skip {order} first.",
@@ -2363,6 +2499,10 @@ class MainWindow(QMainWindow):
                 self.flash_border("green")
                 _beep(1200, 80)
             elif status == "SKU_NOT_FOUND":
+                self.packer_mode_widget.log_scan(
+                    text,
+                    _("not in order") if self.logic.on_the_list(text) else _("unknown"),
+                )
                 self.packer_mode_widget.show_notification(
                     _("{scan} is not in this order", scan=text)
                     if self.logic.on_the_list(text)
@@ -2373,6 +2513,7 @@ class MainWindow(QMainWindow):
                 self.flash_border("red")
                 _beep(400, 350)
             elif status == "SKU_AMBIGUOUS":
+                self.packer_mode_widget.log_scan(text, _("fits two lines"))
                 self.packer_mode_widget.show_notification(
                     _(
                         "{scan} fits {skus}. Press “+1 by hand” on the right line.",
@@ -2384,6 +2525,7 @@ class MainWindow(QMainWindow):
                 self.flash_border("red")
                 _beep(400, 350)
             elif status == "SKU_EXTRA":
+                self.packer_mode_widget.log_scan(text, _("extra"))
                 self.packer_mode_widget.show_notification(
                     _("Extra item scanned — keep it or remove it"), "status_warning"
                 )
@@ -2462,6 +2604,7 @@ class MainWindow(QMainWindow):
         widget.update_session_progress(len(state["completed_orders"]), len(logic.orders_data))
         widget.set_item_counts(logic.session_item_counts)
         widget.set_collisions(logic.order_collisions())
+        widget.refresh_queue()
         self.packing_data = {**(self.packing_data or {}), "total_orders": len(logic.orders_data)}
 
         lines = []
@@ -2620,9 +2763,10 @@ class MainWindow(QMainWindow):
     def _on_reopen_waiting_order(self, order: str):
         """Reopen under "Last packed". The band's Reopen keeps its own order."""
         previous, self._reopen_candidate = self._reopen_candidate, order
-        self._on_reopen_order()
+        outcome = self._on_reopen_order()
         if self._reopen_candidate == order:  # declined or failed
             self._reopen_candidate = previous
+        return outcome
 
     def _on_reopen_order(self):
         """The Reopen button beside "already packed"."""
@@ -2643,10 +2787,9 @@ class MainWindow(QMainWindow):
         if self.logic is not logic or logic.writing_stopped:  # taken over while we waited
             return
         if not removed or not logic.reopen_order(number):
-            self.packer_mode_widget.show_notification(
-                _("Order {order} was not reopened. The server did not answer.", order=label),
-                "status_danger",
-            )
+            message = _("Order {order} was not reopened. The server did not answer.", order=label)
+            self.packer_mode_widget.show_notification(message, "status_danger")
+            outcome = (False, message)
         else:
             self._reopen_candidate = None
             self.packer_mode_widget.remove_order_from_history(number)
@@ -2655,10 +2798,11 @@ class MainWindow(QMainWindow):
             )
             self._refresh_pages()
             self._publish_progress()
-            self.packer_mode_widget.show_notification(
-                _("Order {order} reopened. Scan it to pack it again.", order=label), "status_info"
-            )
+            message = _("Order {order} reopened. Scan it to pack it again.", order=label)
+            self.packer_mode_widget.show_notification(message, "status_info")
+            outcome = (True, message)
         self.packer_mode_widget.set_focus_to_scanner()
+        return outcome
 
     def _publish_progress(self):
         """Hand the session's packed and skipped orders to the publisher."""
@@ -2754,7 +2898,34 @@ class MainWindow(QMainWindow):
 
     def _on_map_barcode_from_packer(self, barcode: str):
         """Map barcode… on a No match row: the barcode is known, the SKU is one
-        of this order's lines (owner decision, spec 2026-10-09 section 2)."""
+        of this order's lines (owner decision, spec 2026-10-09 section 2).
+
+        Asked in a small window over the order; the mapping page only when no
+        unpacked line is left to offer, or through its "Another SKU…"."""
+        if not (self.logic and order_choices(self.logic.current_order_state)
+                and self.current_client_id):
+            self.packer_mode_widget.set_focus_to_scanner()
+            return
+        if not self.packer_mode_widget.ask_barcode(barcode, self.client_combo.currentText()):
+            self._open_barcode_page(barcode)
+
+    def _on_barcode_picked(self, barcode: str, sku: str, replacing: str):
+        """Save from the Map barcode window."""
+        widget = self.packer_mode_widget
+        if not (self.current_client_id and self.logic):
+            return
+        mapping, problem, clash = save_barcode(
+            self.profile_manager, self.current_client_id, barcode, sku, replacing=replacing
+        )
+        if problem:
+            widget.show_barcode_problem(problem, replacing=clash)
+            return
+        self.logic.set_sku_map(mapping)
+        widget.close_barcode_dialog()
+        self._mapped("barcode", barcode, sku)
+
+    def _open_barcode_page(self, barcode: str):
+        """Today's quick map page, with the barcode filled in."""
         choices = order_choices(self.logic.current_order_state) if self.logic else []
         if not (choices and self.current_client_id):
             self.packer_mode_widget.set_focus_to_scanner()
@@ -2776,19 +2947,20 @@ class MainWindow(QMainWindow):
             self.logic.set_sku_map(mapping)
             logger.info(f"Quick-mapped barcode '{barcode}' → SKU '{sku}'")
 
-        def after():
-            self.packer_mode_widget.show_notification(
-                _("Mapped: {barcode} → {sku}", barcode=barcode, sku=sku), "status_success"
-            )
-            if kind == "barcode" and self.logic:
-                # It matches an item now, so its "No match" row goes with the mapping.
-                self.logic.unknown_scans = [
-                    scan for scan in self.logic.unknown_scans if scan != barcode
-                ]
-                self.packer_mode_widget.show_unknown_scans(self.logic.unknown_scans)
-                self.on_scanner_input(barcode)
+        self._leave_setup(lambda: self._mapped(kind, barcode, sku))
 
-        self._leave_setup(after)
+    def _mapped(self, kind: str, barcode: str, sku: str):
+        """Say a quick map was saved and, for a barcode, act on its scan."""
+        self.packer_mode_widget.show_notification(
+            _("Mapped: {barcode} → {sku}", barcode=barcode, sku=sku), "status_success"
+        )
+        if kind == "barcode" and self.logic:
+            # It matches an item now, so its "No match" row goes with the mapping.
+            self.logic.unknown_scans = [
+                scan for scan in self.logic.unknown_scans if scan != barcode
+            ]
+            self.packer_mode_widget.show_unknown_scans(self.logic.unknown_scans)
+            self.on_scanner_input(barcode)
 
     def _on_stray_scan(self, text: str):
         """A complete scan that reached no field of a setup page (ADR 0004).
@@ -2890,8 +3062,6 @@ class MainWindow(QMainWindow):
         logger.info("Enabling packing mode UI")
 
         self._push_pages()
-        self.client_combo.setEnabled(False)  # AUDIT-02-6
-
         session_id = (
             Path(self.current_session_path).name
             if self.current_session_path
@@ -2902,9 +3072,11 @@ class MainWindow(QMainWindow):
         logger.info("Packing mode UI enabled successfully")
 
     def _show_session(self, session_id, packing_list=""):
-        """The session's id in the bar, and its tooltip, set together."""
-        self.command_bar.set_session(session_id)
-        self.command_bar.session_label.setToolTip(packing_list if session_id else "")
+        """The open list in the bar, with its session's id."""
+        self.command_bar.set_lists(self.work_list.lists())
+        self.command_bar.set_session(session_id, packing_list)
+        # With a list open, clearing the field reaches its orders, not To pack.
+        self.work_list.set_filter(self._list_filter_client, self.search_input.text())
 
     def open_session_browser(self):
         """Show the Sessions page.
@@ -2947,15 +3119,7 @@ class MainWindow(QMainWindow):
             logger.warning(
                 "Attempted to start/resume packing while a session is already active"
             )
-            open_id = (
-                Path(self.current_session_path).name
-                if self.current_session_path
-                else _("A session")
-            )
-            self._toast(
-                _("{session} is open. End it before opening another.", session=open_id),
-                role="info",
-            )
+            self._refuse_switch()
             return
 
         self._last_start = {

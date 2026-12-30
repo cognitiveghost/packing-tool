@@ -49,6 +49,7 @@ class WorkList(QObject):
     startRequested = Signal(object)
     resumeRequested = Signal(object)
     serverUnreachable = Signal()
+    changed = Signal()  # the rows were drawn again
 
     def __init__(
         self,
@@ -79,6 +80,9 @@ class WorkList(QObject):
         self._failed: set[str] = set()
         self._loaded = False  # every client has answered once
         self._server_down = False
+        # What the command bar asks to see: one client's lists, a search text.
+        self._only = ""
+        self._query = ""
         self._retried = False  # until a read with no failure
         self._closed = False  # shut down: nothing may start a worker again
         self._worker: WorkListWorker | None = None
@@ -107,6 +111,23 @@ class WorkList(QObject):
         self._clients = list(clients)
         self._loaded = False
         self._push()
+
+    def set_filter(self, client_id: str, query: str) -> None:
+        """Draw only this client's lists ("" for all) that match `query`."""
+        if (client_id, query) != (self._only, self._query):
+            self._only, self._query = client_id, query
+            self._push()
+
+    def lists(self) -> dict[str, list[dict]] | None:
+        """Every client's rows, unfiltered, by client id; None while the first
+        read is still going."""
+        if not self._loaded:
+            return None
+        rows: dict[str, list[dict]] = {}
+        for group in self._payload(self._clients, "")["groups"]:
+            for row in group["rows"]:
+                rows.setdefault(row["key"].split("|")[0], []).append(row)
+        return rows
 
     def show_entries(self, entries: dict[str, list]) -> None:
         """Draw these entries, by client id, as a finished read would: the
@@ -206,16 +227,20 @@ class WorkList(QObject):
     # --- the page ----------------------------------------------------------------
 
     def _push(self) -> None:
-        self._bridge.set_work(
-            work_payload(
-                self._clients,
-                self._entries,
-                worker_id=self._worker_id() or "",
-                hidden=self._hidden,
-                failed=self._failed,
-                loading=not self._loaded,
-                server_down=self._server_down,
-            )
+        clients = [c for c in self._clients if not self._only or c[0] == self._only]
+        self._bridge.set_work(self._payload(clients, self._query))
+        self.changed.emit()
+
+    def _payload(self, clients: list[tuple[str, str]], query: str) -> dict:
+        return work_payload(
+            clients,
+            self._entries,
+            worker_id=self._worker_id() or "",
+            hidden=self._hidden,
+            failed=self._failed,
+            loading=not self._loaded,
+            server_down=self._server_down,
+            query=query,
         )
 
     def _find(self, key: str) -> tuple[str, dict] | None:

@@ -335,11 +335,8 @@ def open_list(main_window, session_factory, packer_logic_factory, share, monkeyp
     window.current_session_path = str(session_dir)
     window.current_packing_list = "DHL_Orders"
     window.session_manager = SessionManager(client_id="TESTCL")
-    monkeypatch.setattr("gui.main_window.QMessageBox.critical", lambda *a, **k: None)
     window.warnings = []
-    monkeypatch.setattr(
-        "gui.main_window.QMessageBox.warning", lambda *a, **k: window.warnings.append(a)
-    )
+    monkeypatch.setattr("gui.main_window.messages.notice", lambda *a: window.warnings.append(a))
     window.asked = []
     window.answers = []
 

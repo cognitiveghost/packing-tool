@@ -30,7 +30,7 @@ def _assert_no_client(window):
     assert window.session_tabs.currentIndex() == PAGE_PACKING
     assert not any(window.nav_rail.button(i).isEnabled() for i in range(2))
     assert not window.sidebar.sku_button.isEnabled()
-    assert not window.command_bar.open_session_button.isEnabled()
+    assert window.command_bar.client_combo.shown_text() == "All clients"
 
 
 def _assert_client(window, client_id):
@@ -38,7 +38,6 @@ def _assert_client(window, client_id):
     assert window.session_tabs.bridge.shell["client"] is True
     assert all(window.nav_rail.button(i).isEnabled() for i in range(2))
     assert window.sidebar.sku_button.isEnabled()
-    assert window.command_bar.open_session_button.isEnabled()
 
 
 def test_two_clients_and_nothing_remembered_starts_on_choose_a_client(

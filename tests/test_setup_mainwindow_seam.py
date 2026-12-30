@@ -139,7 +139,7 @@ def test_a_lock_lost_under_sku_mapping_leaves_the_page_and_its_unsaved_rows(
         window.lock_manager, "is_locked", lambda work_dir: (True, {"locked_by": "WH-PC-02"})
     )
     boxes = []
-    monkeypatch.setattr(mw.QMessageBox, "critical", lambda *args: boxes.append(args))
+    monkeypatch.setattr(mw.messages, "notice", lambda *args: boxes.append(args))
 
     window._on_lock_lost(Path("/sessions/2026-01-01_1/packing/DHL_Orders"))
 

@@ -622,13 +622,12 @@ def test_the_details_export_is_one_row_per_scan(made, tmp_path, monkeypatch):
 
 
 def test_an_export_that_fails_says_so_in_a_dialog(made, tmp_path, monkeypatch):
-    from PySide6.QtWidgets import QMessageBox
+    from gui import messages
 
     made.page.show_entries([entry("a")])
     choose(monkeypatch, tmp_path / "no such folder" / "out.csv")
     boxes = []
-    monkeypatch.setattr(QMessageBox, "critical",
-                        staticmethod(lambda *args: boxes.append(args[1])))
+    monkeypatch.setattr(messages, "notice", lambda *args: boxes.append(args[1]))
     made.bridge.exportSessions("csv")
     assert boxes == ["Export Failed"]
     assert made.toasts == []

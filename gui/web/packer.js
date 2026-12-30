@@ -6,7 +6,10 @@
 "use strict";
 
 const els = {};
-const state = { bridge: null, skipOrder: "", skipCode: "", pressedAt: 0 };
+const state = {
+  bridge: null, skipOrder: "", skipCode: "", pressedAt: 0,
+  tab: "left", menu: null, openedAt: 0, queueRows: new Map(), current: "",
+};
 
 function onTheme() {
   els.themeVars.textContent = state.bridge.themeCss;
@@ -278,6 +281,7 @@ function renderWaiting() {
   els.waitLastRow.replaceChildren(
     ...(last.order ? [waitRow(last, t("Reopen order"), "reopenPacked")] : []));
   syncList();
+  renderNear();
 }
 
 // The card says "No order open" until it has a row of any kind.
@@ -308,6 +312,7 @@ function renderItems() {
   renderPicked();
   syncList();
   followChange();
+  renderNear();
 }
 
 // Bring the line a scan moved into sight, in the view being shown. Only when
@@ -351,10 +356,14 @@ function renderView() {
   const v = state.bridge.view || {};
   const name = v.name || "table";
   els.root.dataset.view = name;
-  els.viewer.textContent = v.worker ? t("{name}'s view", { name: v.worker }) : "";
-  Array.from(els.views.children).forEach(function (btn) {
-    btn.setAttribute("aria-checked", String(btn.dataset.view === name));
+  els.viewMenuWorker.textContent = v.worker
+    ? t("Seen from a distance, saved for {name}", { name: v.worker })
+    : t("Seen from a distance");
+  els.viewMenu.querySelectorAll("[data-view]").forEach(function (btn) {
+    const on = btn.dataset.view === name;
+    btn.setAttribute("aria-checked", String(on));
   });
+  renderNear();
   els.keyUndoText.textContent = name === "bench" ? t("Take last one out") : t("Undo last");
 }
 
@@ -366,7 +375,6 @@ function renderFooter() {
 }
 
 function renderBanner() {
-  // The order number itself is in the Qt bar above the page.
   const b = state.bridge.banner || {};
   const chips = b.chips || [];
   els.bannerChips.textContent = "";
@@ -376,17 +384,10 @@ function renderBanner() {
   els.bannerNotesText.textContent = b.notes || "";
   els.bannerNotes.hidden = !b.notes;
   els.bannerRepeat.hidden = !b.repeat;
-  els.banner.hidden = chips.length === 0 && !b.notes && !b.repeat;
-}
-
-function renderProgress() {
-  const p = state.bridge.progress || {};
-  els.progressNumbers.textContent = t("{done} of {total} orders", {
-    done: p.orders_done || 0, total: p.orders_total || 0,
-  });
-  els.progressNumbers.title = t("{packed} of {items} items", {
-    packed: p.items_packed || 0, items: p.items_total || 0,
-  });
+  els.bannerNumber.textContent = b.order ? orderLabel(b.order) : "";
+  els.banner.hidden = !b.order && chips.length === 0 && !b.notes && !b.repeat;
+  els.strip.hidden = els.banner.hidden;
+  renderNear();
 }
 
 function renderHistory() {
@@ -486,6 +487,76 @@ function renderSkip() {
   renderSkipYes();
 }
 
+/* --- the Map barcode window ---------------------------------------------- */
+
+function renderMapping() {
+  const m = state.bridge.mapping || {};
+  els.map.hidden = !m.barcode;
+  if (!m.barcode) {
+    state.mapFor = "";
+    return;
+  }
+  // A new question starts with nothing picked; a refused save keeps the pick.
+  const fresh = state.mapFor !== m.barcode;
+  if (fresh) {
+    state.mapFor = m.barcode;
+    state.mapSku = "";
+    state.mapReplacing = "";
+    els.mapCode.textContent = m.barcode;
+    els.mapHead.textContent = t("Not packed yet in order {order}", { order: m.order });
+    els.mapSaved.textContent = t("Saved for {client} on every PC.", { client: m.client });
+    els.mapLines.replaceChildren(...m.lines.map(function (line) {
+      const card = el("button", "radio-card map-line");
+      card.type = "button";
+      card.dataset.action = "mapPick";
+      card.dataset.sku = line.sku;
+      card.setAttribute("role", "radio");
+      card.setAttribute("aria-checked", "false");
+      card.append(el("span", "radio-mark"), el("span", "map-line__sku", line.sku),
+        el("span", "map-line__product", line.product),
+        el("span", "map-line__qty",
+          t("{packed} of {required}", { packed: line.packed, required: line.required })));
+      return card;
+    }));
+    els.mapLines.scrollTop = 0;
+  }
+  if ((m.replacing || "") !== state.mapReplacing) state.mapAskedAt = Date.now();
+  state.mapReplacing = m.replacing || "";
+  els.mapProblem.textContent = m.problem || "";
+  els.mapProblem.hidden = !m.problem;
+  renderMapSave();
+  countMapMore();
+}
+
+function renderMapSave() {
+  const sku = state.mapSku;
+  els.mapSave.disabled = !sku;
+  els.mapSave.textContent = !sku ? t("Save")
+    : state.mapReplacing ? t("Replace with {sku}", { sku: sku })
+    : t("Save as {sku}", { sku: sku });
+}
+
+function pickMapLine(sku) {
+  state.mapSku = sku;
+  Array.from(els.mapLines.children).forEach(function (card) {
+    card.setAttribute("aria-checked", String(card.dataset.sku === sku));
+  });
+  renderMapSave();
+}
+
+// How many lines are still out of sight under the list's lower edge.
+function countMapMore() {
+  if (els.map.hidden) return;
+  const edge = els.mapLines.getBoundingClientRect().bottom;
+  const below = Array.from(els.mapLines.children).filter(function (card) {
+    const at = card.getBoundingClientRect();
+    return at.top + at.height / 2 > edge;
+  }).length;
+  els.mapMore.textContent = below
+    ? tn("{n} more line below.", "{n} more lines below.", below)
+    : "";
+}
+
 function renderTakeover() {
   const t = state.bridge.takeover || {};
   els.takeover.hidden = !t.holder;
@@ -493,10 +564,184 @@ function renderTakeover() {
   els.takeoverList.textContent = t.list || "";
 }
 
+/* --- the close-up view's side columns ----------------------------------- */
+
+const TABS = ["left", "skipped", "packed"];
+
+// One string with its number, so a language can agree the word with it.
+function tabLabel(tab, count) {
+  if (tab === "left") return t("Left {count}", { count: count });
+  if (tab === "skipped") return t("Skipped {count}", { count: count });
+  return t("Packed {count}", { count: count });
+}
+
+function tabButton(tab, count, cls) {
+  const btn = el("button", cls, tabLabel(tab, count));
+  btn.type = "button";
+  btn.dataset.action = "tab";
+  btn.dataset.tab = tab;
+  btn.setAttribute("role", cls === "nq-tab" ? "tab" : "menuitemradio");
+  btn.setAttribute(cls === "nq-tab" ? "aria-selected" : "aria-checked", String(tab === state.tab));
+  return btn;
+}
+
+// Lists hold hundreds of orders: a row is kept, and only a changed one redrawn.
+function queueRow(entry, current) {
+  let row = state.queueRows.get(entry.order);
+  if (!row) {
+    row = el("button", "nq-row");
+    row.type = "button";
+    row.dataset.order = entry.order;
+    row.append(el("span", "nq-order"), el("span", "nq-units"), el("span", "nq-courier"));
+    state.queueRows.set(entry.order, row);
+  }
+  const mark = [entry.label, entry.units, entry.courier, entry.state, entry.order === current].join("|");
+  if (row.dataset.mark !== mark) {
+    row.dataset.mark = mark;
+    // A packed order is reopened, any other opened; Python refuses both while
+    // an order is open.
+    row.dataset.action = entry.state === "packed" ? "reopenPacked" : "openOrder";
+    row.classList.toggle("nq-row--current", entry.order === current);
+    row.children[0].textContent = entry.label;
+    row.children[1].textContent = String(entry.units);
+    row.children[2].textContent = entry.courier;
+  }
+  return row;
+}
+
+function renderQueue() {
+  const q = state.bridge.queue || {};
+  const rows = q.rows || [];
+  // No list (a new session, another view): the next one starts on "Left".
+  if (!q.rows) {
+    state.tab = "left";
+    state.queueRows.clear();
+  }
+  const counts = { left: 0, skipped: 0, packed: 0 };
+  rows.forEach(function (r) { counts[r.state] += 1; });
+  els.queueTabs.replaceChildren(...TABS.map(function (tab) { return tabButton(tab, counts[tab], "nq-tab"); }));
+  els.tabMenu.replaceChildren(...TABS.map(function (tab) { return tabButton(tab, counts[tab], "pm-menu-item"); }));
+  els.queuePickLabel.textContent = tabLabel(state.tab, counts[state.tab]);
+  // "Left" is everything still to pack, the skipped ones excluded.
+  const wanted = rows.filter(function (r) { return r.state === state.tab; })
+    .map(function (r) { return queueRow(r, q.current); });
+  const have = els.queueRows.children;
+  if (wanted.length !== have.length || wanted.some(function (n, i) { return n !== have[i]; })) {
+    els.queueRows.replaceChildren(...wanted);
+  }
+  const current = els.queueRows.querySelector(".nq-row--current");
+  if (current && q.current !== state.current) current.scrollIntoView({ block: "nearest" });
+  state.current = q.current;
+  renderNear();
+}
+
+function clock(seconds) {
+  const s = Math.max(Math.floor(seconds), 0);
+  const two = function (n) { return String(n).padStart(2, "0"); };
+  const hours = Math.floor(s / 3600);
+  const minutes = Math.floor(s / 60) % 60;
+  return hours ? hours + ":" + two(minutes) + ":" + two(s % 60) : minutes + ":" + two(s % 60);
+}
+
+function tick() {
+  const open = Boolean((state.bridge.orderInfo || {}).scans);
+  els.nearTime.textContent = open ? clock((Date.now() - state.openedAt) / 1000) : "";
+}
+
+function renderOrderInfo() {
+  const info = state.bridge.orderInfo || {};
+  state.openedAt = Date.now() - (info.seconds || 0) * 1000;
+  els.nearScans.replaceChildren(...(info.scans || []).map(function (scan) {
+    const row = el("div", "ns-scan" + (scan.ok ? "" : " ns-scan--bad"));
+    row.append(el("span", "ns-scan__time", scan.time), el("span", "ns-scan__code", scan.code),
+      el("strong", "ns-scan__result", scan.result));
+    return row;
+  }));
+  els.nearScansBox.hidden = (info.scans || []).length === 0;
+  tick();
+  renderNear();
+}
+
+// The close-up view's right column and note: the open order's facts, or the
+// last one packed. Also what tells the queue which columns to show.
+function renderNear() {
+  const near = els.root.dataset.view === "near";
+  const open = Boolean((state.bridge.orderInfo || {}).scans);
+  const b = state.bridge.banner || {};
+  els.nearNote.hidden = !(near && open && b.notes);
+  els.nearNoteText.textContent = b.notes || "";
+  els.nearHead.hidden = !(near && open && lines().length);
+  els.nearOrder.hidden = !open;
+  if (open) {
+    els.nearNumber.textContent = orderLabel(b.order);
+    els.nearRepeat.hidden = !b.repeat;
+    let packed = 0;
+    let required = 0;
+    lines().forEach(function (r) { packed += r.packed; required += r.required; });
+    els.nearUnits.textContent = t("{packed} of {required}", { packed: packed, required: required });
+    els.nearBar.style.width = (required ? Math.min(packed / required, 1) * 100 : 0) + "%";
+    els.nearFields.replaceChildren(...(b.fields || []).map(function (f) {
+      const row = el("div", "ns-row");
+      row.append(el("span", "", f.label), el("strong", "", f.value));
+      return row;
+    }));
+  }
+  const last = (state.bridge.waiting || {}).last || {};
+  els.nearLast.hidden = open || !last.order;
+  if (!els.nearLast.hidden) {
+    const time = (state.bridge.queue || {}).lastTime;
+    els.nearLastNumber.textContent = last.label;
+    els.nearLastNote.textContent = time ? last.note + ", " + time : last.note;
+    els.nearLastReopen.dataset.order = last.order;
+  }
+}
+
+/* --- the two menus ------------------------------------------------------- */
+
+function closeMenu() {
+  if (!state.menu) return;
+  state.menu.hidden = true;
+  state.menu = null;
+  els.root.querySelectorAll("[aria-haspopup]").forEach(function (b) {
+    b.setAttribute("aria-expanded", "false");
+  });
+  state.bridge.setMenuOpen(false);
+}
+
+// With no button of its own the menu hangs from the Qt bar's View button, at
+// the page's top right.
+function toggleMenu(menu, btn) {
+  const open = state.menu === menu;
+  closeMenu();
+  if (open) return;
+  menu.hidden = false;
+  state.menu = menu;
+  const root = els.root.getBoundingClientRect();
+  let top = 4;
+  let left = root.width - menu.offsetWidth - 8;
+  if (btn) {
+    btn.setAttribute("aria-expanded", "true");
+    // Under its button, its right edge kept inside the page.
+    const at = btn.getBoundingClientRect();
+    top = at.bottom - root.top + 4;
+    left = Math.min(at.left - root.left, left);
+  }
+  menu.style.top = top + "px";
+  menu.style.left = Math.max(left, 8) + "px";
+  state.bridge.setMenuOpen(true);
+}
+
 // One entry per action a button can ask for.
 const ACTIONS = {
   select: function (btn, bridge) { bridge.selectRow(Number(btn.dataset.row)); },
-  view: function (btn, bridge) { bridge.setView(btn.dataset.view); },
+  view: function (btn, bridge) { closeMenu(); bridge.setView(btn.dataset.view); },
+  tabMenu: function (btn) { toggleMenu(els.tabMenu, btn); },
+  tab: function (btn) {
+    closeMenu();
+    state.tab = btn.dataset.tab;
+    els.queueRows.scrollTop = 0;
+    renderQueue();
+  },
   undoLast: function (btn, bridge) { bridge.undoLast(); },
   confirmSelected: function (btn, bridge) { bridge.confirmSelected(); },
   skipOrder: function (btn, bridge) { bridge.skipOrder(); },
@@ -523,9 +768,19 @@ const ACTIONS = {
     if (state.skipCode) bridge.answerSkip(state.skipCode, "");
   },
   skipCancel: function (btn, bridge) { bridge.cancelSkip(); },
+  mapPick: function (btn) { pickMapLine(btn.dataset.sku); },
+  mapSave: function (btn, bridge) {
+    // The second half of a double-click must not answer a question just asked.
+    if (state.mapReplacing && Date.now() - state.mapAskedAt < 500) return;
+    if (state.mapSku) bridge.saveBarcode(state.mapSku, state.mapReplacing);
+  },
+  mapOther: function (btn, bridge) { bridge.otherSku(); },
+  mapCancel: function (btn, bridge) { bridge.cancelBarcode(); },
 };
 
 function onActionClick(event) {
+  // A press anywhere else closes a menu.
+  if (state.menu && !event.target.closest(".pm-menu, [aria-haspopup]")) closeMenu();
   const btn = event.target.closest("[data-action]");
   if (!btn || btn.disabled) return;
   const run = ACTIONS[btn.dataset.action];
@@ -540,6 +795,7 @@ const IDS = {
   feedbackReopen: "feedback-reopen",
   banner: "banner", bannerChips: "banner-chips", bannerNotes: "banner-notes",
   bannerNotesText: "banner-notes-text", bannerRepeat: "banner-repeat",
+  bannerNumber: "banner-number", strip: "strip",
   waiting: "waiting", waitLeftTitle: "wait-left-title", waitCouriers: "wait-couriers",
   waitBackBox: "wait-back-box", waitBack: "wait-back",
   waitLast: "wait-last", waitLastRow: "wait-last-row",
@@ -547,16 +803,26 @@ const IDS = {
   benchCards: "bench-cards", boxCards: "box-cards", benchLeft: "bench-left", boxCount: "box-count",
   tiles: "tiles", countMain: "count-main", countNum: "count-num", countSku: "count-sku",
   countProduct: "count-product", countLines: "count-lines",
-  viewer: "viewer", views: "views", picked: "picked",
+  picked: "picked", viewMenu: "view-menu", viewMenuWorker: "view-menu-worker", tabMenu: "tab-menu",
+  queueTabs: "queue-tabs", queueRows: "queue-rows", queuePickLabel: "queue-pick-label",
+  nearNote: "near-note", nearNoteText: "near-note-text",
+  nearHead: "near-head", nearOrder: "near-order",
+  nearNumber: "near-number", nearRepeat: "near-repeat", nearUnits: "near-units",
+  nearBar: "near-bar", nearFields: "near-fields", nearTime: "near-time",
+  nearScans: "near-scans", nearScansBox: "near-scans-box", nearLast: "near-last",
+  nearLastNumber: "near-last-number", nearLastNote: "near-last-note",
+  nearLastReopen: "near-last-reopen",
   keyUndo: "key-undo", keyUndoText: "key-undo-text", keyConfirm: "key-confirm", keySkip: "key-skip",
   skuList: "sku-list", extras: "extras", extrasRows: "extras-rows",
   unmatched: "unmatched-rows",
-  progressNumbers: "progress-numbers", historyRows: "history-rows",
+  historyRows: "history-rows",
   stateTitle: "state-title", stateBody: "state-body", unsaved: "unsaved",
   collisions: "collisions", collisionsText: "collisions-text",
   question: "question", questionSku: "question-sku",
   questionRemaining: "question-remaining", questionRest: "question-rest",
   skip: "skip", skipTitle: "skip-title", skipReasons: "skip-reasons", skipYes: "skip-yes",
+  map: "map", mapCode: "map-code", mapHead: "map-head", mapLines: "map-lines",
+  mapMore: "map-more", mapSaved: "map-saved", mapProblem: "map-problem", mapSave: "map-save",
   takeover: "takeover", takeoverHolder: "takeover-holder", takeoverList: "takeover-list",
 };
 
@@ -576,7 +842,6 @@ new QWebChannel(qt.webChannelTransport, function (channel) {
     [bridge.itemsChanged, renderItems],
     [bridge.extrasChanged, renderExtras],
     [bridge.bannerChanged, renderBanner],
-    [bridge.progressChanged, renderProgress],
     [bridge.historyChanged, renderHistory],
     [bridge.viewChanged, renderView],
     [bridge.footerChanged, renderFooter],
@@ -586,7 +851,10 @@ new QWebChannel(qt.webChannelTransport, function (channel) {
     [bridge.questionChanged, renderQuestion],
     [bridge.skipChanged, renderSkip],
     [bridge.takeoverChanged, renderTakeover],
+    [bridge.mappingChanged, renderMapping],
     [bridge.waitingChanged, renderWaiting],
+    [bridge.queueChanged, renderQueue],
+    [bridge.orderInfoChanged, renderOrderInfo],
   ];
 
   onTheme();
@@ -596,6 +864,11 @@ new QWebChannel(qt.webChannelTransport, function (channel) {
     pair[0].connect(pair[1]);
     pair[1]();
   });
+  bridge.closeMenus.connect(closeMenu);
+  bridge.toggleViewMenu.connect(function () { toggleMenu(els.viewMenu); });
+  // A scan is work again: a menu left open would hide its outcome.
+  bridge.scanFlashed.connect(closeMenu);
+  setInterval(tick, 1000);
   // The flash frame's animation ends on a child; the event bubbles here.
   els.docMain.addEventListener("animationend", function () {
     delete els.docMain.dataset.flash;
@@ -603,10 +876,14 @@ new QWebChannel(qt.webChannelTransport, function (channel) {
   // One listener at the root: the row buttons, the panel's buttons and the
   // two taking-over panels are all under it.
   els.root.addEventListener("click", onActionClick);
-  // Escape closes the Skip dialog only while it is open.
+  // Escape closes the Skip and Map barcode dialogs only while they are open.
   document.addEventListener("keydown", function (event) {
-    if (event.key === "Escape" && !els.skip.hidden) state.bridge.cancelSkip();
+    if (event.key !== "Escape") return;
+    if (!els.skip.hidden) state.bridge.cancelSkip();
+    if (!els.map.hidden) state.bridge.cancelBarcode();
   });
+  els.mapLines.addEventListener("scroll", countMapMore);
+  window.addEventListener("resize", countMapMore);
 
   // After the first renders, so the first report is of a drawn page.
   reportPaints(bridge);

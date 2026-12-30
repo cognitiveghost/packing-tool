@@ -68,14 +68,15 @@ def _item_state(packed: int, required: int) -> str:
 
 
 def packing_payload(
-    orders_data: dict[Any, dict], state: dict[str, Any], query: str = ""
+    orders_data: dict[Any, dict], state: dict[str, Any], query: str = "", courier: str = ""
 ) -> dict[str, Any]:
     """The Packing page: totals, and the orders that match `query`, grouped.
 
     Totals always count the whole list. An order matches when its number, or
     an item's SKU or product name, contains the query; a leading # and case
     are ignored. With a query every listed order is open and the matching
-    items are hits; without one only in-progress orders are open.
+    items are hits; without one only in-progress orders are open. `courier`
+    lists only that courier's orders.
     """
     state = state or {}
     completed = set(state.get("completed_orders") or [])
@@ -134,6 +135,9 @@ def packing_payload(
         skipped_count += is_skipped
 
         text = str(number)
+        order_courier = str(lines[0].get("Courier", "")) if lines else ""
+        if courier and order_courier != courier:
+            continue
         if needle and needle not in text.lstrip("#").lower() and not any(
             item["hit"] for item in items
         ):
@@ -152,7 +156,7 @@ def packing_payload(
                 "packed": order_packed,
                 "units": order_units,
                 "status": key,
-                "courier": str(lines[0].get("Courier", "")) if lines else "",
+                "courier": order_courier,
                 "skipped": is_skipped,
                 "open": bool(needle) or key == "in_progress",
                 "items": items,
@@ -178,6 +182,7 @@ def packing_payload(
             "complete": total > 0 and done_count == total,
         },
         "query": typed,
+        "courier": courier,
         "hits": hits,
         "groups": [
             {
@@ -351,6 +356,8 @@ class AppBridge(PageBridge):
     reopenListRequested = Signal()
     takeOverAnswered = Signal(bool)
     workActionRequested = Signal(str)  # a work list row's key
+    rowMenuRequested = Signal(str, str, int, int)  # kind, row key, x, y in the page
+    copyRequested = Signal(str)
     refreshWorkRequested = Signal()
 
     def __init__(self, parent=None):
@@ -419,6 +426,14 @@ class AppBridge(PageBridge):
     work = Property("QVariantMap", _get_work, notify=workChanged)
 
     # --- in: JS -> Python --------------------------------------------------
+
+    @Slot(str, str, int, int)
+    def rowMenu(self, kind, key, x, y) -> None:
+        self.rowMenuRequested.emit(str(kind), str(key), int(x), int(y))
+
+    @Slot(str)
+    def copyText(self, text) -> None:
+        self.copyRequested.emit(str(text))
 
     @Slot(str)
     def workAction(self, key) -> None:

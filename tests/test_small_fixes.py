@@ -21,10 +21,10 @@ def test_the_next_order_opens_while_the_packed_one_is_on_screen(held):
     window, logic = held
     widget = window.packer_mode_widget
     assert widget.scanner_input.isEnabled()
-    assert not widget.skip_order_button.isEnabled()
+    assert not widget.bridge.footer["skip"]
     _scan(window, "ORD-2")
     assert logic.current_order_number == "ORD-2"
-    assert widget.skip_order_button.isEnabled()
+    assert widget.bridge.footer["skip"]
 
 
 def test_a_wrong_scan_during_the_hold_keeps_its_message(held):

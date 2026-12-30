@@ -227,3 +227,16 @@
 }
 .dot.solid { background: currentColor; }
 .badge > .dot { margin: 0 4px 0 -2px; }
+
+/* Map a barcode: the order stays visible round it; only its lines scroll. */
+.map-dialog { display: flex; flex-direction: column; width: 600px; max-height: calc(100vh - 100px); }
+.map-code { margin: 0 0 10px; font-size: var(--type-heading-size); font-weight: 700; overflow-wrap: anywhere; }
+.map-head { margin: 0 0 6px; color: var(--text-secondary); font-weight: 700; }
+.map-lines { display: flex; flex-direction: column; gap: 6px; min-height: 0; overflow-y: auto; }
+.map-line { flex: none; align-items: center; min-height: 44px; }
+.map-line__sku { flex: 0 0 150px; font-family: var(--font-family-mono); font-weight: 700; overflow-wrap: anywhere; }
+.map-line__product { flex: 1; min-width: 0; }
+.map-line__qty { flex: none; color: var(--text-secondary); }
+.map-note { margin: 10px 0 0; color: var(--text-secondary); }
+.map-problem { margin: 8px 0 0; color: var(--status-danger); font-weight: 700; overflow-wrap: anywhere; }
+.map-other { margin-right: auto; }

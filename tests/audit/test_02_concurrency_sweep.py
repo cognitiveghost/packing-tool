@@ -223,7 +223,7 @@ def test_the_heartbeat_runs_off_the_ui_thread_and_notices_a_takeover(main_window
     main_window.logic = Mock()
     main_window.current_work_dir = str(work_dir)
     main_window.current_packing_list = "L"
-    monkeypatch.setattr("gui.main_window.QMessageBox.critical", lambda *a: None)
+    monkeypatch.setattr("gui.main_window.messages.notice", lambda *a: None)
     threads = []
     renew = main_window.lock_manager.update_heartbeat
     monkeypatch.setattr(

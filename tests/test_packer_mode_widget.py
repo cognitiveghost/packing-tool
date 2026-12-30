@@ -6,7 +6,7 @@ The document itself is covered by tests/test_packer_bridge.py.
 import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QDialogButtonBox, QInputDialog, QLineEdit
+from PySide6.QtWidgets import QDialogButtonBox, QInputDialog, QLineEdit, QPushButton
 
 from gui import packer_mode_widget
 from gui.main_window import _session_seconds
@@ -25,7 +25,7 @@ def test_a_finished_session_stops_the_scanner_and_names_itself(widget):
     widget.show_session_complete({"title": "Session complete", "body": "done."})
     assert widget.bridge.sessionEnd["body"] == "done."
     assert widget.scanner_input.isEnabled() is False
-    assert widget.skip_order_button.isEnabled() is False
+    assert widget.bridge.footer["skip"] is False
 
 
 def test_the_per_order_reset_leaves_a_finished_session_alone(widget):
@@ -42,7 +42,7 @@ def test_ending_the_session_gives_the_document_back(widget):
     widget.reset_for_new_session()
     assert widget.bridge.sessionEnd == {}
     assert widget.scanner_input.isEnabled() is True
-    assert widget._order_label.text() == "No order"
+    assert not widget.bridge.banner.get("order")
 
 
 def test_the_panels_end_session_button_reaches_the_widgets_signal(qtbot, widget):
@@ -61,7 +61,7 @@ def test_mapping_an_unmatched_scan_forwards_the_barcode(qtbot, widget):
     assert caught.args == ["4006381333931"]
 
 
-from gui.command_bar import BAR_HEIGHT
+from shared.components.bar import BAR_HEIGHT, ITEM_HEIGHT
 
 
 def test_the_bar_is_the_same_sixty_pixels_the_pages_use(widget):
@@ -71,9 +71,9 @@ def test_the_bar_is_the_same_sixty_pixels_the_pages_use(widget):
 def test_the_scanner_is_visible_and_says_it_is_ready(widget):
     assert widget.scanner_input.placeholderText() == "Order number or SKU"
     assert widget.scanner_input.width() == 280
-    assert widget.scanner_input.height() == 44
+    assert widget.scanner_input.height() == ITEM_HEIGHT
     assert widget.scanner_input.parent() is widget.packer_bar
-    assert widget._scanner_state.text() == "Ready to scan"
+    assert widget.scanner_input.placeholderText() == "Order number or SKU"
 
 
 def test_the_scanner_still_owns_the_keyboard(qtbot, widget):
@@ -87,11 +87,30 @@ def test_the_scanner_still_owns_the_keyboard(qtbot, widget):
     assert widget.scanner_input.hasFocus()
 
 
-def test_skip_and_exit_sit_in_the_bar(widget):
-    assert widget.skip_order_button.parent() is widget.packer_bar
-    assert widget.exit_button.parent() is widget.packer_bar
+def test_view_and_exit_sit_in_the_bar_and_take_no_focus(qtbot, widget):
+    for button in (widget.view_button, widget.exit_button):
+        assert widget.packer_bar.isAncestorOf(button)
+        assert button.focusPolicy() == Qt.NoFocus
     assert widget.exit_button.text() == "Exit packing"
-    assert widget.skip_order_button.text() == "Skip order"
+    assert widget.view_button.text() == "Table"
+
+
+def test_the_bar_names_what_is_being_packed(qtbot, widget):
+    widget.set_path("Acme", "Morning_wave")
+    assert (widget.client_label.text(), widget.list_label.text()) == ("Acme", "Morning_wave")
+    assert not widget.path_separator.isHidden()
+    widget.set_path("", "")
+    assert widget.path_separator.isHidden()
+
+
+def test_the_view_button_names_the_view_and_waits_out_a_dialog(qtbot, widget):
+    widget.set_close_view(True)
+    assert widget.view_button.text() == "Close-up"
+    widget.set_close_view(False)
+    widget.set_view("bench", "Ivan")
+    assert widget.view_button.text() == "Bench to box"
+    widget.show_takeover("WH-PC-02", "L")
+    assert not widget.view_button.isEnabled()
 
 
 def test_showing_an_order_names_it_in_the_bar(widget):
@@ -99,9 +118,9 @@ def test_showing_an_order_names_it_in_the_bar(widget):
         [{"SKU": "A", "Product_Name": "A", "Quantity": 1, "Order_Number": "10429"}],
         [],
     )
-    assert widget._order_label.text() == "#10429"
+    assert widget.bridge.banner["order"] == "10429"
     widget.clear_screen()
-    assert widget._order_label.text() == "No order"
+    assert not widget.bridge.banner.get("order")
 
 
 
@@ -143,8 +162,7 @@ def test_a_new_session_does_not_inherit_the_last_ones_history_or_counts(widget):
     widget.reset_for_new_session()
 
     assert widget.bridge.history == []
-    assert widget.bridge.progress["orders_done"] == 0
-    assert widget.bridge.progress["orders_total"] == 0
+    assert widget.orders_label.text() == "0 of 0 orders"
 
 
 def test_unsaved_progress_is_its_own_state_and_leaves_the_band_alone(widget):
@@ -174,18 +192,18 @@ ORDER = [
 def _off(widget):
     return (
         not widget.scanner_input.isEnabled()
-        and widget._scanner_state.text() == "Scanner disabled"
-        and not widget.skip_order_button.isEnabled()
+        and widget.scanner_input.placeholderText() == "Scanner disabled"
+        and not widget.bridge.footer["skip"]
     )
 
 
 def test_an_open_order_turns_skip_on_and_no_order_turns_it_off(widget):
-    assert not widget.skip_order_button.isEnabled()
+    assert not widget.bridge.footer["skip"]
     widget.display_order(ORDER, [])
-    assert widget.skip_order_button.isEnabled()
-    assert widget._scanner_state.text() == "Ready to scan"
+    assert widget.bridge.footer["skip"]
+    assert widget.scanner_input.placeholderText() == "Order number or SKU"
     widget.clear_screen()
-    assert not widget.skip_order_button.isEnabled()
+    assert not widget.bridge.footer["skip"]
     assert widget.scanner_input.isEnabled()
 
 
@@ -214,7 +232,7 @@ def test_force_confirm_sends_the_row_and_gives_the_scanner_back(widget):
     assert forced == [0]
     assert widget.bridge.question == {}
     assert widget.scanner_input.isEnabled()
-    assert widget.skip_order_button.isEnabled()
+    assert widget.bridge.footer["skip"]
 
 
 def test_cancel_sends_nothing_and_gives_the_scanner_back(widget):
@@ -280,7 +298,7 @@ def test_skip_asks_for_a_reason_and_turns_the_scanner_off(widget):
     widget.display_order(ORDER, [])
     emitted = _skipped(widget)
 
-    widget.skip_order_button.click()
+    widget.bridge.skipOrder()
 
     assert emitted == []
     assert widget.bridge.skip["order"] == order_label("10407")
@@ -291,20 +309,20 @@ def test_skip_asks_for_a_reason_and_turns_the_scanner_off(widget):
 def test_a_fixed_reason_skips_and_gives_the_scanner_back(widget):
     widget.display_order(ORDER, [])
     emitted = _skipped(widget)
-    widget.skip_order_button.click()
+    widget.bridge.skipOrder()
 
     widget.bridge.answerSkip("cancelled", "")
 
     assert emitted == [("cancelled", "")]
     assert widget.bridge.skip == {}
     assert widget.scanner_input.isEnabled()
-    assert widget.skip_order_button.isEnabled()
+    assert widget.bridge.footer["skip"]
 
 
 def test_other_asks_for_its_text_in_a_dialog_and_skips_with_it(widget, monkeypatch):
     widget.display_order(ORDER, [])
     emitted = _skipped(widget)
-    widget.skip_order_button.click()
+    widget.bridge.skipOrder()
     asked = []
 
     def fake_ask(parent):
@@ -325,7 +343,7 @@ def test_other_asks_for_its_text_in_a_dialog_and_skips_with_it(widget, monkeypat
 def test_other_cancelled_or_blank_leaves_the_skip_open(widget, monkeypatch, answer):
     widget.display_order(ORDER, [])
     emitted = _skipped(widget)
-    widget.skip_order_button.click()
+    widget.bridge.skipOrder()
     monkeypatch.setattr(packer_mode_widget, "ask_other_reason", lambda parent: answer)
 
     widget.bridge.answerSkip("other", "")
@@ -358,7 +376,7 @@ def test_a_scan_into_the_other_dialog_does_not_accept_it(qtbot):
 def test_cancelling_the_skip_sends_nothing(widget):
     widget.display_order(ORDER, [])
     emitted = _skipped(widget)
-    widget.skip_order_button.click()
+    widget.bridge.skipOrder()
 
     widget.bridge.cancelSkip()
 
@@ -378,7 +396,7 @@ def test_escape_cancels_an_open_skip(qtbot, widget):
     _show_active(qtbot, widget)
     widget.display_order(ORDER, [])
     emitted = _skipped(widget)
-    widget.skip_order_button.click()
+    widget.bridge.skipOrder()
     assert _off(widget)
 
     QTest.keyClick(widget.window(), Qt.Key.Key_Escape)
@@ -414,7 +432,7 @@ def test_escape_after_a_cancelled_other_dialog_drops_the_skip(qtbot, widget, mon
     _show_active(qtbot, widget)
     widget.display_order(ORDER, [])
     emitted = _skipped(widget)
-    widget.skip_order_button.click()
+    widget.bridge.skipOrder()
     monkeypatch.setattr(packer_mode_widget, "ask_other_reason", lambda parent: ("", False))
     widget.bridge.answerSkip("other", "")
     assert emitted == []
@@ -437,7 +455,7 @@ def test_escape_after_a_cancelled_other_dialog_drops_the_skip(qtbot, widget, mon
 def test_a_takeover_or_session_end_drops_the_skip_dialog(widget, end):
     widget.display_order(ORDER, [])
     emitted = _skipped(widget)
-    widget.skip_order_button.click()
+    widget.bridge.skipOrder()
 
     end(widget)
     widget.bridge.answerSkip("cancelled", "")  # a late answer
@@ -473,7 +491,7 @@ def test_the_held_order_takes_scans_but_not_keys_until_the_reset(qtbot, widget):
     widget.display_order(ORDER, [])
     widget.clear_screen_later(40)
     assert widget.scanner_input.isEnabled()
-    assert not widget.skip_order_button.isEnabled()
+    assert not widget.bridge.footer["skip"]
     assert not widget._keys_live()
     qtbot.wait(150)
     assert widget.scanner_input.isEnabled()
@@ -492,3 +510,10 @@ def test_the_simulator_refuses_a_scan_while_the_scanner_is_off(qtbot):
     w.resume_scanner()
     w._on_sim_scan()
     assert seen == ["10407"]
+
+
+def test_the_bar_has_one_exit_button(qapp):
+    widget = PackerModeWidget()
+    exits = [b for b in widget.packer_bar.findChildren(QPushButton) if b.text() == "Exit packing"]
+    assert exits == [widget.exit_button]
+    widget.deleteLater()

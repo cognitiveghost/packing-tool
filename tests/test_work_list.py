@@ -442,3 +442,34 @@ def test_an_unread_client_is_tried_again_once(made):
     made.work.refresh()
     made.finish()
     assert not made.work._retry.isActive()
+
+
+# --- what the command bar asks to see ----------------------------------------
+
+TWO = {"A": [entry("paused", name="Morning_wave")], "B": [entry("not_started", name="DHL")]}
+
+
+@pytest.mark.parametrize("query, lists", [
+    ("morning", ["Morning_wave"]), ("NORD", ["DHL"]), (f"{TODAY}_1", ["Morning_wave", "DHL"]),
+])
+def test_the_search_keeps_rows_by_client_list_or_session(query, lists):
+    payload = work_payload(CLIENTS, TWO, now=NOW, query=query)
+    assert [r["list"] for g in payload["groups"] for r in g["rows"]] == lists
+    assert not payload["noMatch"]
+
+
+def test_a_search_with_no_match_does_not_say_nothing_to_pack():
+    payload = work_payload(CLIENTS, TWO, now=NOW, query="zzz")
+    assert payload["noMatch"] and not payload["empty"] and payload["groups"] == []
+
+
+def test_one_clients_filter_draws_it_alone_and_counts_stay_whole(made):
+    write_list(made.root, "A", f"{TODAY}_1")
+    write_list(made.root, "B", f"{TODAY}_1")
+    assert made.work.lists() is None
+    made.read()
+    made.work.set_filter("B", "")
+    assert [row["client"] for row in listed(made)] == ["Nordic"]
+    assert {client: len(rows) for client, rows in made.work.lists().items()} == {"A": 1, "B": 1}
+    made.work.set_filter("", "")
+    assert len(listed(made)) == 2
