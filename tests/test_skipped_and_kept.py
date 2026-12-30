@@ -1,9 +1,13 @@
 """A list is complete only when every order is packed, and Keep is remembered."""
 
 from datetime import UTC, datetime
+from pathlib import Path
 
 from gui.packer_bridge import waiting_payload
 from gui.sessions_payload import _packed_order
+from shared import i18n
+
+ROOT = Path(__file__).resolve().parent.parent
 
 
 def _count_signals(logic):
@@ -90,7 +94,7 @@ def test_session_details_shows_what_was_kept():
     order = {"order_number": "#1", "items": [], "kept_extras": {"SKU-AAA": 2}}
     row = _packed_order(order, datetime.now(UTC))
     assert any(flag["label"] == "2 kept" for flag in row["flags"])
-    assert any(item["sku"] == "SKU-AAA" and item["count"] == "×2" for item in row["items"])
+    assert any(item["name"].startswith("SKU-AAA · ") and item["count"] == "×2" for item in row["items"])
     assert row["check"]
 
 
@@ -112,3 +116,13 @@ def test_keep_on_a_line_taken_back_to_short_records_nothing(loaded_logic):
     loaded_logic.cancel_item_scan(0)
     loaded_logic.confirm_keep_extra("skuaaa")
     assert loaded_logic.current_order_kept_extras == {}
+
+
+def test_one_kept_unit_is_singular_in_bulgarian():
+    order = {"order_number": "#1", "items": [], "kept_extras": {"SKU-AAA": 1}}
+    i18n.set_language("bg", i18n.catalogue_files(ROOT, "bg"))
+    try:
+        row = _packed_order(order, datetime.now(UTC))
+    finally:
+        i18n.set_language("en")
+    assert any(flag["label"] == "1 оставен" for flag in row["flags"])
