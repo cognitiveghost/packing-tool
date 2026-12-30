@@ -2782,16 +2782,16 @@ class MainWindow(QMainWindow):
         if not self.packer_mode_widget.ask_barcode(barcode, self.client_combo.currentText()):
             self._open_barcode_page(barcode)
 
-    def _on_barcode_picked(self, barcode: str, sku: str, replace: bool):
+    def _on_barcode_picked(self, barcode: str, sku: str, replacing: str):
         """Save from the Map barcode window."""
         widget = self.packer_mode_widget
         if not (self.current_client_id and self.logic):
             return
         mapping, problem, clash = save_barcode(
-            self.profile_manager, self.current_client_id, barcode, sku, replace=replace
+            self.profile_manager, self.current_client_id, barcode, sku, replacing=replacing
         )
         if problem:
-            widget.show_barcode_problem(problem, replace=clash)
+            widget.show_barcode_problem(problem, replacing=clash)
             return
         self.logic.set_sku_map(mapping)
         widget.close_barcode_dialog()

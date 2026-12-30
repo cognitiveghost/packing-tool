@@ -515,6 +515,7 @@ function renderMapping() {
   if (fresh) {
     state.mapFor = m.barcode;
     state.mapSku = "";
+    state.mapReplacing = "";
     els.mapCode.textContent = m.barcode;
     els.mapHead.textContent = t("Not packed yet in order {order}", { order: m.order });
     els.mapSaved.textContent = t("Saved for {client} on every PC.", { client: m.client });
@@ -533,7 +534,8 @@ function renderMapping() {
     }));
     els.mapLines.scrollTop = 0;
   }
-  state.mapReplace = Boolean(m.replace);
+  if ((m.replacing || "") !== state.mapReplacing) state.mapAskedAt = Date.now();
+  state.mapReplacing = m.replacing || "";
   els.mapProblem.textContent = m.problem || "";
   els.mapProblem.hidden = !m.problem;
   renderMapSave();
@@ -544,7 +546,7 @@ function renderMapSave() {
   const sku = state.mapSku;
   els.mapSave.disabled = !sku;
   els.mapSave.textContent = !sku ? t("Save")
-    : state.mapReplace ? t("Replace with {sku}", { sku: sku })
+    : state.mapReplacing ? t("Replace with {sku}", { sku: sku })
     : t("Save as {sku}", { sku: sku });
 }
 
@@ -775,7 +777,11 @@ const ACTIONS = {
   },
   skipCancel: function (btn, bridge) { bridge.cancelSkip(); },
   mapPick: function (btn) { pickMapLine(btn.dataset.sku); },
-  mapSave: function (btn, bridge) { if (state.mapSku) bridge.saveBarcode(state.mapSku); },
+  mapSave: function (btn, bridge) {
+    // The second half of a double-click must not answer a question just asked.
+    if (state.mapReplacing && Date.now() - state.mapAskedAt < 500) return;
+    if (state.mapSku) bridge.saveBarcode(state.mapSku, state.mapReplacing);
+  },
   mapOther: function (btn, bridge) { bridge.otherSku(); },
   mapCancel: function (btn, bridge) { bridge.cancelBarcode(); },
 };

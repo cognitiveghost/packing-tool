@@ -409,7 +409,7 @@ class PackerBridge(PageBridge):
     menuToggled = Signal(bool)
     closeMenus = Signal()  # JS-facing: Esc, pressed where the page cannot hear it
     openOrderRequested = Signal(str)
-    barcodeSaveRequested = Signal(str)  # the picked SKU
+    barcodeSaveRequested = Signal(str, str)  # picked SKU, SKU to replace
     barcodeElsewhereRequested = Signal()
     barcodeCancelled = Signal()
     reopenOrderRequested = Signal(str)
@@ -516,7 +516,7 @@ class PackerBridge(PageBridge):
         return self._mapping
 
     # The open Map barcode dialog: {"barcode", "order", "client", "lines":
-    # [{"sku", "product", "packed", "required"}], "problem", "replace"}; {} when
+    # [{"sku", "product", "packed", "required"}], "problem", "replacing"}; {} when
     # closed.
     mapping = Property("QVariantMap", _get_mapping, notify=mappingChanged)
 
@@ -623,9 +623,9 @@ class PackerBridge(PageBridge):
     def cancelSkip(self) -> None:
         self.skipCancelled.emit()
 
-    @Slot(str)
-    def saveBarcode(self, sku) -> None:
-        self.barcodeSaveRequested.emit(str(sku))
+    @Slot(str, str)
+    def saveBarcode(self, sku, replacing) -> None:
+        self.barcodeSaveRequested.emit(str(sku), str(replacing))
 
     @Slot()
     def otherSku(self) -> None:

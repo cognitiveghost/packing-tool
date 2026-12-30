@@ -235,7 +235,7 @@ def main(argv: list[str]) -> int:
         settle()
         js("document.querySelector(\".map-line[data-sku='CLN-200']\").click()")
         shoot("7e-{theme}-close-map")
-        widget.show_barcode_problem("This barcode already maps to TNR-150.", replace=True)
+        widget.show_barcode_problem("This barcode already maps to TNR-150.", replacing="TNR-150")
         shoot("7f-{theme}-close-map-clash")
         widget.close_barcode_dialog()
         js("document.querySelector('#near-side [data-action=viewMenu]').click()")

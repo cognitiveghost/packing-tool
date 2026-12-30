@@ -38,27 +38,37 @@ def test_saving_maps_the_barcode_and_replays_the_scan(packing, replayed):  # noq
     _widget, bridge = _ask(packing)
     sku = bridge.mapping["lines"][0]["sku"]
     replayed.clear()
-    bridge.saveBarcode("NOT-ON-THIS-ORDER")  # never offered, never saved
+    bridge.saveBarcode("NOT-ON-THIS-ORDER", "")  # never offered, never saved
     assert UNKNOWN not in saved(packing)
 
-    bridge.saveBarcode(sku)
+    bridge.saveBarcode(sku, "")
     assert saved(packing)[UNKNOWN] == sku
     assert bridge.mapping == {}
     assert replayed == [UNKNOWN]
     assert UNKNOWN not in packing.logic.unknown_scans
 
 
-def test_a_barcode_another_pc_mapped_since_needs_a_second_press(packing):  # noqa: F811
+def test_replace_drops_only_the_mapping_the_window_showed(packing):  # noqa: F811
     _widget, bridge = _ask(packing)
     sku = bridge.mapping["lines"][0]["sku"]
-    packing.profile_manager.update_sku_mapping(packing.current_client_id, {UNKNOWN: "OTHER-SKU"})
 
-    bridge.saveBarcode(sku)
+    def other_pc(value):
+        packing.profile_manager.update_sku_mapping(packing.current_client_id, {UNKNOWN: value})
+
+    other_pc("OTHER-SKU")
+    bridge.saveBarcode(sku, "")
     assert bridge.mapping["problem"] == "This barcode already maps to OTHER-SKU."
-    assert bridge.mapping["replace"] is True
+    assert bridge.mapping["replacing"] == "OTHER-SKU"
+
+    bridge.saveBarcode(sku, "")  # a double-click: that button never said Replace
     assert saved(packing)[UNKNOWN] == "OTHER-SKU"
 
-    bridge.saveBarcode(sku)
+    other_pc("THIRD-SKU")  # changed again while the window showed OTHER-SKU
+    bridge.saveBarcode(sku, "OTHER-SKU")
+    assert saved(packing)[UNKNOWN] == "THIRD-SKU"
+    assert bridge.mapping["replacing"] == "THIRD-SKU"
+
+    bridge.saveBarcode(sku, "THIRD-SKU")
     assert saved(packing)[UNKNOWN] == sku and bridge.mapping == {}
 
 
@@ -69,10 +79,10 @@ def test_a_failed_save_keeps_the_window_open(packing, monkeypatch):  # noqa: F81
     def fail(*args, **kwargs):
         raise ProfileManagerError("share gone")
 
-    monkeypatch.setattr(packing.profile_manager, "update_sku_mapping", fail)
-    bridge.saveBarcode(sku)
+    monkeypatch.setattr(packing.profile_manager, "change_sku_mapping", fail)
+    bridge.saveBarcode(sku, "")
     assert bridge.mapping["problem"].startswith("Not saved. Try again.")
-    assert bridge.mapping["replace"] is False
+    assert bridge.mapping["replacing"] == ""
     assert not widget.scanner_input.isEnabled()
 
 
@@ -93,14 +103,14 @@ def test_a_new_order_or_a_takeover_drops_it(qtbot):
 def test_the_page_draws_the_window_and_saves_the_picked_line(page, qtbot):  # noqa: F811
     view, bridge = page
     picked, other = [], []
-    bridge.barcodeSaveRequested.connect(picked.append)
+    bridge.barcodeSaveRequested.connect(lambda sku, old: picked.append((sku, old)))
     bridge.barcodeElsewhereRequested.connect(lambda: other.append(1))
     bridge.set_items([_row()])
     lines = [
         {"sku": f"SKU-{n}", "product": "Cream", "packed": 0, "required": 2} for n in range(14)
     ]
     payload = {"barcode": "4006381333931", "order": "#1001", "client": "Acme",
-               "lines": lines, "problem": "", "replace": False}
+               "lines": lines, "problem": "", "replacing": ""}
     bridge.set_mapping(payload)
 
     def text(element):
@@ -119,12 +129,16 @@ def test_the_page_draws_the_window_and_saves_the_picked_line(page, qtbot):  # no
     click(".map-line[data-sku='SKU-3']")
     _until_js(qtbot, view, "document.getElementById('map-save').textContent === 'Save as SKU-3'")
     click("#map-save")
-    qtbot.waitUntil(lambda: picked == ["SKU-3"], timeout=5000)
+    qtbot.waitUntil(lambda: picked == [("SKU-3", "")], timeout=5000)
 
     # A refused save keeps the pick.
-    bridge.set_mapping({**payload, "problem": "This barcode already maps to X.", "replace": True})
+    bridge.set_mapping({**payload, "problem": "This barcode already maps to X.", "replacing": "X"})
     _until_js(qtbot, view, "document.getElementById('map-save').textContent === 'Replace with SKU-3'")
     assert text("map-problem") == "This barcode already maps to X."
+
+    qtbot.wait(600)  # past the double-click guard
+    click("#map-save")
+    qtbot.waitUntil(lambda: picked[-1] == ("SKU-3", "X"), timeout=5000)
 
     click(".map-other")
     qtbot.waitUntil(lambda: other == [1], timeout=5000)

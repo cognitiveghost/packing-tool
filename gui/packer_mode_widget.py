@@ -119,7 +119,7 @@ class PackerModeWidget(QWidget):
     reopen_requested = Signal()  # beside "already packed"
     map_barcode_requested = Signal(str)  # raw barcode from an unmatched scan
     map_elsewhere_requested = Signal(str)  # barcode: "Another SKU…" in its dialog
-    barcode_mapping_picked = Signal(str, str, bool)  # barcode, SKU, replace
+    barcode_mapping_picked = Signal(str, str, str)  # barcode, SKU, SKU to replace
     manual_confirm_requested = Signal(str, int)  # (SKU, row) confirmed by hand, not scanned
     view_changed = Signal(str)  # the packer picked a distance view
     close_view_changed = Signal(bool)  # the packer picked, or left, Close-up
@@ -685,21 +685,21 @@ class PackerModeWidget(QWidget):
             "client": client,
             "lines": list(lines.values()),
             "problem": "",
-            "replace": False,
+            "replacing": "",
         }
         self.bridge.set_mapping(self._mapping)
         self._sync_scanner()
         return True
 
-    def show_barcode_problem(self, text: str, *, replace: bool = False):
+    def show_barcode_problem(self, text: str, *, replacing: str = ""):
         """The save was refused or failed: say why in the dialog, which stays.
 
-        `replace` turns the save button into Replace: the barcode already maps
-        to another SKU, and pressing it again means it.
+        `replacing` is the SKU the barcode already maps to: it turns the save
+        button into Replace, and pressing that means this SKU may be dropped.
         """
         if not self._mapping:
             return
-        self._mapping = {**self._mapping, "problem": text, "replace": replace}
+        self._mapping = {**self._mapping, "problem": text, "replacing": replacing}
         self.bridge.set_mapping(self._mapping)
 
     def close_barcode_dialog(self):
@@ -709,10 +709,12 @@ class PackerModeWidget(QWidget):
         self._drop_dialogs()
         self._sync_scanner()
 
-    def _on_barcode_save(self, sku: str):
+    def _on_barcode_save(self, sku: str, replacing: str):
+        # `replacing` comes from the button that was pressed, not from here:
+        # a second press made before the page showed the clash agrees to nothing.
         if any(line["sku"] == sku for line in self._mapping.get("lines", [])):
             self.barcode_mapping_picked.emit(
-                self._mapping["barcode"], sku, self._mapping["replace"]
+                self._mapping["barcode"], sku, replacing
             )
 
     def _on_barcode_elsewhere(self):
