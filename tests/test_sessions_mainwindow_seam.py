@@ -8,6 +8,7 @@ import pytest
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import QMessageBox
 
+from gui import messages
 from gui.main_window import PAGE_BROWSER, PAGE_PACKING
 from packing_tool.session_lock_manager import SessionLockManager
 
@@ -67,6 +68,9 @@ def no_boxes(monkeypatch):
     for kind in ("information", "warning", "critical", "question"):
         monkeypatch.setattr(
             QMessageBox, kind, lambda *a, _kind=kind, **k: boxes.append(_kind))
+    for name in ("notice", "ask"):
+        monkeypatch.setattr(
+            messages, name, lambda *a, _name=name, **k: boxes.append(_name))
     return boxes
 
 

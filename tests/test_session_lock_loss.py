@@ -50,7 +50,7 @@ def test_a_lost_lock_stops_writing_and_tears_down_without_ending(main_window, tm
     ended, shown = [], []
     monkeypatch.setattr(main_window, "end_session", lambda: ended.append(True))
     monkeypatch.setattr(
-        "gui.main_window.QMessageBox.critical",
+        "gui.main_window.messages.notice",
         lambda _parent, title, text: shown.append((title, text)),
     )
 
@@ -70,7 +70,7 @@ def test_an_unreachable_share_at_a_heartbeat_keeps_the_session(main_window, tmp_
     logic = LockLossLogic()
     main_window.logic = logic
     main_window.current_work_dir = str(tmp_path / "unreachable" / "DHL_Orders")
-    monkeypatch.setattr("gui.main_window.QMessageBox.critical", lambda *a: None)
+    monkeypatch.setattr("gui.main_window.messages.notice", lambda *a: None)
 
     _heartbeat(main_window)
 
@@ -103,7 +103,7 @@ def test_a_lost_lock_in_packer_mode_shows_the_panel_and_waits_for_exit(
 
     shown = []
     monkeypatch.setattr(
-        "gui.main_window.QMessageBox.critical", lambda *a: shown.append(a)
+        "gui.main_window.messages.notice", lambda *a: shown.append(a)
     )
 
     _heartbeat(main_window)
@@ -146,7 +146,7 @@ def test_a_lock_lost_while_leaving_packer_mode_is_told_in_a_message(
     main_window._leaving_packer_mode = True
     shown = []
     monkeypatch.setattr(
-        "gui.main_window.QMessageBox.critical", lambda *a: shown.append(a)
+        "gui.main_window.messages.notice", lambda *a: shown.append(a)
     )
 
     _heartbeat(main_window)

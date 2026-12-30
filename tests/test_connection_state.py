@@ -6,9 +6,9 @@ slow poll. test_path_reachable is replaced, so no test waits on a real share.
 """
 
 import pytest
-from PySide6.QtWidgets import QMessageBox
 
 import gui.main_window as mw
+from gui import messages
 from shared.components.toast import Toast
 
 
@@ -177,7 +177,7 @@ def test_a_failed_session_end_checks_the_server(
     blocker = tmp_path / "not_a_folder"
     blocker.write_text("")
     window.current_work_dir = str(blocker)  # reports/ cannot be made under a file
-    monkeypatch.setattr(QMessageBox, "critical", lambda *a, **k: None)
+    monkeypatch.setattr(messages, "notice", lambda *a: None)
     reach["ok"] = False
     window.end_session()
     qtbot.waitUntil(lambda: window._connection_state == "down", timeout=3000)

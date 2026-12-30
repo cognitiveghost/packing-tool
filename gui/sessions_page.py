@@ -15,8 +15,9 @@ from pathlib import Path
 
 import pandas as pd
 from PySide6.QtCore import QObject, QSettings, QTimer, Signal
-from PySide6.QtWidgets import QFileDialog, QMessageBox
+from PySide6.QtWidgets import QFileDialog
 
+from gui import messages
 from gui.sessions_payload import (
     EXPORT_COLUMNS,
     default_range,
@@ -452,7 +453,7 @@ class SessionsPage(QObject):
                         writer.writerows(rows)
         except Exception as error:
             logger.exception("Sessions export failed")
-            QMessageBox.critical(self._window, _("Export Failed"), str(error))
+            messages.notice(self._window, _("Export Failed"), str(error))
             return
         self._toast(
             _n(
@@ -481,7 +482,7 @@ class SessionsPage(QObject):
                 pd.DataFrame(rows).to_excel(temp_path, index=False, sheet_name="Session Details")
         except Exception as error:
             logger.exception("Session details export failed")
-            QMessageBox.critical(
+            messages.notice(
                 self._window,
                 _("Export Failed"),
                 _("Failed to export session details:\n{detail}", detail=str(error)),

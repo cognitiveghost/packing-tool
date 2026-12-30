@@ -126,20 +126,21 @@
   max-width: 340px;
   padding: 6px;
   background: var(--surface-overlay);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--kit-radius-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
   box-shadow: var(--overlay-shadow);
 }
 .pm-menu-group { padding: 8px 10px 4px; font-size: var(--type-caption-size); font-weight: 700; color: var(--text-secondary); }
-.pm-menu-line { height: 1px; margin: 6px 0; background: var(--border); }
+.pm-menu-line { height: 1px; margin: 6px 0; background: var(--border-subtle); }
 .pm-menu-item {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 40px;
+  flex: none;
+  height: 32px;
   padding: 0 10px 0 6px;
   border: 0;
-  border-radius: var(--kit-radius-card);
+  border-radius: 6px;
   background: transparent;
   color: var(--text);
   font: inherit;
@@ -148,7 +149,7 @@
 }
 .pm-menu-item::before { content: ""; width: 20px; text-align: center; }
 .pm-menu-item[aria-checked="true"]::before { content: "\2713"; }
-.pm-menu-item:hover { background: var(--surface-sunken); }
+.pm-menu-item:hover { background: var(--hover); }
 
 /* --- feedback band: a solid status fill, one large sentence -------------- */
 

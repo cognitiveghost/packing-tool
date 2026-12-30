@@ -39,6 +39,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from gui import messages
 from gui.app_bridge import (
     closed_session_failure,
     packing_payload,
@@ -52,6 +53,7 @@ from gui.components.connection_banner import ConnectionBanner
 from gui.components.sidebar import Sidebar
 from gui.packer_bridge import order_label, session_end_payload
 from gui.packer_mode_widget import PackerModeWidget
+from gui.row_menu import RowMenus
 from gui.sessions_page import SessionsPage
 from gui.sessions_payload import session_key
 from gui.setup_pages import SetupPages, save_barcode
@@ -428,7 +430,18 @@ class MainWindow(QMainWindow):
         self.session_tabs = AppPages()
         pages = self.session_tabs.bridge
         pages.endSessionRequested.connect(lambda: self.end_session())
-        pages.clearFilterRequested.connect(lambda: self.search_input.clear())
+        pages.clearFilterRequested.connect(self._clear_filter)
+        # (the list's logic, courier): "Show only <courier>" from an order's
+        # right-click menu. It belongs to one list, and a search replaces it.
+        self._courier_filter = (None, "")
+        self.row_menus = RowMenus(
+            self.session_tabs.view,
+            pages,
+            can_open=self._can_open_listed,
+            open_order=self._open_listed_order,
+            reopen_order=self._reopen_listed_order,
+            show_courier=self._show_courier,
+        )
         pages.chooseClientRequested.connect(lambda: self.client_combo.showPopup())
         pages.pageRequested.connect(self._show_named_page)
         pages.retryStartRequested.connect(lambda: self._retry_start())
@@ -708,12 +721,64 @@ class MainWindow(QMainWindow):
             self.work_list.set_filter(self._list_filter_client, text)
             return
         if text:
+            self._courier_filter = (None, "")
             self.session_tabs.bridge.show_tab("orders")
-        self.session_tabs.bridge.set_packing(
-            packing_payload(
-                self.logic.orders_data, self.logic.session_packing_state, text
-            )
+        self.session_tabs.bridge.set_packing(self._packing_payload(text))
+
+    def _packing_payload(self, text: str) -> dict:
+        owner, courier = self._courier_filter
+        return packing_payload(
+            self.logic.orders_data,
+            self.logic.session_packing_state,
+            text,
+            courier if owner is self.logic else "",
         )
+
+    def _show_courier(self, courier: str):
+        """The right-click's "Show only <courier>": the search gives way to it."""
+        if not self.logic:
+            return
+        self.search_input.clear()
+        self._courier_filter = (self.logic, courier)
+        self.session_tabs.bridge.set_packing(self._packing_payload(""))
+
+    def _clear_filter(self):
+        self._courier_filter = (None, "")
+        self.search_input.clear()
+        self._refresh_pages()  # an empty field says nothing changed
+
+    def _can_open_listed(self, number: str) -> bool:
+        """Whether an order can be opened or reopened from the list: none
+        other is open, and the list is still this PC's to write."""
+        logic = self.logic
+        return bool(
+            logic
+            and logic.current_order_number in (None, number)
+            and not logic.writing_stopped
+            and number in logic.orders_data
+        )
+
+    def _open_listed_order(self, number: str):
+        """"Open in packing": Packer Mode, and the same path as scanning the number."""
+        if not self._can_open_listed(number):
+            return
+        self.switch_to_packer_mode()
+        # Now, not after the switch: a finished session's panel would wipe it.
+        self.packer_mode_widget.resume_after_complete()
+        self._on_open_waiting_order(number)
+
+    def _reopen_listed_order(self, number: str):
+        if not self._can_open_listed(number):
+            return
+        outcome = self._on_reopen_waiting_order(number)
+        if outcome is None:  # declined
+            return
+        # Said here too: the scan page's own line is out of sight.
+        done, message = outcome
+        if done:
+            self._toast(message)
+        else:
+            messages.notice(self, _("Reopen order"), message)
 
     def _refuse_switch(self) -> None:
         """One list at a time: the open one has to be ended first."""
@@ -764,7 +829,7 @@ class MainWindow(QMainWindow):
             return
 
         state = logic.session_packing_state
-        packing = packing_payload(logic.orders_data, state, self.search_input.text())
+        packing = self._packing_payload(self.search_input.text())
         products = products_payload(getattr(logic, "processed_df", None), state)
         complete = packing["totals"]["complete"]
         bridge.set_session(
@@ -988,10 +1053,8 @@ class MainWindow(QMainWindow):
 
         except Exception as e:
             logger.exception("Error loading clients")
-            QMessageBox.warning(
-                self,
-                _("Error"),
-                _("Failed to load clients:\n\n{detail}", detail=str(e)),
+            messages.notice(
+                self, _("Error"), _("Failed to load clients:\n\n{detail}", detail=str(e))
             )
 
         finally:
@@ -1256,7 +1319,7 @@ class MainWindow(QMainWindow):
                 self._leave_setup()
             return
         self._teardown_session()
-        QMessageBox.critical(
+        messages.notice(
             self,
             _("This list is open on another PC"),
             _(
@@ -1383,7 +1446,7 @@ class MainWindow(QMainWindow):
             event.ignore()
             return
         if self.logic and self.logic.writing_stopped:
-            QMessageBox.warning(
+            messages.notice(
                 self,
                 _("This list is open on another PC"),
                 _("Another PC has taken this list over. The last scans here were not saved."),
@@ -2030,7 +2093,7 @@ class MainWindow(QMainWindow):
 
         except Exception as e:
             # Neutral title: this can fire after the report was already saved.
-            QMessageBox.critical(
+            messages.notice(
                 self,
                 _("Session end failed"),
                 _("Could not finish ending the session:\n\n{detail}", detail=str(e)),
@@ -2060,21 +2123,21 @@ class MainWindow(QMainWindow):
 
     def _ask_stats_retry(self) -> bool:
         """The statistics would not save at End session: try again, or end without."""
-        box = QMessageBox(
-            QMessageBox.Warning,
-            _("Statistics not saved"),
-            _(
+        choice = messages.ask(
+            self,
+            title=_("Statistics not saved"),
+            body=_(
                 "This session's statistics could not be saved. Close any program that "
                 "has a statistics file open, check the server connection, then try again."
             ),
-            parent=self,
+            choices=[
+                messages.Choice("skip", _("End without statistics"), "danger", left=True),
+                messages.Choice("retry", _("Try again"), "primary"),
+            ],
+            default="retry",
+            escape="retry",
         )
-        retry = box.addButton(_("Try again"), QMessageBox.AcceptRole)
-        skip = box.addButton(_("End without statistics"), QMessageBox.DestructiveRole)
-        box.setDefaultButton(retry)
-        box.setEscapeButton(retry)
-        box.exec()
-        return box.clickedButton() is not skip
+        return choice != "skip"
 
     def _wait_for_state_write(self, logic) -> bool:
         """Wait for the pending state write off the UI thread. True: all on disk."""
@@ -2082,22 +2145,18 @@ class MainWindow(QMainWindow):
 
     def _ask_unsaved(self) -> str:
         """The packer's choice when the state will not save: retry, leave or stay."""
-        box = QMessageBox(
-            QMessageBox.Warning,
-            _("Progress not saved"),
-            _("The last scans are not saved to the server."),
-            parent=self,
+        return messages.ask(
+            self,
+            title=_("Progress not saved"),
+            body=_("The last scans are not on the server yet. If you leave now, they are lost."),
+            choices=[
+                messages.Choice("leave", _("Leave without saving"), "danger", left=True),
+                messages.Choice("stay", _("Stay here")),
+                messages.Choice("retry", _("Try again"), "primary"),
+            ],
+            default="retry",
+            escape="stay",
         )
-        retry = box.addButton(_("Try again"), QMessageBox.AcceptRole)
-        leave = box.addButton(_("Leave without saving"), QMessageBox.DestructiveRole)
-        stay = box.addButton(_("Cancel"), QMessageBox.RejectRole)
-        box.setDefaultButton(retry)
-        box.setEscapeButton(stay)
-        box.exec()
-        clicked = box.clickedButton()
-        if clicked is retry:
-            return "retry"
-        return "leave" if clicked is leave else "stay"
 
     def _ask_end(self, body: str) -> bool:
         """The end-of-session check. Back to packing is the default, so a scan
@@ -2129,7 +2188,7 @@ class MainWindow(QMainWindow):
             return
         if not self._wait_for_state_write(logic):
             if not accepted:
-                QMessageBox.warning(
+                messages.notice(
                     self,
                     _("Progress not saved"),
                     _(
@@ -2700,9 +2759,10 @@ class MainWindow(QMainWindow):
     def _on_reopen_waiting_order(self, order: str):
         """Reopen under "Last packed". The band's Reopen keeps its own order."""
         previous, self._reopen_candidate = self._reopen_candidate, order
-        self._on_reopen_order()
+        outcome = self._on_reopen_order()
         if self._reopen_candidate == order:  # declined or failed
             self._reopen_candidate = previous
+        return outcome
 
     def _on_reopen_order(self):
         """The Reopen button beside "already packed"."""
@@ -2723,10 +2783,9 @@ class MainWindow(QMainWindow):
         if self.logic is not logic or logic.writing_stopped:  # taken over while we waited
             return
         if not removed or not logic.reopen_order(number):
-            self.packer_mode_widget.show_notification(
-                _("Order {order} was not reopened. The server did not answer.", order=label),
-                "status_danger",
-            )
+            message = _("Order {order} was not reopened. The server did not answer.", order=label)
+            self.packer_mode_widget.show_notification(message, "status_danger")
+            outcome = (False, message)
         else:
             self._reopen_candidate = None
             self.packer_mode_widget.remove_order_from_history(number)
@@ -2735,10 +2794,11 @@ class MainWindow(QMainWindow):
             )
             self._refresh_pages()
             self._publish_progress()
-            self.packer_mode_widget.show_notification(
-                _("Order {order} reopened. Scan it to pack it again.", order=label), "status_info"
-            )
+            message = _("Order {order} reopened. Scan it to pack it again.", order=label)
+            self.packer_mode_widget.show_notification(message, "status_info")
+            outcome = (True, message)
         self.packer_mode_widget.set_focus_to_scanner()
+        return outcome
 
     def _publish_progress(self):
         """Hand the session's packed and skipped orders to the publisher."""

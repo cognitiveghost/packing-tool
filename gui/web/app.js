@@ -300,10 +300,13 @@ function renderPacking() {
   els.completeText.textContent = t("{done} of {total} orders packed.", {done: num(done), total: num(orders)});
 
   const hits = packing.hits || 0;
-  show(els.filterLine, !!query && hits > 0);
-  els.filterQuery.textContent = query;
-  slotted(els.filterText, t("{hits} of {total} orders contain {query}", {hits: num(hits), total: num(orders)}),
-    els.filterQuery);
+  const courier = packing.courier || "";
+  const counts = {hits: num(hits), total: num(orders)};
+  show(els.filterLine, !!courier || (!!query && hits > 0));
+  els.filterQuery.textContent = courier || query;
+  slotted(els.filterText, courier
+    ? t("{hits} of {total} orders go with {query}", counts)
+    : t("{hits} of {total} orders contain {query}", counts), els.filterQuery);
   show(els.noMatch, !!query && hits === 0);
   els.noMatchQuery.textContent = query;
   slotted(els.noMatchText, t("Nothing in this packing list contains “{query}”."), els.noMatchQuery);
@@ -670,6 +673,24 @@ function onDoubleClick(event) {
   if (row && row.enabled && row.action) view.bridge.sessionAction(row.key);
 }
 
+// A right-click on a row asks Python for its menu (gui/row_menu.py). Anywhere
+// else the view keeps its own menu for selected text and text fields.
+function onContextMenu(event) {
+  const node = event.target.closest(".app-order[data-order], [data-work], [data-session]");
+  if (!node) return;
+  event.preventDefault();
+  let x = event.clientX;
+  let y = event.clientY;
+  if (!x && !y) {  // the Menu key has no pointer
+    const box = node.getBoundingClientRect();
+    x = box.left + 24;
+    y = box.bottom;
+  }
+  const data = node.dataset;
+  const kind = data.order !== undefined ? "order" : data.work !== undefined ? "work" : "session";
+  view.bridge.rowMenu(kind, data.order ?? data.work ?? data.session, Math.round(x), Math.round(y));
+}
+
 // These reach the page only while it has the focus, which a click gives it.
 function onKey(event) {
   const bridge = view.bridge;
@@ -681,6 +702,11 @@ function onKey(event) {
     else if (page === "sessions" && view.sel) { view.sel = null; renderPane(); }
     else return;
     event.preventDefault();
+  } else if (event.code === "KeyC" && event.ctrlKey && page === "packing"
+      && document.activeElement.dataset.order !== undefined && !String(window.getSelection())) {
+    // The code, not the letter: a Bulgarian layout types another one.
+    event.preventDefault();
+    bridge.copyText(document.activeElement.dataset.order);
   } else if (event.key === "F5" && !els.work.hidden) {
     event.preventDefault();
     bridge.refreshWork();
@@ -1113,6 +1139,7 @@ new QWebChannel(qt.webChannelTransport, function (channel) {
   els.sFrom.addEventListener("change", dated);
   els.sTo.addEventListener("change", dated);
   els.root.addEventListener("dblclick", onDoubleClick);
+  els.root.addEventListener("contextmenu", onContextMenu);
   document.addEventListener("keydown", onKey);
   els.root.addEventListener("click", onClick);
 

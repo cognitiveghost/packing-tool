@@ -3,8 +3,9 @@
 import json
 
 from PySide6.QtGui import QKeySequence, QShortcut
-from PySide6.QtWidgets import QMessageBox, QTabWidget, QTreeWidget
+from PySide6.QtWidgets import QTabWidget, QTreeWidget
 
+from gui import messages
 from gui.app_bridge import session_payload
 from gui.main_window import PAGE_BROWSER, PAGE_PACKING
 from shared.components.toast import Toast
@@ -142,7 +143,7 @@ def test_a_failed_start_is_shown_in_the_page_and_not_in_a_message_box(
     main_window, session_factory, monkeypatch
 ):
     boxes = []
-    monkeypatch.setattr(QMessageBox, "critical", lambda *a, **k: boxes.append(a))
+    monkeypatch.setattr(messages, "notice", lambda *a, **k: boxes.append(a))
     session_dir, work_dir, list_path = _broken_list(session_factory)
     seen = []
     bridge = _bridge(main_window)

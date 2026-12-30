@@ -147,6 +147,7 @@ Two warnings look alike, but they mean different things.
 The top of the **Packing** page shows the list's name and how much is left, for example **82 orders left** of 120, the items packed and any skipped orders. Two tabs on the right switch what is below:
 
 - **Orders** lists every order. Typing in **Filter orders** in the top bar (Ctrl+K) always shows this tab. The client and the list's name are at the top left. While a list is open, picking another client or list only tells you to end this one first.
+- Right-click an order to open it in packing (or **Reopen order** when it is packed), to see only its courier's orders (**Clear filter** brings the rest back), or to copy its number (Ctrl+C on a selected order does the same). A row in **To pack** and in **Sessions** has a right-click menu too.
 - **Products** shows **By courier** (how many orders are done for each courier) and **SKU summary** (each SKU with its **Total qty**, **Packed qty** and **Left**). The **Status** column says **Pending**, **Partial** or **Packed**.
 
 ![The Products tab of an open list, with the couriers and the SKU summary](img/en/products.png)

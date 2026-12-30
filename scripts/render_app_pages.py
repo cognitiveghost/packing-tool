@@ -2,6 +2,9 @@
 
     .venv/bin/python scripts/render_app_pages.py [output dir] [--size WIDTHxHEIGHT]
 
+Also the right-click menu on an order (menu-order) and a message (message),
+each drawn over the window as the screen would show it.
+
 Writes <frame>-<theme>.png at the size given (1366x768 by default), by default
 into docs/design/ui-refresh/renders/final/<size>/. It builds a MainWindow against a throwaway
 server with a synthetic 120-order list, and its own QSettings, so it touches
@@ -24,7 +27,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from PySide6.QtCore import QSettings
+from PySide6.QtCore import QPoint, QSettings
+from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import QApplication
 from render_args import parse_args
 
@@ -113,6 +117,7 @@ def main(argv: list[str]) -> int:
         os.environ.pop("FULFILLMENT_SERVER_PATH", None)
 
         app = QApplication.instance() or QApplication(sys.argv[:1])
+        from gui import messages
         from gui.app_bridge import session_payload, start_failure
         from gui.main_window import PAGE_PACKING, MainWindow
         from gui.theme import apply_theme, load_saved_theme
@@ -189,6 +194,25 @@ def main(argv: list[str]) -> int:
                     raise OSError(f"could not write {target}")
                 print(target)
 
+        def shoot_over(name: str, make, place) -> None:
+            """A popup or a dialog is its own window: draw it onto a grab of ours."""
+            for theme in ("light", "dark"):
+                apply_theme(app, theme)
+                settle()
+                over = make()
+                over.show()
+                for _ in range(10):
+                    app.processEvents()
+                frame = window.grab()
+                painter = QPainter(frame)
+                painter.drawPixmap(place(over), over.grab())
+                painter.end()
+                over.close()
+                target = out / f"{name}-{theme}.png"
+                if not frame.save(str(target)):
+                    raise OSError(f"could not write {target}")
+                print(target)
+
         def open_session(complete: bool = False) -> PackerLogic:
             logic = PackerLogic(
                 client_id="ACME", profile_manager=window.profile_manager,
@@ -252,6 +276,29 @@ def main(argv: list[str]) -> int:
         logic = open_session()
         shoot("3d")
         shoot("5a")
+        shoot_over(
+            "menu-order",
+            lambda: window.row_menus.build("order", list(logic.orders_data)[44]),
+            lambda _menu: QPoint(width * 2 // 5, height // 2),
+        )
+        shoot_over(
+            "message",
+            lambda: messages.MessageDialog(
+                window,
+                title=i18n._("Progress not saved"),
+                body=i18n._(
+                    "The last scans are not on the server yet. If you leave now, they are lost."
+                ),
+                choices=[
+                    messages.Choice("leave", i18n._("Leave without saving"), "danger", left=True),
+                    messages.Choice("stay", i18n._("Stay here")),
+                    messages.Choice("retry", i18n._("Try again"), "primary"),
+                ],
+                default="retry",
+                escape="stay",
+            ),
+            lambda box: QPoint((width - box.width()) // 2, (height - box.height()) // 2),
+        )
         window.search_input.setText("LST-07")
         shoot("3e")
         window.search_input.setText("99999")
