@@ -539,6 +539,12 @@ class MainWindow(QMainWindow):
         self.packer_mode_widget.extra_removed.connect(self._on_extra_removed)
         self.packer_mode_widget.end_session_requested.connect(self.end_session)
         self.packer_mode_widget.view_changed.connect(self._on_view_changed)
+        self.packer_mode_widget.close_view_changed.connect(
+            lambda near: self._shell_settings.setValue("packer/close_view", near)
+        )
+        self.packer_mode_widget.set_close_view(
+            self._shell_settings.value("packer/close_view", False, type=bool)
+        )
         self._apply_view()
         self.packer_mode_widget.map_barcode_requested.connect(
             self._on_map_barcode_from_packer
@@ -2157,6 +2163,7 @@ class MainWindow(QMainWindow):
         self.packer_mode_widget.set_item_counts(self.logic.session_item_counts)
         self.packer_mode_widget.set_collisions(self.logic.order_collisions())
         self.packer_mode_widget.set_waiting_source(self.logic.waiting_overview)
+        self.packer_mode_widget.set_queue_source(self.logic.queue_overview)
 
     def switch_to_packer_mode(self):
         """Enter Packer Mode once the app document has painted itself empty.
@@ -2330,6 +2337,7 @@ class MainWindow(QMainWindow):
                     "status_info",
                 )
             elif status == "ORDER_BARCODE":
+                self.packer_mode_widget.log_scan(text, _("other order"))
                 self.packer_mode_widget.show_notification(
                     _(
                         "{scan} is an order. Finish or skip {order} first.",
@@ -2363,6 +2371,10 @@ class MainWindow(QMainWindow):
                 self.flash_border("green")
                 _beep(1200, 80)
             elif status == "SKU_NOT_FOUND":
+                self.packer_mode_widget.log_scan(
+                    text,
+                    _("not in order") if self.logic.on_the_list(text) else _("unknown"),
+                )
                 self.packer_mode_widget.show_notification(
                     _("{scan} is not in this order", scan=text)
                     if self.logic.on_the_list(text)
@@ -2373,6 +2385,7 @@ class MainWindow(QMainWindow):
                 self.flash_border("red")
                 _beep(400, 350)
             elif status == "SKU_AMBIGUOUS":
+                self.packer_mode_widget.log_scan(text, _("fits two lines"))
                 self.packer_mode_widget.show_notification(
                     _(
                         "{scan} fits {skus}. Press “+1 by hand” on the right line.",
@@ -2384,6 +2397,7 @@ class MainWindow(QMainWindow):
                 self.flash_border("red")
                 _beep(400, 350)
             elif status == "SKU_EXTRA":
+                self.packer_mode_widget.log_scan(text, _("extra"))
                 self.packer_mode_widget.show_notification(
                     _("Extra item scanned — keep it or remove it"), "status_warning"
                 )
@@ -2462,6 +2476,7 @@ class MainWindow(QMainWindow):
         widget.update_session_progress(len(state["completed_orders"]), len(logic.orders_data))
         widget.set_item_counts(logic.session_item_counts)
         widget.set_collisions(logic.order_collisions())
+        widget.refresh_queue()
         self.packing_data = {**(self.packing_data or {}), "total_orders": len(logic.orders_data)}
 
         lines = []

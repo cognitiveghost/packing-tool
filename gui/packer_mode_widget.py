@@ -1,5 +1,6 @@
 import logging
 import os
+import time
 from typing import Any
 
 from PySide6.QtCore import Qt, QTimer, Signal
@@ -22,6 +23,7 @@ from gui.packer_bridge import (
     force_question,
     item_rows,
     order_label,
+    queue_payload,
     summary_lines,
     unknown_rows,
     waiting_payload,
@@ -42,6 +44,10 @@ ORDER_NUMBER_PT = 24
 # After a press of a hand confirm, the next one waits: a double click or a
 # second press on a line that moved under the pointer must not pack a unit.
 HAND_LOCK_MS = 1000
+# The close-up view, beside view_prefs.VIEWS: saved on the PC, not per worker.
+CLOSE_VIEW = "near"
+# The close-up view's "Last scans": what fits under the order's facts.
+SCAN_LOG_LENGTH = 8
 
 
 class OtherReasonDialog(QInputDialog):
@@ -113,7 +119,8 @@ class PackerModeWidget(QWidget):
     reopen_requested = Signal()  # beside "already packed"
     map_barcode_requested = Signal(str)  # raw barcode from an unmatched scan
     manual_confirm_requested = Signal(str, int)  # (SKU, row) confirmed by hand, not scanned
-    view_changed = Signal(str)  # the packer picked another view
+    view_changed = Signal(str)  # the packer picked a distance view
+    close_view_changed = Signal(bool)  # the packer picked, or left, Close-up
     open_order_requested = Signal(str)  # Open on the waiting screen
     reopen_order_requested = Signal(str)  # Reopen on the waiting screen
 
@@ -135,8 +142,13 @@ class PackerModeWidget(QWidget):
         self._raw_scan = ""
         self._feedback_code = ""  # shown in place of the raw scan, when set
         self._feedback_item = False
-        self._view = DEFAULT_VIEW
+        self._view = DEFAULT_VIEW  # the worker's distance view
+        self._near = False  # Close-up, over it
         self._worker = ""
+        self._menu_open = False
+        self._queue_source = None
+        self._scans: list[dict] = []
+        self._opened_at = 0.0
         self._selected = -1
         # What the logic counts towards closing the order: row -> required. A
         # line without a SKU or with no quantity is drawn but is not in it.
@@ -206,6 +218,7 @@ class PackerModeWidget(QWidget):
         self.bridge.undoLastRequested.connect(self._on_undo_last)
         self.bridge.confirmSelectedRequested.connect(self._on_confirm_selected)
         self.bridge.skipRequested.connect(self._on_skip_clicked)
+        self.bridge.menuToggled.connect(self._on_menu_toggled)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -369,12 +382,25 @@ class PackerModeWidget(QWidget):
         self._scanner_state.setText(_("Scanner disabled") if off else _("Ready to scan"))
         open_order = self._order_open and not self._held
         self.skip_order_button.setEnabled(open_order and not off)
-        # Esc opens the reason dialog, and closes it again.
-        self._skip_escape.setEnabled(bool(self._skip) or (open_order and not off))
+        self._sync_escape()
         self._push_rows()  # the lines' buttons follow the scanner too
         self._restyle()
         if not off:
             self.set_focus_to_scanner()
+
+    def _sync_escape(self) -> None:
+        """Esc opens the reason dialog, closes it again, and closes a menu."""
+        open_order = self._order_open and not self._held
+        self._skip_escape.setEnabled(
+            bool(self._skip)
+            or self._menu_open
+            or (open_order and self.scanner_input.isEnabled())
+        )
+
+    def _on_menu_toggled(self, is_open: bool) -> None:
+        self._menu_open = is_open
+        self._sync_escape()
+        self.set_focus_to_scanner()
 
     @property
     def taken_over(self) -> bool:
@@ -479,7 +505,9 @@ class PackerModeWidget(QWidget):
             self.force_confirm_requested.emit(question["row"])
 
     def _on_escape(self):
-        if self._skip:
+        if self._menu_open:
+            self.bridge.closeMenus.emit()
+        elif self._skip:
             self._on_skip_cancelled()
         else:
             self._on_skip_clicked()
@@ -487,16 +515,69 @@ class PackerModeWidget(QWidget):
     # ─── Views, selection and the key bar ─────────────────────────────────────
 
     def set_view(self, view: str, worker: str):
-        """Draw orders this way for this worker."""
+        """This worker's distance view. It shows unless the PC is in Close-up."""
         self._view = view if view in VIEWS else DEFAULT_VIEW
         self._worker = worker
-        self.bridge.set_view(self._view, worker)
+        self._push_view()
+
+    def set_close_view(self, near: bool):
+        """Draw orders close up: this PC's own choice, over any worker's."""
+        self._near = bool(near)
+        self._push_view()
+
+    def _push_view(self):
+        self.bridge.set_view(CLOSE_VIEW if self._near else self._view, self._worker)
+        self._push_queue()
 
     def _on_view_requested(self, view: str):
-        if view not in VIEWS or view == self._view:
+        if view == CLOSE_VIEW:
+            if not self._near:
+                self.set_close_view(True)
+                self.close_view_changed.emit(True)
+        elif view in VIEWS and (self._near or view != self._view):
+            if self._near:
+                self._near = False
+                self.close_view_changed.emit(False)
+            self.set_view(view, self._worker)
+            self.view_changed.emit(view)
+        self.set_focus_to_scanner()
+
+    # ─── The close-up view's side columns ─────────────────────────────────────
+
+    def set_queue_source(self, source):
+        """Where the order list comes from: a () -> PackerLogic.queue_overview()."""
+        self._queue_source = source
+        self._push_queue()
+
+    def refresh_queue(self):
+        """The list changed under us."""
+        self._push_queue()
+
+    def _push_queue(self):
+        """Only Close-up lists the orders: the other views never read them."""
+        if not self._near or self._queue_source is None:
+            self.bridge.set_queue({})
             return
-        self.set_view(view, self._worker)
-        self.view_changed.emit(view)
+        current = self._order_number if self._order_open else ""
+        self.bridge.set_queue(queue_payload(self._queue_source(), current))
+
+    def _push_order_info(self):
+        if not self._order_open or self._session_over:
+            self.bridge.set_order_info({})
+            return
+        self.bridge.set_order_info(
+            {"seconds": int(time.monotonic() - self._opened_at), "scans": list(self._scans)}
+        )
+
+    def log_scan(self, code: str, result: str, ok: bool = False):
+        """One line of the open order's "Last scans". Kept in memory only."""
+        if not self._order_open:
+            return
+        self._scans.insert(
+            0, {"time": time.strftime("%H:%M:%S"), "code": str(code), "result": result, "ok": ok}
+        )
+        del self._scans[SCAN_LOG_LENGTH:]
+        self._push_order_info()
 
     def _on_select_row(self, row: int):
         """A click on a line: its actions appear in the key bar."""
@@ -687,7 +768,11 @@ class PackerModeWidget(QWidget):
             else ""
         )
         self._order_number = order_number
+        self._scans = []
+        self._opened_at = time.monotonic()
         self._push_waiting()
+        self._push_order_info()
+        self._push_queue()
         self.bridge.set_banner(banner_payload(order_number, metadata))
         self._order_label.setText(order_label(order_number))
         self._push_rows()
@@ -718,6 +803,8 @@ class PackerModeWidget(QWidget):
         self._forget_units(row, -change)
         self._armed = -1
         target["packed"] = packed_count
+        if change:
+            self.log_scan(target["sku"], f"{packed_count} / {target['required']}", ok=True)
         self._rows = item_rows(
             self._items,
             [
@@ -861,6 +948,9 @@ class PackerModeWidget(QWidget):
         self._push_rows()
         self._sync_scanner()
         self._push_waiting()
+        self._scans = []
+        self._push_order_info()
+        self._push_queue()
 
     def show_session_complete(self, payload: dict[str, str]):
         """Show the session's terminal state in place of the order document.
@@ -871,6 +961,8 @@ class PackerModeWidget(QWidget):
         self._session_over = True
         self._drop_skip()
         self.bridge.set_session_end(payload)
+        self._push_order_info()
+        self._push_queue()
         self._order_label.setText(_("Session complete"))
         self._sync_scanner()
 
@@ -899,6 +991,7 @@ class PackerModeWidget(QWidget):
         self._orders_total = 0
         self._item_counts = None
         self._waiting_source = None
+        self._queue_source = None
         self._unsaved = False
         self.bridge.set_unsaved(False)
         self.bridge.set_collisions("")
@@ -1019,6 +1112,7 @@ class PackerModeWidget(QWidget):
         self._push_progress()
         if not self._order_open:  # reopened from this screen
             self._push_waiting()
+        self._push_queue()
 
     def _sku_label(self, norm_sku: str) -> str:
         """The SKU as the packing list writes it: "01-FACE-1005", not "01face1005"."""

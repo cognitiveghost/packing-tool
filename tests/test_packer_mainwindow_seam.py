@@ -56,6 +56,9 @@ class StubLogic:
     def order_collisions(self):
         return []
 
+    def queue_overview(self):
+        return {"rows": [], "last_seconds": 0}
+
     def waiting_overview(self):
         return {"left": 0, "couriers": [], "back": [], "last": None}
 

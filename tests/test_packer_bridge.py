@@ -507,7 +507,7 @@ def test_clearing_the_screen_returns_to_waiting_and_keeps_the_session(qtbot):
 
     assert widget.bridge.items == []
     assert widget.bridge.extras == []
-    assert widget.bridge.banner == {"order": "", "chips": [], "repeat": False, "notes": ""}
+    assert widget.bridge.banner == {"order": "", "chips": [], "fields": [], "repeat": False, "notes": ""}
     assert widget.bridge.feedback["text"] == "Scan an order barcode"
     assert widget.bridge.history == [{"order": "10428", "status": "complete"}]
     assert widget.bridge.progress["orders_done"] == 8
@@ -990,7 +990,7 @@ def test_each_other_view_draws_the_order_and_hides_the_table(page, qtbot, name):
     assert _eval(qtbot, view, shown % "sku-list") == "none"
     assert _eval(qtbot, view, "getComputedStyle(document.querySelector('.side')).display") == "none"
     assert "SPF-50" in _eval(qtbot, view, f"document.getElementById('{name}').textContent")
-    assert _eval(qtbot, view, "document.getElementById('viewer').textContent") == "Petya's view"
+    assert "Petya" in _eval(qtbot, view, "document.getElementById('view-menu-worker').textContent")
 
 
 def test_bench_to_box_splits_the_units(page, qtbot):

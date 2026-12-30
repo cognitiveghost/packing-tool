@@ -155,10 +155,20 @@ def banner_payload(
     box = _clean(metadata.get("order_min_box"))
     if box:
         chips.append(_("Box {box}", box=box))
-    for tag in list(metadata.get("tags") or []) + list(
-        metadata.get("internal_tags") or []
-    ):
-        chips.append(_clean(tag))
+    tags = [
+        _clean(tag)
+        for tag in list(metadata.get("tags") or []) + list(metadata.get("internal_tags") or [])
+    ]
+    tags = [tag for tag in tags if tag]
+    chips.extend(tags)
+    # The close-up view shows the same facts, each under its own label.
+    fields = [
+        (_("Courier"), _clean(metadata.get("shipping_provider"))),
+        (_("Country"), _clean(metadata.get("destination_country"))),
+        (_("Box"), box),
+        (_("Type"), _clean(metadata.get("order_type"))),
+        (_("Tags"), ", ".join(tags)),
+    ]
     # Same rule as shopify-fulfillment-tool's Repeat mark: a repeat note, but
     # not a "Cannot fulfill: ..." blocker that merely mentions the word.
     system_note = _clean(metadata.get("system_note"))
@@ -168,6 +178,7 @@ def banner_payload(
     return {
         "order": str(order_number),
         "chips": [c for c in chips if c],
+        "fields": [{"label": label, "value": value} for label, value in fields if value],
         "repeat": repeat,
         "notes": _clean(metadata.get("notes")) or fallback,
     }
@@ -290,6 +301,34 @@ def waiting_payload(overview: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def queue_payload(overview: dict[str, Any], current: str) -> dict[str, Any]:
+    """PackerLogic.queue_overview() as the close-up view lists it."""
+    seconds = int(overview.get("last_seconds") or 0)
+    return {
+        "current": str(current),
+        "lastTime": _clock(seconds) if seconds else "",
+        "rows": [
+            {
+                "order": row["order"],
+                "label": order_label(row["order"]),
+                "courier": _clean(row["courier"]),
+                "units": row["units"],
+                "state": row["state"],
+            }
+            for row in overview["rows"]
+        ],
+    }
+
+
+def _clock(seconds: int) -> str:
+    """Seconds as 1:42; over an hour as 1:02:03."""
+    hours, rest = divmod(int(seconds), 3600)
+    minutes, secs = divmod(rest, 60)
+    if hours:
+        return f"{hours}:{minutes:02d}:{secs:02d}"
+    return f"{minutes}:{secs:02d}"
+
+
 # main_window.flash_border() has always been called with a colour word. The
 # document speaks in status roles, so the translation lives here rather than in
 # a dict on MainWindow. An unknown word raises: a silently-passed-through value
@@ -341,6 +380,8 @@ class PackerBridge(PageBridge):
     skipChanged = Signal()
     takeoverChanged = Signal()
     waitingChanged = Signal()
+    queueChanged = Signal()
+    orderInfoChanged = Signal()
     # JS-facing: the scan cue (S4). The page draws it; Qt has no element left
     # on this screen to flash.
     scanFlashed = Signal(str)
@@ -364,6 +405,8 @@ class PackerBridge(PageBridge):
     questionAnswered = Signal(bool)
     skipAnswered = Signal(str, str)
     skipCancelled = Signal()
+    menuToggled = Signal(bool)
+    closeMenus = Signal()  # JS-facing: Esc, pressed where the page cannot hear it
     openOrderRequested = Signal(str)
     reopenOrderRequested = Signal(str)
 
@@ -384,6 +427,8 @@ class PackerBridge(PageBridge):
         self._skip: dict = {}
         self._takeover: dict = {}
         self._waiting: dict = {}
+        self._queue: dict = {}
+        self._order_info: dict = {}
 
     # --- out: Python -> JS -------------------------------------------------
 
@@ -474,6 +519,19 @@ class PackerBridge(PageBridge):
     # The screen between orders, waiting_payload()'s; {} while an order is open.
     waiting = Property("QVariantMap", _get_waiting, notify=waitingChanged)
 
+    def _get_queue(self) -> dict:
+        return self._queue
+
+    # The close-up view's order list, queue_payload()'s; {} in the other views.
+    queue = Property("QVariantMap", _get_queue, notify=queueChanged)
+
+    def _get_order_info(self) -> dict:
+        return self._order_info
+
+    # The close-up view's right column: {"seconds", "scans": [{time, code,
+    # result, ok}]} for the open order; {} between orders.
+    orderInfo = Property("QVariantMap", _get_order_info, notify=orderInfoChanged)
+
     # --- in: JS -> Python --------------------------------------------------
 
     @Slot(int)
@@ -495,6 +553,10 @@ class PackerBridge(PageBridge):
     @Slot(str)
     def setView(self, name) -> None:
         self.viewRequested.emit(str(name))
+
+    @Slot(bool)
+    def setMenuOpen(self, is_open) -> None:
+        self.menuToggled.emit(bool(is_open))
 
     @Slot(int)
     def selectRow(self, row) -> None:
@@ -623,6 +685,17 @@ class PackerBridge(PageBridge):
     def set_waiting(self, payload: dict) -> None:
         self._waiting = dict(payload or {})
         self.waitingChanged.emit()
+
+    def set_queue(self, payload: dict) -> None:
+        payload = dict(payload or {})
+        if payload == self._queue:
+            return
+        self._queue = payload
+        self.queueChanged.emit()
+
+    def set_order_info(self, payload: dict) -> None:
+        self._order_info = dict(payload or {})
+        self.orderInfoChanged.emit()
 
     def set_takeover(self, payload: dict) -> None:
         self._takeover = dict(payload or {})

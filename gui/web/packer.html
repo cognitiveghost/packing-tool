@@ -18,6 +18,15 @@
      scanner types into a Qt field and this view never takes the keyboard
      (ADR 0001). -->
 <div class="pm" id="pm">
+  <aside class="nq" id="queue">
+    <div class="nq-tabs" id="queue-tabs" role="tablist"></div>
+    <button type="button" class="nq-pick" id="queue-pick" data-action="tabMenu" aria-haspopup="menu" aria-expanded="false">
+      <span id="queue-pick-label"></span>
+      <svg class="glyph" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+    </button>
+    <div class="nq-rows" id="queue-rows"></div>
+  </aside>
+
   <div class="doc-main" id="doc-main">
     <div class="pm-flash" id="flash"></div>
 
@@ -42,13 +51,11 @@
         <span class="badge warning" id="banner-repeat" data-i18n hidden>Repeat</span>
       </div>
       <span class="pm-orders" id="progress-numbers"></span>
-      <span class="pm-viewer" id="viewer"></span>
-      <div class="pm-views" id="views" role="radiogroup">
-        <button type="button" class="pm-view" role="radio" data-action="view" data-view="table" data-i18n>Table</button>
-        <button type="button" class="pm-view" role="radio" data-action="view" data-view="bench" data-i18n>Bench to box</button>
-        <button type="button" class="pm-view" role="radio" data-action="view" data-view="tiles" data-i18n>Tiles</button>
-        <button type="button" class="pm-view" role="radio" data-action="view" data-view="count" data-i18n>Big count</button>
-      </div>
+      <button type="button" class="pm-view-button" data-action="viewMenu" aria-haspopup="menu" aria-expanded="false">
+          <svg class="glyph" viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/></svg>
+          <span class="pm-view-name"></span>
+          <svg class="glyph" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
     </div>
 
     <div class="feedback feedback--info" id="feedback">
@@ -57,6 +64,14 @@
       <span class="feedback__raw" id="feedback-raw-box" hidden>
         <span class="feedback__raw-code" id="feedback-raw"></span>
       </span>
+    </div>
+
+    <div class="near-note" id="near-note" hidden>
+      <svg class="glyph" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+      <span id="near-note-text"></span>
+    </div>
+    <div class="near-head" id="near-head" hidden>
+      <span data-i18n>SKU</span><span data-i18n>Product</span><span data-i18n>Packed</span><span></span>
     </div>
 
     <div class="pm-list" id="list">
@@ -130,6 +145,47 @@
     <div class="side-title" data-i18n>History</div>
     <div class="history" id="history-rows"></div>
   </aside>
+
+  <aside class="ns" id="near-side">
+    <div class="ns-top">
+      <span class="ns-orders" id="near-orders"></span>
+      <button type="button" class="pm-view-button" data-action="viewMenu" aria-haspopup="menu" aria-expanded="false">
+          <svg class="glyph" viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/></svg>
+          <span class="pm-view-name"></span>
+          <svg class="glyph" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+    </div>
+    <div class="ns-order" id="near-order" hidden>
+      <div class="ns-head"><span class="ns-number" id="near-number"></span><span class="badge warning" id="near-repeat" data-i18n hidden>Repeat</span></div>
+      <div class="ns-row"><span data-i18n>Items</span><strong id="near-units"></strong></div>
+      <div class="ns-bar"><span id="near-bar"></span></div>
+      <div id="near-fields"></div>
+      <div class="ns-row"><span data-i18n>Time on this order</span><strong class="ns-time" id="near-time"></strong></div>
+      <div class="ns-scans" id="near-scans-box">
+        <div class="ns-title" data-i18n>Last scans</div>
+        <div id="near-scans"></div>
+      </div>
+    </div>
+    <div class="ns-last" id="near-last" hidden>
+      <div class="ns-title" data-i18n>Last packed</div>
+      <div class="ns-number" id="near-last-number"></div>
+      <div class="ns-note" id="near-last-note"></div>
+      <button type="button" class="btn secondary" id="near-last-reopen" data-action="reopenPacked" data-i18n>Reopen order</button>
+    </div>
+  </aside>
+
+  <div class="pm-menu" id="view-menu" role="menu" hidden>
+    <div class="pm-menu-group" data-i18n>Sitting at the screen, saved on this PC</div>
+    <button type="button" class="pm-menu-item" role="menuitemradio" data-action="view" data-view="near" data-i18n>Close-up</button>
+    <div class="pm-menu-line"></div>
+    <div class="pm-menu-group" id="view-menu-worker"></div>
+    <button type="button" class="pm-menu-item" role="menuitemradio" data-action="view" data-view="table" data-i18n>Table</button>
+    <button type="button" class="pm-menu-item" role="menuitemradio" data-action="view" data-view="bench" data-i18n>Bench to box</button>
+    <button type="button" class="pm-menu-item" role="menuitemradio" data-action="view" data-view="tiles" data-i18n>Tiles</button>
+    <button type="button" class="pm-menu-item" role="menuitemradio" data-action="view" data-view="count" data-i18n>Big count</button>
+  </div>
+
+  <div class="pm-menu" id="tab-menu" role="menu" hidden></div>
 
   <div class="scrim" id="question" hidden>
     <section class="dialog">

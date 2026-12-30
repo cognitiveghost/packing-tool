@@ -70,7 +70,15 @@ While no order is open, the screen under the banner shows what is next:
 
 ### Choose how the order looks
 
-The four buttons above the order change only how it is drawn. Scanning and the keys work the same in all of them. The app remembers the choice for each worker.
+The view button above the order opens a list of views. A view changes only how the order is drawn. Scanning and the keys work the same in all of them.
+
+**Close-up** is for a station where you sit at the screen. It is saved on this PC, for whoever works there.
+
+- The products are in small lines, so about twice as many fit. A note for the order is a yellow line above them.
+- On the left is the list of orders: **Left**, **Skipped** and **Packed**. On a small screen these are under one button. When no order is open, click an order to open it, or a packed one to reopen it. The app asks before it reopens.
+- On the right are the order's number, courier, country, box and tags, the time on this order and the last scans.
+
+The other four views are read from a distance. The app remembers which one each worker uses.
 
 - **Table**: one line per product, with your history beside it.
 - **Bench to box**: what is still on the bench on the left, what is in the box on the right.

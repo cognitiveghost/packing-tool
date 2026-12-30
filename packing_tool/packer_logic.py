@@ -1189,6 +1189,37 @@ class PackerLogic(QObject):
             "last": last,
         }
 
+    def queue_overview(self) -> dict[str, Any]:
+        """The close-up view's list of orders. Changes nothing.
+
+        "rows" is every order of the list in its own order, each "left",
+        "skipped" or "packed"; packed ones newest first. "last_seconds" is how
+        long the newest packed order took.
+        """
+        state = self.session_packing_state
+        packed = [o for o in state.get('completed_orders', []) if o in self.orders_data]
+        done = set(packed)
+        skipped = set(state.get('skipped_orders', []))
+
+        def row(number, kind):
+            items = self.orders_data[number]['items']
+            return {
+                "order": str(number),
+                "courier": str(items[0].get('Courier', '')) if items else "",
+                "units": sum(r['required'] for r in self._fresh_order_state(items)),
+                "state": kind,
+            }
+
+        rows = [
+            row(o, "skipped" if o in skipped else "left")
+            for o in self.orders_data if o not in done
+        ]
+        rows += [row(o, "packed") for o in reversed(packed)]
+        newest = max(
+            self._on_list_metadata(), key=lambda o: str(o.get('completed_at') or ''), default={}
+        )
+        return {"rows": rows, "last_seconds": newest.get('duration_seconds') or 0}
+
     def set_worker(self, worker_id: str | None, worker_name: str | None) -> None:
         """Orders completed from now on are theirs."""
         self.worker_id, self.worker_name = worker_id, worker_name
