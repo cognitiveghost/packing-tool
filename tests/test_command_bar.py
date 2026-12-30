@@ -131,10 +131,10 @@ def test_no_counts_before_the_lists_are_read(bar):
 
 
 def test_the_list_rows_are_the_open_one_then_the_clients_others(bar):
-    bar.set_lists({"A": [_row("A|1", "Morning_wave"), _row("A|2", "DHL")]})
+    bar.set_lists({"A": [_row("A|S|Morning_wave", "Morning_wave"), _row("A|2|DHL", "DHL")]})
     bar.set_session("S", "Morning_wave")
     assert [(r.key, r.name, r.ticked) for r in bar.list_rows()] == [
-        ("", "Morning_wave", True), ("A|2", "DHL", False),
+        ("", "Morning_wave", True), ("A|2|DHL", "DHL", False),
     ]
 
 
@@ -177,3 +177,16 @@ def test_the_bar_repaints_on_a_theme_switch(bar):
         assert f"background-color: {current_tokens().surface_sunken}" in bar.styleSheet()
     finally:
         shared_theme._current = before
+
+
+def test_a_same_named_list_of_another_session_stays_in_the_drop_down(qapp):
+    bar = CommandBar()
+    bar.client_combo.addItem("Acme", "ACME")
+    bar.client_combo.setCurrentIndex(0)
+    bar.set_lists({"ACME": [
+        {"key": "ACME|s1|DHL_Orders", "list": "DHL_Orders · s1", "count": "3"},
+        {"key": "ACME|s2|DHL_Orders", "list": "DHL_Orders · s2", "count": "4"},
+    ]})
+    bar.set_session("s1", "DHL_Orders")
+    assert [row.key for row in bar.list_rows()] == ["", "ACME|s2|DHL_Orders"]
+    bar.deleteLater()

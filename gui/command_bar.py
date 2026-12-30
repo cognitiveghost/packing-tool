@@ -427,7 +427,7 @@ class CommandBar(QWidget):
         rows = [PickRow("", self._list_name, ticked=True)]
         for row in self._lists.get(client_id, ()):
             # The read behind these is from before the open list was started.
-            if row["list"].split(" · ")[0] == self._list_name:
+            if row["key"] == f"{client_id}|{self._session_id}|{self._list_name}":
                 continue
             rows.append(PickRow(row["key"], row["list"], row["count"]))
         return rows

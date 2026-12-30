@@ -3,8 +3,11 @@
 MainWindow is expensive to construct, so this module builds one and shares it.
 """
 
+from types import SimpleNamespace
+
 import pytest
-from PySide6.QtCore import QSettings
+from PySide6.QtCore import QPoint, QSettings, Qt
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QStatusBar
 
 from gui.main_window import (
@@ -292,3 +295,29 @@ def test_nothing_in_the_shell_starts_focused(window, qapp):
     window.show()
     qapp.processEvents()
     assert window.focusWidget() in (None, window)
+
+
+def test_a_click_on_the_packing_bar_leaves_the_scanner_focused(window, qapp):
+    window.show()
+    bar = window.packer_mode_widget.packer_bar
+    window.stacked_widget.setCurrentWidget(window.packer_mode_widget)
+    window.packer_mode_widget.set_focus_to_scanner()
+    qapp.processEvents()
+    scanner = window.packer_mode_widget.scanner_input
+    assert window.focusWidget() is scanner
+    for target in (bar, window.packer_mode_widget.orders_label, window.packer_mode_widget.client_label):
+        QTest.mouseClick(target, Qt.LeftButton, pos=QPoint(2, 2))
+        assert window.focusWidget() is scanner, target
+    window.stacked_widget.setCurrentWidget(window.session_widget)
+
+
+def test_opening_and_ending_a_list_forgets_the_to_pack_search(window):
+    window._show_session(None)
+    window.search_input.setText("DHL")
+    assert window.work_list._query == "DHL"
+    window.logic = SimpleNamespace(orders_data={}, session_packing_state={})
+    window._show_session("2026-12-30_1", "DHL_Orders")
+    window.logic = None
+    window._show_session(None)
+    assert window.search_input.text() == ""
+    assert window.work_list._query == ""

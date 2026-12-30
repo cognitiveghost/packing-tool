@@ -361,7 +361,8 @@ class MainWindow(QMainWindow):
         self._init_ui()
         # Nothing starts focused: the first button in the Tab order would take
         # the scanner's keys otherwise.
-        self.setFocusPolicy(Qt.StrongFocus)
+        # No click focus: a click on a bar must not take it from the scanner.
+        self.setFocusPolicy(Qt.NoFocus)
         self.setFocus()
 
         # Load available clients and restore last selected
@@ -1065,7 +1066,7 @@ class MainWindow(QMainWindow):
         if self._list_filter_client and self._list_filter_client != client_id:
             self._list_filter_client = client_id
             self.command_bar.set_filter_client(client_id)
-            self.work_list.set_filter(client_id, "")
+            self.work_list.set_filter(client_id, self.search_input.text())
 
         # Save as last selected client
         self.settings.setValue("last_client", client_id)
@@ -3010,6 +3011,8 @@ class MainWindow(QMainWindow):
         """The open list in the bar, with its session's id."""
         self.command_bar.set_lists(self.work_list.lists())
         self.command_bar.set_session(session_id, packing_list)
+        # With a list open, clearing the field reaches its orders, not To pack.
+        self.work_list.set_filter(self._list_filter_client, self.search_input.text())
 
     def open_session_browser(self):
         """Show the Sessions page.
