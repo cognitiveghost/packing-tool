@@ -3,7 +3,7 @@
 from datetime import date
 
 import pytest
-from PySide6.QtCore import QMimeData
+from PySide6.QtCore import QMimeData, Qt
 from PySide6.QtGui import QGuiApplication
 from test_app_sessions_page import _eval, _js, _settle, _until_js
 from test_app_sessions_page import entry as session_entry
@@ -239,3 +239,50 @@ def test_the_courier_line_names_the_courier(page, qtbot, main_window_with_list):
     _settle(qtbot, bridge)
     _until_js(qtbot, view, "!document.getElementById('filter-line').hidden && "
               "document.getElementById('filter-text').textContent === '2 of 2 orders go with DHL'")
+
+
+# --- a scanner and an open menu -------------------------------------------------
+
+
+def _open_menu(window, qtbot, monkeypatch):
+    opened = []
+    monkeypatch.setattr(window.row_menus, "_open_order", opened.append)
+    menu = window.row_menus.build("order", "#10429")
+    menu.popup(window.mapToGlobal(window.rect().center()))
+    menu.setActiveAction(menu.actions()[1])  # the mouse rests on "Open in packing"
+    return menu, opened
+
+
+def test_a_scan_into_an_open_menu_closes_it_and_chooses_nothing(listed, qtbot, monkeypatch):
+    menu, opened = _open_menu(listed, qtbot, monkeypatch)
+    qtbot.keyClicks(menu, "10430")
+    qtbot.keyClick(menu, Qt.Key_Return)
+    assert opened == [] and not menu.isVisible()
+
+
+def test_enter_alone_still_chooses(listed, qtbot, monkeypatch):
+    menu, opened = _open_menu(listed, qtbot, monkeypatch)
+    qtbot.keyClick(menu, Qt.Key_Return)
+    assert opened == ["#10429"]
+
+
+def test_ctrl_c_in_the_open_menu_copies_the_number(listed, qtbot, monkeypatch):
+    menu, opened = _open_menu(listed, qtbot, monkeypatch)
+    QGuiApplication.clipboard().setMimeData(QMimeData())
+    qtbot.keyClick(menu, Qt.Key_C, Qt.ControlModifier)
+    assert QGuiApplication.clipboard().text() == "#10429"
+    assert opened == [] and not menu.isVisible()
+
+
+def test_a_list_taken_over_while_the_page_paints_stays_out_of_packer_mode(listed, monkeypatch):
+    import gui.main_window as mw
+
+    held = []
+    listed.show()
+    monkeypatch.setattr(mw, "when_painted", lambda bridge, then: held.append(then))
+    listed.switch_to_packer_mode()
+    assert held
+    listed.logic = None
+    held[0]()
+    assert listed.stacked_widget.currentWidget() is listed.session_widget
+    assert listed.session_tabs.bridge.covered is False

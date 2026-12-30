@@ -54,9 +54,10 @@ def test_esc_presses_the_escape_choice(qtbot):
 
 
 def test_a_long_path_can_wrap_and_is_shown_as_text(qtbot):
-    dialog = _dialog(qtbot, "<b>C:\\very\\long")
+    dialog = _dialog(qtbot, "<b>e.g. C:\\a_very_long_folder\\report-2026.xlsx")
     assert dialog.body_label.textFormat() == Qt.PlainText
-    assert "\\\u200b" in dialog.body_label.text()
+    text = dialog.body_label.text()
+    assert "_\u200b" in text and "-\u200b" in text and "e.g. " in text
 
 
 def test_notice_has_one_close_button_and_ask_returns_the_key(monkeypatch):

@@ -763,8 +763,6 @@ class MainWindow(QMainWindow):
         if not self._can_open_listed(number):
             return
         self.switch_to_packer_mode()
-        # Now, not after the switch: a finished session's panel would wipe it.
-        self.packer_mode_widget.resume_after_complete()
         self._on_open_waiting_order(number)
 
     def _reopen_listed_order(self, number: str):
@@ -2300,11 +2298,17 @@ class MainWindow(QMainWindow):
         if self._entering_packer_mode:
             return
         pages = self.session_tabs
+        logic = self.logic
+        # Now, not after the paint: by then a list exported again may have
+        # finished the session, and its panel would be wiped.
+        self.packer_mode_widget.resume_after_complete()
 
         def enter():
             self._entering_packer_mode = False
+            if self.logic is not logic:  # taken over while the page painted
+                self._show_shell()
+                return
             self.stacked_widget.setCurrentWidget(self.packer_mode_widget)
-            self.packer_mode_widget.resume_after_complete()
             self.packer_mode_widget.resume_scanner()
             self.packer_mode_widget.set_focus_to_scanner()
 

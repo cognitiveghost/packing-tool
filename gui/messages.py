@@ -34,8 +34,9 @@ class MessageDialog(DialogFrame):
         self.choice = escape
         self._escape = escape
 
-        # A path has no spaces to wrap at, and would be cut off.
-        self.body_label = QLabel(re.sub(r"([\\/])", "\\1\u200b", body), self)
+        # A path or a file name has no spaces to wrap at, and would be cut off.
+        body = re.sub(r"\S{30,}", lambda word: re.sub(r"([\\/_.-])", "\\1\u200b", word[0]), body)
+        self.body_label = QLabel(body, self)
         self.body_label.setTextFormat(Qt.PlainText)  # error text is data
         self.body_label.setWordWrap(True)
         self.body_label.setTextInteractionFlags(Qt.TextSelectableByMouse)

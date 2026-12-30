@@ -9,6 +9,8 @@ A native QMenu, so it is the same menu as the bar's.
 Design: handover/packer-look-2026-12-30.md number 5.
 """
 
+import time
+
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QGuiApplication, QKeySequence
 from PySide6.QtWidgets import QLabel, QMenu, QWidgetAction
@@ -18,6 +20,36 @@ from shared.i18n import _
 from shared.theme import current_tokens, font_css
 
 MENU_WIDTH = 260
+# An Enter this soon after a typed character ends a scan, not a choice.
+SCAN_GAP_S = 0.3
+
+
+class RowMenu(QMenu):
+    """A menu a barcode scan cannot choose from: a scanner types and presses
+    Enter, and an open menu would take that Enter for the highlighted row."""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self._typed_at = float("-inf")
+
+    def keyPressEvent(self, event):
+        key = event.key()
+        if event.modifiers() & Qt.ControlModifier:
+            # The hint beside a row works while the menu is open.
+            typed = QKeySequence(event.keyCombination())
+            for action in self.actions():
+                if not action.shortcut().isEmpty() and action.shortcut() == typed:
+                    action.trigger()
+                    self.close()
+                    return
+        elif key in (Qt.Key_Return, Qt.Key_Enter):
+            if time.monotonic() - self._typed_at < SCAN_GAP_S:
+                self.close()
+                return
+        elif event.text().isprintable() and event.text() and key != Qt.Key_Space:
+            self._typed_at = time.monotonic()
+            return  # not to QMenu, which jumps to rows by letter
+        super().keyPressEvent(event)
 
 
 def copy_text(text: str) -> None:
@@ -50,7 +82,7 @@ class RowMenus:
         return make(key) if make else None
 
     def _menu(self, heading: str) -> QMenu:
-        menu = round_menu(QMenu(self._view))
+        menu = round_menu(RowMenu(self._view))
         menu.setAttribute(Qt.WA_DeleteOnClose)
         menu.setMinimumWidth(MENU_WIDTH)
         label = QLabel(menu)
