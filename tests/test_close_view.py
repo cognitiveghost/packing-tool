@@ -94,6 +94,7 @@ def test_the_scan_log_is_the_open_orders_newest_first(qtbot):
         widget.log_scan(str(n), "extra")
     assert len(widget.bridge.orderInfo["scans"]) == 8
 
+    widget.clear_screen()
     widget.display_order(ITEMS, STATE)
     assert widget.bridge.orderInfo["scans"] == []
     widget.clear_screen()
@@ -189,3 +190,28 @@ def test_the_view_menu_opens_and_a_press_elsewhere_closes_it(page, qtbot):  # no
     _click(view, "#view-menu [data-view='near']")
     qtbot.waitUntil(lambda: asked == ["near"], timeout=5000)
     assert _eval(qtbot, view, "document.getElementById('view-menu').hidden") is True
+
+
+def test_a_list_click_ends_the_hold_on_a_finished_order(qtbot):
+    widget = _showing(qtbot)
+    widget.display_order(ITEMS, STATE)
+    opened = []
+    widget.open_order_requested.connect(opened.append)
+    widget.bridge.openWaiting("#1002")
+    assert opened == []  # an order is open
+
+    widget.clear_screen_later(600_000)
+    widget.bridge.openWaiting("#1002")
+    assert opened == ["#1002"]
+
+
+def test_the_same_order_drawn_again_keeps_its_scans_and_a_menu_closes(qtbot):
+    widget = _showing(qtbot)
+    widget.display_order(ITEMS, STATE)
+    widget.log_scan("400", "unknown")
+    closed = []
+    widget.bridge.closeMenus.connect(lambda: closed.append(1))
+    widget.bridge.setMenuOpen(True)
+    widget.display_order(ITEMS, STATE)
+    assert closed == [1]
+    assert [s["code"] for s in widget.bridge.orderInfo["scans"]] == ["400"]

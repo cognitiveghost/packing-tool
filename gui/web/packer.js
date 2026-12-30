@@ -556,6 +556,11 @@ function queueRow(entry, current) {
 function renderQueue() {
   const q = state.bridge.queue || {};
   const rows = q.rows || [];
+  // No list (a new session, another view): the next one starts on "Left".
+  if (!q.rows) {
+    state.tab = "left";
+    state.queueRows.clear();
+  }
   const counts = { left: 0, skipped: 0, packed: 0 };
   rows.forEach(function (r) { counts[r.state] += 1; });
   els.queueTabs.replaceChildren(...TABS.map(function (tab) { return tabButton(tab, counts[tab], "nq-tab"); }));

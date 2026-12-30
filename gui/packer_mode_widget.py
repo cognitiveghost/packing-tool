@@ -402,12 +402,21 @@ class PackerModeWidget(QWidget):
         self._sync_escape()
         self.set_focus_to_scanner()
 
+    def _close_menus(self) -> None:
+        """The screen is about to change under an open menu."""
+        if self._menu_open:
+            # Set here too: a reloaded page has no menu to report closed.
+            self._menu_open = False
+            self.bridge.closeMenus.emit()
+            self._sync_escape()
+
     @property
     def taken_over(self) -> bool:
         """Another PC holds this list's lock (see show_takeover)."""
         return self._taken_over
 
     def pause_scanner(self) -> None:
+        self._close_menus()
         self._paused = True
         self._sync_scanner()
 
@@ -506,7 +515,7 @@ class PackerModeWidget(QWidget):
 
     def _on_escape(self):
         if self._menu_open:
-            self.bridge.closeMenus.emit()
+            self._close_menus()
         elif self._skip:
             self._on_skip_cancelled()
         else:
@@ -637,6 +646,7 @@ class PackerModeWidget(QWidget):
         """Open the skip reason dialog in the page. Nothing is skipped yet."""
         if not self._order_open or self._held:
             return
+        self._close_menus()
         self._skip = {"order": order_label(self._order_number), "reasons": reason_options()}
         self.bridge.set_skip(self._skip)
         self._sync_scanner()
@@ -688,6 +698,10 @@ class PackerModeWidget(QWidget):
 
     def _can_leave_waiting(self) -> bool:
         """A click on the waiting screen counts only while a scan would."""
+        # The close-up list shows while a finished order is held: a click there
+        # ends the hold, as a scan does.
+        if self._held and self.scanner_input.isEnabled():
+            self.end_hold()
         return not self._order_open and self.scanner_input.isEnabled()
 
     def _on_open_order(self, order: str):
@@ -740,6 +754,8 @@ class PackerModeWidget(QWidget):
             metadata: Order-level metadata for the banner.
             sku_map: Normalised barcode -> SKU, for the Map SKU action.
         """
+        self._close_menus()
+        was_open = self._order_number if self._order_open else None
         self._clear_timer.stop()
         self._paused = False
         self._held = False
@@ -768,8 +784,10 @@ class PackerModeWidget(QWidget):
             else ""
         )
         self._order_number = order_number
-        self._scans = []
-        self._opened_at = time.monotonic()
+        # The same order drawn again (a new export changed it) keeps its clock.
+        if order_number != was_open:
+            self._scans = []
+            self._opened_at = time.monotonic()
         self._push_waiting()
         self._push_order_info()
         self._push_queue()
