@@ -34,7 +34,7 @@
 
 **Scanner capture** — the Qt input that receives barcode-scanner keystrokes; it must hold keyboard focus whenever Packer Mode is open. It is the field in Packer Mode's command bar. A quick map is the one time the scanner types somewhere else, and ADR 0004 says how that is kept safe.
 
-**Extras** — items scanned into an order that the order does not contain; the packer keeps or removes each one.
+**Extras** — units scanned into an order beyond what it holds of that item. The order stays open until the packer answers each one: *Keep* leaves the unit in the box and records it on the order (`kept_extras`), *Remove* records nothing (the unit is taken out, or was scanned twice). A scan of an item the order does not hold is not an extra.
 
 **Manual confirm** — marking one unit of an item packed from its row, without a scan (`confirmation_method` *manual*).
 

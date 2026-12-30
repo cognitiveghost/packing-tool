@@ -177,6 +177,7 @@ _END_CHECK = (
     ("skipped", N_("Skipped orders")),
     ("manual", N_("Confirmed by hand or forced")),
     ("extra", N_("Extra items scanned")),
+    ("kept", N_("Extra items kept in the box")),
     ("unknown", N_("Orders with unknown barcodes")),
 )
 _END_CHECK_SHOWN = 8
@@ -2989,7 +2990,7 @@ class MainWindow(QMainWindow):
             self.logic.clear_current_order()
         elif status == "EXTRA_CLEARED":
             self.packer_mode_widget.show_notification(
-                _("Extra cleared — continue scanning"), "status_success"
+                _("Extra unit kept in the box — continue scanning"), "status_success"
             )
         self._report_list_check()
         self.packer_mode_widget.set_focus_to_scanner()
@@ -3036,7 +3037,6 @@ class MainWindow(QMainWindow):
             session_end_payload(
                 packed=len(state.get("completed_orders", [])),
                 total=len(self.logic.orders_data),
-                skipped=len(state.get("skipped_orders", [])),
                 items=sum(
                     order.get("items_count", 0)
                     for order in (self.logic.completed_orders_metadata or [])

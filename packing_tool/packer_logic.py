@@ -348,6 +348,7 @@ class PackerLogic(QObject):
         # Per-order counters for 1.7 metrics — reset by start_order_packing()
         self.current_order_corrections: int = 0           # cancel_item_scan() events
         self.current_order_extra_scan_count: int = 0      # SKU_EXTRA events
+        self.current_order_kept_extras: dict[str, int] = {}  # SKU -> units kept in the box
         self.current_order_unknown_scan_count: int = 0    # SKU_NOT_FOUND events
 
         # Load SKU mapping from ProfileManager
@@ -604,6 +605,8 @@ class PackerLogic(QObject):
                         }
                         if item.get('lines'):
                             metadata['lines'] = item['lines']
+                        if item.get('kept_extras'):
+                            metadata['kept_extras'] = item['kept_extras']
                         self.completed_orders_metadata.append(metadata)
 
                     logger.info(f"Restored {len(self.completed_orders_metadata)} orders with timing metadata")
@@ -680,6 +683,7 @@ class PackerLogic(QObject):
             "extra_scan_count": self.current_order_extra_scan_count,
             "unknown_scan_count": self.current_order_unknown_scan_count,
             "extras": self.current_extra_items,
+            "kept_extras": self.current_order_kept_extras,
         })
 
     def _apply_timing(self, timing: dict[str, Any] | None) -> None:
@@ -691,6 +695,7 @@ class PackerLogic(QObject):
         self.current_order_extra_scan_count = timing.get("extra_scan_count", 0)
         self.current_order_unknown_scan_count = timing.get("unknown_scan_count", 0)
         self.current_extra_items = dict(timing.get("extras", {}))
+        self.current_order_kept_extras = dict(timing.get("kept_extras", {}))
 
     def _build_state_dict(self) -> dict[str, Any]:
         """
@@ -748,6 +753,7 @@ class PackerLogic(QObject):
                         "corrections": self.current_order_corrections,
                         "extra_scan_count": self.current_order_extra_scan_count,
                         "unknown_scan_count": self.current_order_unknown_scan_count,
+                        "kept_extras": self.current_order_kept_extras,
                     }
                 } if current_is_open and self.current_order_start_time else {})
             },
@@ -1005,6 +1011,8 @@ class PackerLogic(QObject):
         }
         if time_to_first_scan is not None:
             order_metadata["time_to_first_scan_seconds"] = time_to_first_scan
+        if self.current_order_kept_extras:
+            order_metadata["kept_extras"] = dict(self.current_order_kept_extras)
 
         # Add to completed orders metadata
         self.completed_orders_metadata.append(order_metadata)
@@ -1115,7 +1123,8 @@ class PackerLogic(QObject):
         """What the packer should look at before ending the list, as order numbers.
 
         unpacked and skipped are disjoint. manual is Confirm or Force confirm;
-        extra and unknown are orders where such a scan happened.
+        extra and unknown are orders where such a scan happened; kept, where an
+        extra unit stayed in the box.
         """
         state = self.session_packing_state
         done = set(state.get('completed_orders', []))
@@ -1128,7 +1137,12 @@ class PackerLogic(QObject):
         open_orders = dict(self._parked_timing)
         if self.current_order_number in state.get('in_progress', {}):
             open_orders[self.current_order_number] = self._timing_snapshot()
+        kept = {
+            o['order_number'] for o in self._on_list_metadata() if o.get('kept_extras')
+        }
         for number, timing in open_orders.items():
+            if timing.get('kept_extras'):
+                kept.add(number)
             records[number] = (timing.get('items_scanned') or [], timing.get('extra_scan_count', 0),
                                timing.get('unknown_scan_count', 0))
         return {
@@ -1140,6 +1154,7 @@ class PackerLogic(QObject):
                        for item in items if isinstance(item, dict))
             ],
             "extra": [number for number, (_items, extra, _unknown) in records.items() if extra],
+            "kept": [number for number in records if number in kept],
             "unknown": [number for number, (_items, _extra, unknown) in records.items() if unknown],
         }
 
@@ -1820,19 +1835,18 @@ class PackerLogic(QObject):
         }, "FORCE_CONFIRMED"
 
     def _check_all_complete(self):
-        """Emit all_orders_complete if every order in the session is packed or skipped."""
+        """Emit all_orders_complete once every order is packed.
+
+        A skipped order holds the list open: the waiting screen keeps it in
+        sight with the scanner on, and the packer ends the session by hand.
+        """
         total = len(self.orders_data)
         done = len(self.session_packing_state['completed_orders'])
-        skipped = len(self.session_packing_state['skipped_orders'])
-        if total > 0 and (done + skipped) >= total:
+        if total > 0 and done >= total:
             self.all_orders_complete.emit()
 
     def _resolve_one_extra(self, normalized_sku: str) -> tuple[dict, str]:
         """Decrement one unit of an extra SKU, dropping the key at zero.
-
-        Keep and Remove differ in what the packer means, not in what the
-        session records -- nothing today stores *which* was chosen, so they
-        share this body rather than two copies of it that could drift.
 
         Returns: ({}, "ORDER_NOW_COMPLETE"), ({}, "EXTRA_CLEARED")
         or ({}, "EXTRA_PENDING")
@@ -1849,12 +1863,20 @@ class PackerLogic(QObject):
         Acknowledges one unit of an extra item as intentionally included.
 
         One unit per click, like remove_extra_item: a SKU scanned twice takes
-        two decisions, because each unit is its own decision.
+        two decisions, because each unit is its own decision. The unit stays in
+        the box, so it is written on the order (kept_extras).
         """
+        if self.current_extra_items.get(normalized_sku, 0) > 0:
+            sku = next(
+                (_raw_sku(row) for row in self.current_order_state
+                 if row['normalized_sku'] == normalized_sku),
+                normalized_sku,
+            )
+            self.current_order_kept_extras[sku] = self.current_order_kept_extras.get(sku, 0) + 1
         return self._resolve_one_extra(normalized_sku)
 
     def remove_extra_item(self, normalized_sku: str) -> tuple[dict, str]:
-        """Marks one extra item of a SKU as removed (acknowledged as a mistake)."""
+        """One extra unit is taken back out, or was scanned twice: nothing to record."""
         return self._resolve_one_extra(normalized_sku)
 
     def _maybe_complete_after_extra_resolution(self) -> tuple[dict, str]:
@@ -2417,6 +2439,7 @@ class PackerLogic(QObject):
             "corrections": meta.get('corrections', 0),
             "extra_scan_count": meta.get('extra_scans_count', 0),
             "unknown_scan_count": meta.get('unknown_scans_count', 0),
+            "kept_extras": meta.get('kept_extras', {}),
         }
         return True
 

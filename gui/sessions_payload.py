@@ -584,6 +584,9 @@ def _packed_order(order: dict, now: datetime) -> dict:
     corrections = _count(order.get("corrections"))
     extra = _count(order.get("extra_scans_count"))
     unknown = _count(order.get("unknown_scans_count"))
+    kept = order.get("kept_extras")
+    kept = kept if isinstance(kept, dict) else {}
+    kept_units = sum(_count(n) for n in kept.values())
 
     # One row per list line: its scans share `row` (older records: the SKU).
     lines: dict[Any, dict] = {}
@@ -616,6 +619,9 @@ def _packed_order(order: dict, now: datetime) -> dict:
         items.append(_note_row(
             _n("{n} extra scan · not in this order", "{n} extra scans · not in this order", extra),
             str(extra), [_flag(_("Extra"), "warning")]))
+    for sku, units in kept.items():
+        items.append({**_note_row(_("Extra unit kept in the box"), f"×{_count(units)}",
+                                  [_flag(_("Extra"), "warning")]), "sku": str(sku)})
     if unknown:
         items.append(_note_row(
             _n("{n} unknown scan · barcode not recognised",
@@ -625,6 +631,8 @@ def _packed_order(order: dict, now: datetime) -> dict:
     flags = _method_flags({scan.get("confirmation_method") for scan in scans})
     if extra:
         flags.append(_flag(_("{n} extra", n=extra), "warning"))
+    if kept_units:
+        flags.append(_flag(_("{n} kept", n=kept_units), "warning"))
     if corrections:
         flags.append(_flag(
             _n("{n} correction", "{n} corrections", corrections), "info"))
@@ -645,7 +653,7 @@ def _packed_order(order: dict, now: datetime) -> dict:
         # Worth a second look. From the record itself, not the flags' words:
         # a hand confirm and a correction are normal packing.
         "check": bool(
-            extra or unknown
+            extra or unknown or kept_units
             or any(scan.get("confirmation_method") == "force_confirmed" for scan in scans)
         ),
     }

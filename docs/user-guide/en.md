@@ -100,7 +100,7 @@ Use this only when a barcode cannot be scanned.
 **Extra** means the item is in this order, but all its units are already packed, and you scanned it again.
 
 1. A yellow panel, **Extra items scanned**, lists it.
-2. If there is one unit too many in the box, take it out and click **Remove**. Also click **Remove** if you scanned the same unit twice. Click **Keep** only if the extra unit must go in this order. Each click clears one unit.
+2. If there is one unit too many in the box, take it out and click **Remove**. Also click **Remove** if you scanned the same unit twice. Click **Keep** only if the extra unit must go in this order: it stays in the box, and the app records it on the order. Each click clears one unit.
 3. The order does not close until no extra is left.
 
 ![The Extra items panel with Keep and Remove](img/en/packer-extra.png)
@@ -127,9 +127,10 @@ The units you already packed are kept. To finish the order later, scan it again,
 
 ### 9. End the session
 
-1. When every order is packed or skipped, the screen says **Session complete**. If you can finish a skipped order now, click **Exit packing**, then **Start packing**, and scan it. Otherwise click **End session**.
+1. When every order is packed, the screen says **Session complete**. Click **End session**.
+   If only skipped orders are left, the screen says **Only skipped orders are left** and the scanner stays on. To pack one, scan it or click **Open order**. If you cannot pack them, click **End session**.
 2. To end earlier, click **Exit packing**, then **End session** at the top (Ctrl+E).
-3. If something needs a look, **Check before ending the session** lists it: orders not packed or skipped, units added by hand or forced, extra or unknown scans. Click **Back to packing** to deal with it, or **End anyway**.
+3. If something needs a look, **Check before ending the session** lists it: orders not packed or skipped, units added by hand or forced, extra or unknown scans, extra items kept in the box. Click **Back to packing** to deal with it, or **End anyway**.
 
 A list ended before every order is packed shows as **Paused**.
 
@@ -155,7 +156,7 @@ At the top of the **Packing** page are the list's name and how much is left. The
 1. Click **Sessions** in the sidebar and choose the client at the top.
 2. Filter with **All**, **Open**, **Finished** or **Abandoned sessions**, or type in **Search sessions**.
 3. The list shows the last 30 days. Click **Last 30 days** to change the dates.
-4. Double-click a finished session, or select it and click **View details**. Orders with a forced confirm, an extra scan or an unknown scan are first. Click **To check** to see only those.
+4. Double-click a finished session, or select it and click **View details**. Orders with a forced confirm, an extra scan, a kept extra unit or an unknown scan are first. A kept unit shows as **Extra unit kept in the box**. Click **To check** to see only those.
 5. **Export Excel** saves the details as a file.
 
 ![The Sessions page with a packed, a paused and a not started session](img/en/sessions.png)

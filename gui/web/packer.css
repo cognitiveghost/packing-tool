@@ -230,6 +230,7 @@
 .wait-col + .wait-col { border-left: 1px solid var(--border); }
 .wait-title { margin: 0 0 4px; font-size: var(--type-heading-size); color: var(--text-secondary); }
 #wait-back-box:not([hidden]) + #wait-last { margin-top: 24px; }
+#wait-end { margin-top: 12px; }
 .wait-row {
   display: flex;
   justify-content: space-between;

@@ -185,7 +185,7 @@ def test_the_check_lists_what_is_left_and_what_was_confirmed_by_hand(open_list):
     logic.process_sku_scan("SKU-2", "manual")
 
     assert logic.end_check() == {
-        "unpacked": [], "skipped": [], "manual": ["ORD-2"], "extra": [], "unknown": ["ORD-2"],
+        "unpacked": [], "skipped": [], "manual": ["ORD-2"], "extra": [], "kept": [], "unknown": ["ORD-2"],
     }
 
 

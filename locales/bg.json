@@ -126,8 +126,11 @@
   "Extra": "Допълнителен",
   "Extra cleared — continue scanning": "Допълнителният артикул е отстранен — продължете със сканирането",
   "Extra item scanned — keep it or remove it": "Сканиран е допълнителен артикул — запазете го или го премахнете",
+  "Extra items kept in the box": "Допълнителни артикули, оставени в кашона",
   "Extra items scanned": "Сканирани допълнителни артикули",
   "Extra scans": "Допълнителни сканирания",
+  "Extra unit kept in the box": "Допълнителна бройка, оставена в кашона",
+  "Extra unit kept in the box — continue scanning": "Допълнителната бройка остава в кашона — продължете със сканирането",
   "Failed to export session details:\n{detail}": "Данните за сесията не можаха да се експортират:\n{detail}",
   "Failed to initialize application:\n\n{detail}": "Приложението не можа да се стартира:\n\n{detail}",
   "Failed to load clients:\n\n{detail}": "Клиентите не можаха да се заредят:\n\n{detail}",
@@ -616,6 +619,7 @@
     "{n} артикул · {names}",
     "{n} артикула · {names}"
   ],
+  "{n} kept": "{n} оставени",
   "{n} list": [
     "{n} списък",
     "{n} списъка"
@@ -688,14 +692,6 @@
   "{packed} of {total} orders packed, {n} item.": [
     "{packed} от {total} поръчки опаковани, {n} артикул.",
     "{packed} от {total} поръчки опаковани, {n} артикула."
-  ],
-  "{packed} of {total} orders packed, {skipped} skipped, {n} item, in {duration}.": [
-    "{packed} от {total} поръчки опаковани, {skipped} пропуснати, {n} артикул за {duration}.",
-    "{packed} от {total} поръчки опаковани, {skipped} пропуснати, {n} артикула за {duration}."
-  ],
-  "{packed} of {total} orders packed, {skipped} skipped, {n} item.": [
-    "{packed} от {total} поръчки опаковани, {skipped} пропуснати, {n} артикул.",
-    "{packed} от {total} поръчки опаковани, {skipped} пропуснати, {n} артикула."
   ],
   "{pc} (this PC)": "{pc} (този компютър)",
   "{pc} stopped responding": "{pc} спря да отговаря",

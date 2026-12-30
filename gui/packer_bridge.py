@@ -224,37 +224,18 @@ def _duration(seconds: int) -> str:
     return _("{seconds}s", seconds=secs)
 
 
-def session_end_payload(
-    packed: int, total: int, skipped: int, items: int, seconds: int
-) -> dict[str, str]:
-    """The state panel's title and sentence when the session is over (P8).
+def session_end_payload(packed: int, total: int, items: int, seconds: int) -> dict[str, str]:
+    """The state panel's title and sentence when every order is packed (P8).
 
-    The skipped clause appears only when something was skipped, and the
-    duration only when the session's start time is known -- a sentence that
-    reports "0 skipped, in 0s" tells the packer about nothing that happened.
+    The duration clause appears only when the session's start time is known.
     Each shape is a whole sentence, so a translation can order its clauses.
     """
     fields = {
         "packed": packed,
         "total": total,
-        "skipped": skipped,
         "duration": _duration(seconds) if seconds else "",
     }
-    if skipped and seconds:
-        body = _n(
-            "{packed} of {total} orders packed, {skipped} skipped, {n} item, in {duration}.",
-            "{packed} of {total} orders packed, {skipped} skipped, {n} items, in {duration}.",
-            items,
-            **fields,
-        )
-    elif skipped:
-        body = _n(
-            "{packed} of {total} orders packed, {skipped} skipped, {n} item.",
-            "{packed} of {total} orders packed, {skipped} skipped, {n} items.",
-            items,
-            **fields,
-        )
-    elif seconds:
+    if seconds:
         body = _n(
             "{packed} of {total} orders packed, {n} item, in {duration}.",
             "{packed} of {total} orders packed, {n} items, in {duration}.",
@@ -288,6 +269,8 @@ def waiting_payload(overview: dict[str, Any]) -> dict[str, Any]:
         }
     return {
         "leftTitle": title,
+        # Nothing but skipped orders: the packer may end the session from here.
+        "canEnd": not left and bool(overview["back"]),
         "couriers": overview["couriers"],
         "back": [
             {
