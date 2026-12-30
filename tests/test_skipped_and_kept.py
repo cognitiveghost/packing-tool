@@ -36,7 +36,7 @@ def test_the_waiting_screen_offers_to_end_only_when_only_skipped_are_left():
         {"order": "ORDER-001", "started": False, "reason": None}], "last": None}
     assert waiting_payload(overview)["canEnd"] is True
     assert waiting_payload({**overview, "left": 1})["canEnd"] is False
-    assert waiting_payload({**overview, "back": []})["canEnd"] is False
+    assert waiting_payload({**overview, "back": []})["canEnd"] is True
 
 
 def _pack_with_an_extra(logic):
@@ -92,3 +92,23 @@ def test_session_details_shows_what_was_kept():
     assert any(flag["label"] == "2 kept" for flag in row["flags"])
     assert any(item["sku"] == "SKU-AAA" and item["count"] == "×2" for item in row["items"])
     assert row["check"]
+
+
+def test_minus_takes_the_kept_extra_out_before_a_packed_unit(loaded_logic):
+    loaded_logic.start_order_packing("ORDER-001")
+    for sku in ("SKU-AAA", "SKU-AAA", "SKU-AAA"):
+        loaded_logic.process_sku_scan(sku)
+    loaded_logic.confirm_keep_extra("skuaaa")
+    result, status = loaded_logic.cancel_item_scan(0)
+    assert (status, result["packed"]) == ("KEPT_TAKEN_OUT", 2)
+    assert loaded_logic.current_order_kept_extras == {}
+    assert loaded_logic.cancel_item_scan(0)[1] == "ITEM_DECREMENTED"
+
+
+def test_keep_on_a_line_taken_back_to_short_records_nothing(loaded_logic):
+    loaded_logic.start_order_packing("ORDER-001")
+    for sku in ("SKU-AAA", "SKU-AAA", "SKU-AAA"):
+        loaded_logic.process_sku_scan(sku)
+    loaded_logic.cancel_item_scan(0)
+    loaded_logic.confirm_keep_extra("skuaaa")
+    assert loaded_logic.current_order_kept_extras == {}

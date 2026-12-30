@@ -131,6 +131,7 @@
   "Extra scans": "Допълнителни сканирания",
   "Extra unit kept in the box": "Допълнителна бройка, оставена в кашона",
   "Extra unit kept in the box — continue scanning": "Допълнителната бройка остава в кашона — продължете със сканирането",
+  "Extra unit taken back out: {sku}": "Допълнителната бройка е извадена: {sku}",
   "Failed to export session details:\n{detail}": "Данните за сесията не можаха да се експортират:\n{detail}",
   "Failed to initialize application:\n\n{detail}": "Приложението не можа да се стартира:\n\n{detail}",
   "Failed to load clients:\n\n{detail}": "Клиентите не можаха да се заредят:\n\n{detail}",

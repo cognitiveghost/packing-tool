@@ -269,8 +269,8 @@ def waiting_payload(overview: dict[str, Any]) -> dict[str, Any]:
         }
     return {
         "leftTitle": title,
-        # Nothing but skipped orders: the packer may end the session from here.
-        "canEnd": not left and bool(overview["back"]),
+        # Nothing left but skipped orders, if any: the session can end from here.
+        "canEnd": not left,
         "couriers": overview["couriers"],
         "back": [
             {

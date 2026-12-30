@@ -2851,6 +2851,13 @@ class MainWindow(QMainWindow):
                 "status_info",
             )
             self.flash_border("orange")
+        elif status == "KEPT_TAKEN_OUT":
+            self.packer_mode_widget.show_notification(
+                _("Extra unit taken back out: {sku}",
+                  sku=self.packer_mode_widget.row_at(row).get("sku", "")),
+                "status_info",
+            )
+            self.flash_border("orange")
         elif status == "ITEM_ALREADY_ZERO":
             self.packer_mode_widget.show_notification(
                 _("Nothing packed on that line yet"), "status_warning"

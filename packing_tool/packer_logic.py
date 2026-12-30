@@ -1732,7 +1732,8 @@ class PackerLogic(QObject):
 
         Returns:
             Tuple of (result_dict, status_string).
-            status_string values: "ITEM_DECREMENTED", "ITEM_ALREADY_ZERO", "NO_ACTIVE_ORDER"
+            status_string values: "ITEM_DECREMENTED", "KEPT_TAKEN_OUT",
+            "ITEM_ALREADY_ZERO", "NO_ACTIVE_ORDER"
         """
         if not self.current_order_number:
             return {}, "NO_ACTIVE_ORDER"
@@ -1741,6 +1742,15 @@ class PackerLogic(QObject):
             return {}, "NO_ACTIVE_ORDER"
         if item['packed'] <= 0:
             return {"row": row, "packed": 0}, "ITEM_ALREADY_ZERO"
+        # A kept extra is the last unit that went in, so it comes out first.
+        sku = _raw_sku(item)
+        if self.current_order_kept_extras.get(sku, 0) > 0:
+            self.current_order_kept_extras[sku] -= 1
+            if not self.current_order_kept_extras[sku]:
+                del self.current_order_kept_extras[sku]
+            self.current_order_corrections += 1
+            self._save_session_state_async()
+            return {"row": row, "packed": item['packed']}, "KEPT_TAKEN_OUT"
         item['packed'] -= 1
         self.current_order_corrections += 1
 
@@ -1866,12 +1876,13 @@ class PackerLogic(QObject):
         two decisions, because each unit is its own decision. The unit stays in
         the box, so it is written on the order (kept_extras).
         """
-        if self.current_extra_items.get(normalized_sku, 0) > 0:
-            sku = next(
-                (_raw_sku(row) for row in self.current_order_state
-                 if row['normalized_sku'] == normalized_sku),
-                normalized_sku,
-            )
+        rows = [r for r in self.current_order_state if _raw_sku(r) == normalized_sku] or [
+            r for r in self.current_order_state if r['normalized_sku'] == normalized_sku
+        ]
+        # A line taken back to short since the scan: this unit is not extra.
+        full = all(r['packed'] >= r['required'] for r in rows)
+        if rows and full and self.current_extra_items.get(normalized_sku, 0) > 0:
+            sku = _raw_sku(rows[0])
             self.current_order_kept_extras[sku] = self.current_order_kept_extras.get(sku, 0) + 1
         return self._resolve_one_extra(normalized_sku)
 
@@ -2383,6 +2394,7 @@ class PackerLogic(QObject):
         for order, meta in list(reopened.items()):
             timing = self._parked_timing.get(order, {})
             if (order not in state['in_progress'] or timing.get('extras')
+                    or timing.get('kept_extras', {}) != meta.get('kept_extras', {})
                     or scanned(timing.get('items_scanned')) != scanned(meta.get('items'))):
                 continue
             del state['in_progress'][order], reopened[order]

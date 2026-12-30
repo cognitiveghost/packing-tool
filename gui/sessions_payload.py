@@ -677,6 +677,9 @@ def _open_order(number: str, entries: list, timing: Any) -> dict:
         flags.append(_flag(_("{n} extra", n=extra), "warning"))
     if unknown:
         flags.append(_flag(_("{n} unknown", n=unknown), "neutral"))
+    kept = timing.get("kept_extras")
+    if isinstance(kept, dict) and kept:
+        flags.append(_flag(_("{n} kept", n=sum(map(_count, kept.values()))), "warning"))
     lines = [line for line in entries if isinstance(line, dict)]
     packed = sum(_count(line.get("packed")) for line in lines)
     required = sum(_count(line.get("required")) for line in lines)
@@ -785,6 +788,19 @@ def detail_export_rows(details: dict | None) -> list[dict]:
                 "Quantity": item.get("quantity", 1),
                 "Scanned At": item.get("scanned_at", ""),
                 "Time from Start (s)": item.get("time_from_order_start_seconds", 0),
+            })
+        kept = order.get("kept_extras")
+        for sku, units in (kept.items() if isinstance(kept, dict) else []):
+            rows.append({
+                "Order Number": order.get("order_number", ""),
+                "Order Started": order.get("started_at", ""),
+                "Order Completed": order.get("completed_at", ""),
+                "Order Duration (s)": order.get("duration_seconds", 0),
+                "SKU": sku,
+                "Quantity": units,
+                "Scanned At": "",
+                "Time from Start (s)": "",
+                "Note": "Extra kept in the box",
             })
     return rows
 
