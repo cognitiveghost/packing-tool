@@ -124,5 +124,5 @@ def test_one_kept_unit_is_singular_in_bulgarian():
     try:
         row = _packed_order(order, datetime.now(UTC))
     finally:
-        i18n.set_language("en")
+        i18n.set_language("en", [])
     assert any(flag["label"] == "1 оставен" for flag in row["flags"])
