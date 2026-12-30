@@ -109,30 +109,93 @@ def test_with_no_page_the_document_draws_no_text(page, qtbot):
 # --- Worker selection -------------------------------------------------------------
 
 
-def test_six_workers_are_six_cards_and_the_new_card(page, qtbot):
+def focused_worker(view, qtbot):
+    return eval_js(qtbot, view, "document.activeElement.dataset.worker || ''")
+
+
+def key(view, qtbot, *keys, repeat=False):
+    """Press keys on whatever has the focus, in one go, as a scanner does."""
+    run_js(qtbot, view, "".join(
+        "document.activeElement.dispatchEvent(new KeyboardEvent('keydown', "
+        f"{{key: {json.dumps(k)}, repeat: {json.dumps(repeat)}, bubbles: true, cancelable: true}}));"
+        for k in keys
+    ))
+
+
+def test_six_workers_are_six_rows_most_recent_first(page, qtbot):
     view, _bridge = page
     show_workers(page, qtbot)
     assert shown(view, qtbot, "workers") and not shown(view, qtbot, "mapping")
-    assert count(view, qtbot, "#w-grid [data-worker]") == 6
+    assert count(view, qtbot, "#w-list [data-worker]") == 6
     assert shown(view, qtbot, "w-new") and not shown(view, qtbot, "w-form")
     assert text(view, qtbot, "w-leave") == "Quit"
     first = eval_js(qtbot, view, "document.querySelector('[data-worker]').innerText")
-    assert "Ivan" in first and "31 sessions · 2,870 orders" in first
-    assert "Last active Today, 14:06" in first
-    assert eval_js(
-        qtbot, view,
-        "getComputedStyle(document.getElementById('w-grid')).gridTemplateColumns.split(' ').length",
-    ) == 4
+    assert "Ivan" in first and "today, 14:06" in first and "orders" not in first
+    assert focused_worker(view, qtbot) == "w1"
 
 
-def test_one_worker_is_two_columns(page, qtbot):
+def test_a_number_key_picks_that_row(page, qtbot):
+    view, bridge = page
+    show_workers(page, qtbot)
+    picked = record(bridge, "workerPicked")
+    key(view, qtbot, "3")
+    qtbot.waitUntil(lambda: picked == [("w3",)], timeout=3000)
+
+
+@pytest.mark.parametrize("scan", [
+    ["4", "0", "0", "6", "Enter"],  # a barcode
+    ["3", "Enter"],                 # the shortest one
+    ["A", "B", "3"],                # a code that ends in a digit
+])
+def test_a_scan_picks_nobody(page, qtbot, scan):
+    view, bridge = page
+    show_workers(page, qtbot)
+    picked = record(bridge, "workerPicked")
+    scanned = record(bridge, "strayScanned")
+    key(view, qtbot, *scan)
+    qtbot.wait(400)
+    assert picked == []
+    assert scanned == ([("".join(scan[:-1]),)] if scan[-1] == "Enter" else [])
+
+
+def test_a_held_or_unused_number_picks_nobody(page, qtbot):
+    view, bridge = page
+    show_workers(page, qtbot)
+    picked = record(bridge, "workerPicked")
+    key(view, qtbot, "3", repeat=True)
+    qtbot.wait(300)
+    key(view, qtbot, "9")  # six workers
+    qtbot.wait(300)
+    assert picked == []
+
+
+def test_arrows_move_between_rows(page, qtbot):
     view, _bridge = page
-    show_workers(page, qtbot, SIX[1:2])
-    assert count(view, qtbot, "#w-grid [data-worker]") == 1
+    show_workers(page, qtbot)
+    key(view, qtbot, "ArrowDown", "ArrowDown", "ArrowUp")
+    assert focused_worker(view, qtbot) == "w2"
+
+
+def test_numbers_typed_into_a_new_name_pick_nobody(page, qtbot):
+    view, bridge = page
+    show_workers(page, qtbot)
+    picked = record(bridge, "workerPicked")
+    click(view, qtbot, "w-new")
+    key(view, qtbot, "2")
+    qtbot.wait(300)
+    assert picked == []
+
+
+def test_many_workers_scroll_and_keep_the_buttons_on_screen(page, qtbot):
+    view, _bridge = page
+    show_workers(page, qtbot, [worker(f"w{n}", f"Worker {n}") for n in range(30)])
     assert eval_js(
         qtbot, view,
-        "getComputedStyle(document.getElementById('w-grid')).gridTemplateColumns.split(' ').length",
-    ) == 2
+        "(function () { const l = document.getElementById('w-list');"
+        " return l.scrollHeight > l.clientHeight; })()")
+    assert eval_js(
+        qtbot, view,
+        "document.getElementById('w-leave').getBoundingClientRect().bottom <= window.innerHeight")
 
 
 def test_the_worker_page_draws_in_bulgarian(qtbot):
@@ -145,14 +208,14 @@ def test_the_worker_page_draws_in_bulgarian(qtbot):
     bridge.set_page("workers")
     settle(qtbot, bridge)
     assert eval_js(qtbot, view, "document.querySelector('.su-w-title').textContent") == (
-        "Изберете своя профил"
+        "Кой опакова?"
     )
     # Ivan's last-active line is a whole sentence in BG, placeholders filled in.
     card = eval_js(qtbot, view, "document.querySelector('[data-worker=w1]').textContent")
-    assert "Последна активност: днес, 14:06" in card
+    assert "днес, 14:06" in card
 
 
-def test_no_workers_says_so_above_the_new_card(page, qtbot):
+def test_no_workers_says_so(page, qtbot):
     view, _bridge = page
     show_workers(page, qtbot, [])
     assert shown(view, qtbot, "w-empty")
@@ -169,7 +232,7 @@ def test_the_switch_context_names_the_way_back_and_marks_the_current_card(page, 
         qtbot, view, "document.querySelector('[data-worker=\"w1\"]').innerText")
 
 
-def test_a_card_click_reaches_pick_worker(page, qtbot):
+def test_a_row_click_reaches_pick_worker(page, qtbot):
     view, bridge = page
     show_workers(page, qtbot)
     picked = record(bridge, "workerPicked")
@@ -177,7 +240,7 @@ def test_a_card_click_reaches_pick_worker(page, qtbot):
     qtbot.waitUntil(lambda: picked == [("w3",)], timeout=3000)
 
 
-def test_the_picked_card_says_opening(page, qtbot):
+def test_the_picked_row_says_opening(page, qtbot):
     view, _bridge = page
     show_workers(page, qtbot, picked_id="w2")
     assert "Opening…" in eval_js(
@@ -250,7 +313,7 @@ def test_closing_the_form_puts_the_focus_on_new_worker(page, qtbot):
     assert eval_js(qtbot, view, "document.activeElement.id") == "w-new"
 
 
-def test_a_push_keeps_focus_on_the_same_worker_card(page, qtbot):
+def test_a_push_keeps_focus_on_the_same_worker_row(page, qtbot):
     # Review focus 3: a push rebuilds every card; the focus goes back to the same worker.
     view, bridge = page
     show_workers(page, qtbot)
@@ -278,7 +341,7 @@ def test_a_failed_load_is_the_banner_with_retry_and_no_grid(page, qtbot):
     view, bridge = page
     failure = {"cause": "permission denied", "path": r"\\fs01\fulfilment\Workers"}
     show_workers(page, qtbot, [], failure=failure)
-    assert shown(view, qtbot, "w-failed") and not shown(view, qtbot, "w-grid")
+    assert shown(view, qtbot, "w-failed") and not shown(view, qtbot, "w-list")
     banner = text(view, qtbot, "w-failed")
     assert "Couldn’t load the worker list." in banner
     assert "Permission denied." in banner and r"\\fs01\fulfilment\Workers" in banner
