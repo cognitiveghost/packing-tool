@@ -45,14 +45,14 @@ def row_id(pages, barcode):
 # --- Worker selection ------------------------------------------------------------
 
 
-def test_show_workers_pushes_the_cards_and_the_page(pages, workers):
+def test_show_workers_pushes_the_rows_and_the_page(pages, workers):
     workers.create_worker("Ivan")
     workers.create_worker("Maria")
     pages.show_workers(startup=True)
     assert pages.bridge.page == "workers"
     payload = pages.bridge.workers
     assert payload["context"] == "startup" and payload["leave"] == "Quit"
-    assert sorted(card["name"] for card in payload["cards"]) == ["Ivan", "Maria"]
+    assert sorted(card["name"] for card in payload["rows"]) == ["Ivan", "Maria"]
 
 
 def test_the_switch_context_marks_the_current_worker(pages, workers):
@@ -60,7 +60,7 @@ def test_the_switch_context_marks_the_current_worker(pages, workers):
     pages.show_workers(ivan.id, "Ivan", startup=False)
     payload = pages.bridge.workers
     assert payload["leave"] == "Back to Ivan"
-    assert payload["cards"][0]["badge"] == "Current"
+    assert payload["rows"][0]["badge"] == "Current"
 
 
 def test_an_unreadable_worker_list_is_the_failed_shape_and_retry_recovers(pages, workers):
@@ -75,7 +75,7 @@ def test_an_unreadable_worker_list_is_the_failed_shape_and_retry_recovers(pages,
     workers.create_worker("Ivan")
     pages.bridge.retryWorkers()
     assert pages.bridge.workers["mode"] == "ready"
-    assert [card["name"] for card in pages.bridge.workers["cards"]] == ["Ivan"]
+    assert [card["name"] for card in pages.bridge.workers["rows"]] == ["Ivan"]
 
 
 def test_picking_a_card_marks_it_and_then_emits_the_worker(pages, workers, qtbot):
@@ -83,7 +83,7 @@ def test_picking_a_card_marks_it_and_then_emits_the_worker(pages, workers, qtbot
     pages.show_workers(startup=True)
     with qtbot.waitSignal(pages.workerChosen, timeout=3000) as caught:
         pages.bridge.pickWorker(ivan.id)
-        card = pages.bridge.workers["cards"][0]
+        card = pages.bridge.workers["rows"][0]
         assert card["badge"] == "Opening…" and card["picked"] is True
     assert caught.args == [ivan.id, "Ivan"]
 
@@ -113,7 +113,7 @@ def test_a_second_pick_while_one_is_opening_is_ignored(pages, workers, qtbot):
     [
         ("  ", "Enter a name."),
         ("Ivan!", "Use letters, numbers, spaces, dots, hyphens or apostrophes."),
-        ("ivan", "There’s already a worker called Ivan. Pick that card, or add a surname."),
+        ("ivan", "There’s already a worker called Ivan. Pick it in the list, or add a surname."),
     ],
 )
 def test_create_returns_the_sentence_and_creates_nothing(pages, workers, name, sentence):
@@ -130,7 +130,7 @@ def test_create_makes_the_worker_and_signs_them_in(pages, workers, qtbot):
     created = workers.get_all_workers()
     assert [w.name for w in created] == ["Ana Maria"]
     assert caught.args == [created[0].id, "Ana Maria"]
-    card = pages.bridge.workers["cards"][0]
+    card = pages.bridge.workers["rows"][0]
     assert card["name"] == "Ana Maria" and card["badge"] == "Opening…"
 
 
@@ -138,9 +138,9 @@ def test_a_name_another_pc_took_meanwhile_gets_the_duplicate_sentence(pages, wor
     pages.show_workers(startup=True)  # an empty list is on screen
     workers.create_worker("Ivan")  # another PC
     assert pages.bridge.createWorker("Ivan") == (
-        "There’s already a worker called Ivan. Pick that card, or add a surname."
+        "There’s already a worker called Ivan. Pick it in the list, or add a surname."
     )
-    assert [card["name"] for card in pages.bridge.workers["cards"]] == ["Ivan"]
+    assert [card["name"] for card in pages.bridge.workers["rows"]] == ["Ivan"]
 
 
 def test_a_server_error_on_create_is_said(pages, workers, monkeypatch):

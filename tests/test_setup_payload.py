@@ -1,4 +1,4 @@
-"""The setup document's pure payloads: worker cards, name rules, the mapping editor."""
+"""The setup document's pure payloads: worker rows, name rules, the mapping editor."""
 
 from datetime import UTC, datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -40,14 +40,14 @@ def ago(**delta) -> str:
 @pytest.mark.parametrize(
     "delta, expected",
     [
-        ({"hours": 6, "minutes": 26}, "Last active Today, 07:40"),
-        ({"days": 1}, "Last active Yesterday"),
-        ({"days": 2}, "Last active Monday"),
-        ({"days": 6}, "Last active Thursday"),
-        ({"days": 7}, "Last active Last week"),
-        ({"days": 13}, "Last active Last week"),
-        ({"days": 14}, "Last active 23 Sep"),
-        ({"days": 400}, "Last active 2 Sep 2025"),
+        ({"hours": 6, "minutes": 26}, "today, 07:40"),
+        ({"days": 1}, "yesterday"),
+        ({"days": 2}, "Monday"),
+        ({"days": 6}, "Thursday"),
+        ({"days": 7}, "last week"),
+        ({"days": 13}, "last week"),
+        ({"days": 14}, "23 Sep"),
+        ({"days": 400}, "2 Sep 2025"),
     ],
 )
 def test_last_active_reads_as_the_mockup_writes_it(delta, expected):
@@ -56,18 +56,18 @@ def test_last_active_reads_as_the_mockup_writes_it(delta, expected):
 
 def test_a_time_just_after_midnight_yesterday_is_yesterday_not_today():
     when = NOW.replace(hour=0, minute=5) - timedelta(days=1)
-    assert last_active_text(when, NOW) == "Last active Yesterday"
+    assert last_active_text(when, NOW) == "yesterday"
 
 
 def test_a_time_in_another_zone_is_read_in_ours():
     when = datetime(2026, 10, 7, 4, 40, tzinfo=UTC)  # 07:40 at +03:00
-    assert last_active_text(when, NOW) == "Last active Today, 07:40"
+    assert last_active_text(when, NOW) == "today, 07:40"
 
 
 def test_a_worker_who_never_packed_is_just_created_for_an_hour():
-    assert last_active_text(None, NOW, NOW - timedelta(minutes=59)) == "Just created"
-    assert last_active_text(None, NOW, NOW - timedelta(minutes=61)) == "Not active yet"
-    assert last_active_text(None, NOW) == "Not active yet"
+    assert last_active_text(None, NOW, NOW - timedelta(minutes=59)) == "just created"
+    assert last_active_text(None, NOW, NOW - timedelta(minutes=61)) == "not active yet"
+    assert last_active_text(None, NOW) == "not active yet"
 
 
 # --- names ---------------------------------------------------------------------
@@ -105,11 +105,11 @@ def test_a_name_of_letters_digits_and_the_four_marks_passes(name):
 
 def test_a_duplicate_name_points_at_the_existing_card():
     assert worker_name_problem("  maria ", ["Ivan", "Maria"]) == (
-        "There’s already a worker called Maria. Pick that card, or add a surname."
+        "There’s already a worker called Maria. Pick it in the list, or add a surname."
     )
 
 
-# --- cards ---------------------------------------------------------------------
+# --- rows ---------------------------------------------------------------------
 
 
 SIX = [
@@ -122,27 +122,25 @@ SIX = [
 ]
 
 
-def test_cards_are_newest_first_then_the_never_active_by_name():
+def test_rows_are_newest_first_then_the_never_active_by_name():
     payload = workers_payload(SIX, startup=True, now=NOW)
-    assert [card["name"] for card in payload["cards"]] == [
+    assert [card["name"] for card in payload["rows"]] == [
         "Ivan", "Maria", "Georgi", "Elena", "Boris", "Zora",
     ]
 
 
-def test_a_card_carries_its_lines():
-    cards = {c["name"]: c for c in workers_payload(SIX, startup=True, now=NOW)["cards"]}
+def test_a_row_carries_its_lines():
+    cards = {c["name"]: c for c in workers_payload(SIX, startup=True, now=NOW)["rows"]}
     assert cards["Ivan"] == {
         "id": "worker_001",
         "name": "Ivan",
         "initials": "I",
-        "stats": "31 sessions · 2,870 orders",
-        "last": "Last active Today, 07:40",
+        "last": "today, 07:40",
         "badge": "",
         "picked": False,
+        "key": "1",
     }
-    assert cards["Elena"]["stats"] == "1 session · 1 order"
-    assert cards["Zora"]["stats"] == "No sessions yet"
-    assert cards["Zora"]["last"] == "Not active yet"
+    assert cards["Zora"]["last"] == "not active yet"
 
 
 def test_at_startup_the_way_out_is_quit():
@@ -150,7 +148,7 @@ def test_at_startup_the_way_out_is_quit():
     assert payload["context"] == "startup"
     assert payload["leave"] == "Quit"
     assert payload["mode"] == "ready" and payload["error"] == {}
-    assert all(card["badge"] == "" for card in payload["cards"])
+    assert all(card["badge"] == "" for card in payload["rows"])
 
 
 def test_switching_names_the_worker_to_go_back_to_and_marks_their_card():
@@ -159,7 +157,7 @@ def test_switching_names_the_worker_to_go_back_to_and_marks_their_card():
     )
     assert payload["context"] == "switch"
     assert payload["leave"] == "Back to Ivan"
-    badges = {card["name"]: card["badge"] for card in payload["cards"]}
+    badges = {card["name"]: card["badge"] for card in payload["rows"]}
     assert badges["Ivan"] == "Current" and badges["Maria"] == ""
 
 
@@ -168,13 +166,13 @@ def test_the_picked_card_says_opening_even_when_it_is_the_current_one():
         SIX, startup=False, now=NOW, current_id="worker_001", current_name="Ivan",
         picked_id="worker_001",
     )
-    ivan = next(card for card in payload["cards"] if card["name"] == "Ivan")
+    ivan = next(card for card in payload["rows"] if card["name"] == "Ivan")
     assert ivan["badge"] == "Opening…" and ivan["picked"] is True
 
 
 def test_no_workers_is_ready_with_no_cards():
     payload = workers_payload([], startup=True, now=NOW)
-    assert payload["mode"] == "ready" and payload["cards"] == []
+    assert payload["mode"] == "ready" and payload["rows"] == []
 
 
 def test_a_failed_load_carries_the_cause_and_the_path():
@@ -183,7 +181,7 @@ def test_a_failed_load_carries_the_cause_and_the_path():
         failure={"cause": "permission denied", "path": r"\\fs01\fulfilment\Workers"},
     )
     assert payload["mode"] == "failed"
-    assert payload["cards"] == []
+    assert payload["rows"] == []
     assert payload["leave"] == "Back to Ivan"
     assert payload["error"] == {
         "title": "Couldn’t load the worker list.",
@@ -197,9 +195,9 @@ def test_a_bare_worker_still_makes_a_card():
         id="worker_009", name="X", total_sessions=None, total_orders=None,
         last_active="not a date", created_at="",
     )
-    card = workers_payload([bare], startup=True, now=NOW)["cards"][0]
-    assert card["stats"] == "No sessions yet"
-    assert card["last"] == "Not active yet"
+    card = workers_payload([bare], startup=True, now=NOW)["rows"][0]
+    assert card["key"] == "1"
+    assert card["last"] == "not active yet"
 
 
 # --- the mapping editor ----------------------------------------------------------
@@ -462,3 +460,9 @@ def test_a_quick_map_for_a_known_barcode_offers_the_order_lines():
         "hint": "Scanned in Packer Mode. Enter the SKU it should count as.",
         "choices": choices,
     }
+
+
+def test_only_the_first_nine_rows_have_a_number_key():
+    many = [worker(f"worker_{n:03d}", f"W{n:02d}") for n in range(1, 12)]
+    rows = workers_payload(many, startup=True, now=NOW)["rows"]
+    assert [row["key"] for row in rows] == [str(n) for n in range(1, 10)] + ["", ""]

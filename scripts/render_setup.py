@@ -177,6 +177,8 @@ def main(argv: list[str]) -> int:
         shoot("w-six-switch")
         workers(SIX, picked_id="w2")
         shoot("w-opening")
+        workers([worker(f"m{n}", f"Worker {n}", 1, 10, days=n) for n in range(1, 16)])
+        shoot("w-many")
         workers(SIX[1:2])
         shoot("w-one")
         workers([])
@@ -185,7 +187,7 @@ def main(argv: list[str]) -> int:
         js("document.getElementById('w-new').click()")
         shoot("w-creating")
         bridge.answer = lambda name, *args: (
-            "There’s already a worker called Maria. Pick that card, or add a surname."
+            "There’s already a worker called Maria. Pick it in the list, or add a surname."
         )
         typed("w-name", "maria")
         js("document.getElementById('w-create').click()")

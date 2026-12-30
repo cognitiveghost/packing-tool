@@ -2,7 +2,7 @@
 
 The setup document draws the two full-window pages, Worker selection and SKU
 mapping. The functions here are pure -- no widgets, no I/O -- and decide every
-card, row and sentence; gui/web/setup.js renders them and gui/setup_pages.py
+row and sentence; gui/web/setup.js renders them and gui/setup_pages.py
 reads and writes the server.
 
 Spec: docs/superpowers/specs/2026-10-09-ui-refresh-phase5-setup-pages-design.md
@@ -12,7 +12,6 @@ import re
 from datetime import datetime, timedelta
 from typing import Any
 
-from gui.numbers import fmt_number
 from packing_tool.packer_logic import normalize_sku
 from shared.i18n import N_, _, _n, month_abbr
 from shared.metadata_utils import parse_timestamp
@@ -48,32 +47,32 @@ def worker_name_problem(name: Any, names: list[str]) -> str:
     for existing in names:
         if existing.lower() == text.lower():
             return _(
-                "There’s already a worker called {name}. Pick that card, or add a surname.",
+                "There’s already a worker called {name}. Pick it in the list, or add a surname.",
                 name=existing,
             )
     return ""
 
 
 def last_active_text(when: datetime | None, now: datetime, created: datetime | None = None) -> str:
-    """A card's second line (spec section 5.2). `when` and `now` are aware."""
+    """When a row's worker was last active. `when` and `now` are aware."""
     if when is None:
         if created is not None and now - created < timedelta(hours=1):
-            return _("Just created")
-        return _("Not active yet")
+            return _("just created")
+        return _("not active yet")
     local = when.astimezone(now.tzinfo)
     days = (now.date() - local.date()).days
     if days <= 0:
-        return _("Last active Today, {time}", time=f"{local.hour:02d}:{local.minute:02d}")
+        return _("today, {time}", time=f"{local.hour:02d}:{local.minute:02d}")
     if days == 1:
-        return _("Last active Yesterday")
+        return _("yesterday")
     if days < 7:
-        return _("Last active {day}", day=_(_DAYS[local.weekday()]))
+        return _(_DAYS[local.weekday()])
     if days < 14:
-        return _("Last active Last week")
+        return _("last week")
     day = f"{local.day} {month_abbr(local.month)}"
     if local.year == now.year:
-        return _("Last active {date}", date=day)
-    return _("Last active {date} {year}", date=day, year=local.year)
+        return day
+    return _("{date} {year}", date=day, year=local.year)
 
 
 def _when(stamp: Any) -> datetime | None:
@@ -81,15 +80,6 @@ def _when(stamp: Any) -> datetime | None:
         return parse_timestamp(stamp) if stamp else None
     except (TypeError, ValueError):
         return None
-
-
-def _stats(sessions: int, orders: int) -> str:
-    """ "3 sessions · 41 orders", each noun as one whole sentence fragment."""
-    return _(
-        "{sessions} · {orders}",
-        sessions=_n("{count} session", "{count} sessions", sessions, count=fmt_number(sessions)),
-        orders=_n("{count} order", "{count} orders", orders, count=fmt_number(orders)),
-    )
 
 
 def workers_payload(
@@ -118,7 +108,7 @@ def workers_payload(
         "leave": leave,
         "mode": "ready",
         "error": {},
-        "cards": [],
+        "rows": [],
     }
     if failure:
         cause = str(failure.get("cause") or _("it could not be read"))
@@ -137,9 +127,8 @@ def workers_payload(
             return (1, 0.0, str(_worker.name).lower())
         return (0, -when.timestamp(), "")
 
-    for profile, when in sorted(((w, _when(w.last_active)) for w in workers), key=order):
-        sessions = int(profile.total_sessions or 0)
-        orders = int(profile.total_orders or 0)
+    ranked = sorted(((w, _when(w.last_active)) for w in workers), key=order)
+    for position, (profile, when) in enumerate(ranked, start=1):
         picked = bool(picked_id) and profile.id == picked_id
         if picked:
             badge = _("Opening…")
@@ -147,15 +136,15 @@ def workers_payload(
             badge = _("Current")
         else:
             badge = ""
-        payload["cards"].append(
+        payload["rows"].append(
             {
                 "id": str(profile.id),
                 "name": str(profile.name),
                 "initials": initials(profile.name),
-                "stats": _stats(sessions, orders) if sessions or orders else _("No sessions yet"),
                 "last": last_active_text(when, now, _when(profile.created_at)),
                 "badge": badge,
                 "picked": picked,
+                "key": str(position) if position <= 9 else "",
             }
         )
     return payload

@@ -15,12 +15,12 @@ The steps are:
 
 ### 2. Start the app and choose a worker
 
-1. Open **Packing Tool**. Its window title and sidebar say **Packer Assistant**. The first screen says **Select your profile**.
-2. Click your name. The card says **Opening…** for a moment, then the **Packing** page opens.
-3. If your name is not listed, click **New worker**, type your name and click **Create**.
+1. Open **Packing Tool**. Its window title and sidebar say **Packer Assistant**. The first screen asks **Who is packing?** The worker who was active last is at the top.
+2. Click your name, or press the number beside it (**1** to **9**). **Enter** picks the highlighted name, and the arrow keys move it. The row says **Opening…** for a moment, then the **Packing** page opens. Scanning a barcode on this screen picks nobody.
+3. If your name is not listed, click **+ New worker**, type your name and click **Create**.
 4. To close the app from this screen, click **Quit**. Once you are in, click **Switch worker…** at the bottom of the sidebar to choose another worker.
 
-![The worker selection screen with three workers and the New worker card](img/en/workers.png)
+![The worker list with three workers and the + New worker button](img/en/workers.png)
 
 The bottom of the sidebar shows the connection, the language and the theme:
 
@@ -219,11 +219,11 @@ Only one session can be open on this PC. Click **End session**, then open the ot
 
 ### Workers
 
-1. On the first screen, click **New worker**, type a name in the box and click **Create**. A name can be up to 24 characters.
+1. On the first screen, click **+ New worker**, type a name in the box and click **Create**. A name can be up to 24 characters.
 2. The app refuses a name with these messages:
    - **Enter a name.** The box is empty.
    - **Use letters, numbers, spaces, dots, hyphens or apostrophes.** The name has other characters.
-   - **There’s already a worker called Maria. Pick that card, or add a surname.** A worker with that name already exists. The comparison ignores capital letters.
+   - **There’s already a worker called Maria. Pick it in the list, or add a surname.** A worker with that name already exists. The comparison ignores capital letters.
 
 ### SKU mapping
 
