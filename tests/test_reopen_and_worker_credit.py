@@ -246,8 +246,7 @@ def test_item_progress_counts_the_whole_list(open_list):  # noqa: F811
     total = sum(int(float(i["Quantity"])) for o in logic.orders_data.values() for i in o["items"])
     first = sum(int(float(i["Quantity"])) for i in logic.orders_data["ORD-1"]["items"])
     window._open_packer_document()
-    progress = window.packer_mode_widget.bridge.progress
-    assert (progress["items_packed"], progress["items_total"]) == (first, total)
+    assert window.packer_mode_widget.orders_label.toolTip() == f"{first} of {total} items"
 
 
 def test_a_worker_without_created_at_still_loads():

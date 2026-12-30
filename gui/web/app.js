@@ -187,6 +187,7 @@ function renderWork() {
   const work = view.bridge.work || {};
   show(els.wLoading, !!work.loading);
   show(els.wEmpty, !!work.empty);
+  show(els.wNoMatch, !!work.noMatch);
   els.wFailed.replaceChildren.apply(els.wFailed, (work.failed || []).map(function (line) {
     return el("div", "banner danger", line);
   }));
@@ -1017,7 +1018,7 @@ const IDS = {
   root: "app", themeVars: "theme-vars",
   noClient: "no-client", noClientTitle: "no-client-title", noClientText: "no-client-text",
   chooseClient: "choose-client",
-  work: "work", wFailed: "w-failed", wLoading: "w-loading", wEmpty: "w-empty",
+  work: "work", wFailed: "w-failed", wLoading: "w-loading", wEmpty: "w-empty", wNoMatch: "w-no-match",
   wSessions: "w-sessions", wGroups: "w-groups", wOlder: "w-older",
   head: "head", headTitle: "head-title", headLine: "head-line", headLeft: "head-left",
   headOf: "head-of", headItems: "head-items", headSkippedDot: "head-skipped-dot",

@@ -93,7 +93,7 @@ def test_a_complete_list_reaches_the_bar_and_can_still_be_opened(main_window_wit
     assert window.packer_mode_button.isEnabled()  # to reopen an order
     state["completed_orders"] = ["#10429"]
     window._push_pages()
-    assert window.toolbar_end_btn.property("role") == "secondary"
+    assert window.toolbar_end_btn.property("role") == "ghost"
     assert window.packer_mode_button.isEnabled()
 
 
@@ -103,7 +103,7 @@ def test_ending_a_session_empties_the_document(main_window_with_list):
     bridge = _bridge(window)
     assert bridge.session["state"] == "none"
     assert bridge.packing == {} and bridge.products == {}
-    assert window.toolbar_end_btn.property("role") == "secondary"
+    assert window.toolbar_end_btn.property("role") == "ghost"
 
 
 def test_a_toast_goes_to_qt_while_the_page_is_not_on_screen(main_window):
@@ -165,7 +165,7 @@ def test_a_failed_start_is_shown_in_the_page_and_not_in_a_message_box(
     assert session["list"] == "DHL_Orders"
     assert main_window.logic is None
     assert main_window.current_work_dir is None
-    assert not main_window.command_bar.open_session_button.isHidden()
+    assert main_window.command_bar.end_session_button.isHidden()
 
 
 def test_a_start_cannot_be_entered_while_one_is_running(

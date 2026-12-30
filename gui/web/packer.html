@@ -46,16 +46,11 @@
 
     <div class="pm-strip" id="strip">
       <div class="pm-order" id="banner" hidden>
+        <span class="pm-number" id="banner-number"></span>
         <span class="pm-order-chips" id="banner-chips"></span>
         <span class="doc-banner-notes" id="banner-notes" hidden><span id="banner-notes-text"></span></span>
         <span class="badge warning" id="banner-repeat" data-i18n hidden>Repeat</span>
       </div>
-      <span class="pm-orders" id="progress-numbers"></span>
-      <button type="button" class="pm-view-button" data-action="viewMenu" aria-haspopup="menu" aria-expanded="false">
-          <svg class="glyph" viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/></svg>
-          <span class="pm-view-name"></span>
-          <svg class="glyph" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
-        </button>
     </div>
 
     <div class="feedback feedback--info" id="feedback">
@@ -147,14 +142,6 @@
   </aside>
 
   <aside class="ns" id="near-side">
-    <div class="ns-top">
-      <span class="ns-orders" id="near-orders"></span>
-      <button type="button" class="pm-view-button" data-action="viewMenu" aria-haspopup="menu" aria-expanded="false">
-          <svg class="glyph" viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/></svg>
-          <span class="pm-view-name"></span>
-          <svg class="glyph" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
-        </button>
-    </div>
     <div class="ns-order" id="near-order" hidden>
       <div class="ns-head"><span class="ns-number" id="near-number"></span><span class="badge warning" id="near-repeat" data-i18n hidden>Repeat</span></div>
       <div class="ns-row"><span data-i18n>Items</span><strong id="near-units"></strong></div>

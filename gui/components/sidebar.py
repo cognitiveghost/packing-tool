@@ -13,7 +13,6 @@ the theme, the connection state and whether a client is chosen.
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QFontMetrics
 from PySide6.QtWidgets import (
-    QButtonGroup,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -35,6 +34,8 @@ from shared.theme import current_tokens, font_css, on_theme_changed
 
 SIDEBAR_WIDTH = 232
 ITEM_HEIGHT = 44
+# The foot's lines are shorter than the destinations (design number 6).
+FOOT_HEIGHT = 36
 # state -> (label, the status role whose colours it wears)
 _CONNECTION = {
     "ok": (N_("Server connected"), "success"),
@@ -44,8 +45,9 @@ _CONNECTION = {
 # 232 - footer margins 16 - card padding 20 - dot 10 - gap 8 = 178, less a few
 # px so the ellipsis never touches the card's edge.
 _PATH_WIDTH = 172
-# 232 - footer margins 16 - card padding 16 - avatar 32 - gap 10 = 158.
-_NAME_WIDTH = 154
+# 232 - footer margins 16 - line margins 12 - avatar 28 - two gaps of 10: what
+# the worker's name and the Switch button share.
+_NAME_AND_SWITCH = 156
 
 
 class FloorNavRail(NavRail):
@@ -142,32 +144,33 @@ class Sidebar(QWidget):
         self.sku_button.clicked.connect(self.skuMappingRequested.emit)
         footer.addWidget(self.sku_button)
 
-        # Worker, expanded: avatar, name, Switch worker… link.
+        # Worker, expanded: one line of avatar, name and Switch.
         self.worker_card = QFrame(self.footer)
         self.worker_card.setObjectName("WorkerCard")
-        self.worker_card.setMinimumHeight(56)
+        self.worker_card.setFixedHeight(FOOT_HEIGHT)
         self.worker_card.setToolTip(_("Signed-in worker"))
         card = QHBoxLayout(self.worker_card)
-        card.setContentsMargins(8, 6, 8, 6)
+        card.setContentsMargins(8, 0, 4, 0)
         card.setSpacing(10)
         self.worker_avatar = QLabel(self.worker_card)
         self.worker_avatar.setObjectName("WorkerAvatar")
-        self.worker_avatar.setFixedSize(32, 32)
+        self.worker_avatar.setFixedSize(28, 28)
         self.worker_avatar.setAlignment(Qt.AlignCenter)
-        names = QVBoxLayout()
-        names.setSpacing(0)
         self.worker_name = QLabel(self.worker_card)
         self.worker_name.setObjectName("WorkerName")
-        self.worker_name.setFixedWidth(_NAME_WIDTH)
-        self.worker_link = QPushButton(_("Switch worker…"), self.worker_card)
+        self.worker_name.setMinimumWidth(0)
+        self.worker_link = QPushButton(_("Switch"), self.worker_card)
         self.worker_link.setObjectName("WorkerLink")
         self.worker_link.setFlat(True)
+        # Tab only: a scanner's Enter must never land on it by itself.
+        self.worker_link.setFocusPolicy(Qt.TabFocus)
+        self.worker_link.setFixedHeight(FOOT_HEIGHT - 8)
         self.worker_link.setCursor(Qt.PointingHandCursor)
+        self.worker_link.setToolTip(_("Switch worker…"))
         self.worker_link.clicked.connect(self.switchWorkerRequested.emit)
-        names.addWidget(self.worker_name)
-        names.addWidget(self.worker_link, 0, Qt.AlignLeft)
         card.addWidget(self.worker_avatar)
-        card.addLayout(names, 1)
+        card.addWidget(self.worker_name, 1)
+        card.addWidget(self.worker_link)
         footer.addWidget(self.worker_card)
 
         # Worker, collapsed: the avatar is the button.
@@ -178,45 +181,36 @@ class Sidebar(QWidget):
         self.worker_rail_button.clicked.connect(self.switchWorkerRequested.emit)
         footer.addWidget(self.worker_rail_button, 0, Qt.AlignHCenter)
 
-        self.theme_segment = QFrame(self.footer)
-        self.theme_segment.setObjectName("ThemeSegment")
-        self.theme_segment.setFixedHeight(ITEM_HEIGHT)
-        segment = QHBoxLayout(self.theme_segment)
-        segment.setContentsMargins(2, 2, 2, 2)
-        segment.setSpacing(2)
-        self.light_button = self._segment_button(_("Light"))
-        self.dark_button = self._segment_button(_("Dark"))
-        group = QButtonGroup(self.theme_segment)
-        group.setExclusive(True)
-        for button, name in ((self.light_button, "light"), (self.dark_button, "dark")):
-            group.addButton(button)
-            segment.addWidget(button)
-            button.clicked.connect(lambda _c=False, n=name: self.themeRequested.emit(n))
-        footer.addWidget(self.theme_segment)
-
-        self.language_segment = LanguageSegment(self.footer, height=ITEM_HEIGHT)
-        self.language_segment.set_language(i18n.language())
-        self.language_segment.languageRequested.connect(self.languageRequested.emit)
-        footer.addWidget(self.language_segment)
-
+        # One line: the theme's icon, then EN and BG. Collapsed, the icon alone.
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(8)
         self.theme_toggle = QToolButton(self.footer)
         self.theme_toggle.setObjectName("FooterItem")
         self.theme_toggle.setAutoRaise(True)
         self.theme_toggle.setIconSize(QSize(20, 20))
-        self.theme_toggle.setFixedSize(RAIL_WIDTH - 16, ITEM_HEIGHT)
+        self.theme_toggle.setFixedSize(RAIL_WIDTH - 16, FOOT_HEIGHT)
         self.theme_toggle.clicked.connect(
             lambda: self.themeRequested.emit(
                 "light" if self._theme_name == "dark" else "dark"
             )
         )
-        footer.addWidget(self.theme_toggle)
+        row.addWidget(self.theme_toggle)
+        row.addStretch(1)
+        self.language_segment = LanguageSegment(self.footer, height=FOOT_HEIGHT)
+        self.language_segment.setFixedWidth(96)
+        self.language_segment.set_language(i18n.language())
+        self.language_segment.languageRequested.connect(self.languageRequested.emit)
+        row.addWidget(self.language_segment)
+        footer.addLayout(row)
 
         # Connection, expanded: dot, state, path, Retry.
         self.connection_box = QFrame(self.footer)
         self.connection_box.setObjectName("ConnectionBox")
-        self.connection_box.setMinimumHeight(52)
+        self.connection_box.setMinimumHeight(FOOT_HEIGHT)
         box = QHBoxLayout(self.connection_box)
         box.setContentsMargins(10, 8, 10, 8)
+        box.setAlignment(Qt.AlignTop)
         box.setSpacing(8)
         self.connection_dot = QLabel(self.connection_box)
         self.connection_dot.setFixedSize(10, 10)
@@ -263,16 +257,6 @@ class Sidebar(QWidget):
 
     # -- construction helpers -------------------------------------------------
 
-    def _segment_button(self, text: str) -> QToolButton:
-        button = QToolButton(self.theme_segment)
-        button.setText(text)
-        button.setCheckable(True)
-        button.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
-        button.setFixedHeight(ITEM_HEIGHT - 6)
-        button.setMinimumWidth(0)
-        button.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        return button
-
     def _retry_if_down(self) -> None:
         if self._state == "down":
             self.retryRequested.emit()
@@ -288,18 +272,17 @@ class Sidebar(QWidget):
         else:
             # (56 - 32) / 2: the mark centred in the rail.
             self._header_row.setContentsMargins(12, 0, 12, 0)
-        for widget in (self.title, self.worker_card, self.theme_segment,
-                       self.language_segment, self.connection_box):
+        for widget in (self.title, self.worker_card, self.language_segment,
+                       self.connection_box):
             widget.setVisible(expanded)
-        for widget in (self.worker_rail_button, self.theme_toggle,
-                       self.connection_icon):
+        for widget in (self.worker_rail_button, self.connection_icon):
             widget.setVisible(not expanded)
         for button in (self.sku_button, self.update_button):
             button.setToolButtonStyle(
                 Qt.ToolButtonTextBesideIcon if expanded else Qt.ToolButtonIconOnly
             )
             button.setFixedSize(
-                (SIDEBAR_WIDTH if expanded else RAIL_WIDTH) - 16, ITEM_HEIGHT
+                (SIDEBAR_WIDTH if expanded else RAIL_WIDTH) - 16, FOOT_HEIGHT
             )
         self._apply_theme(current_tokens())
 
@@ -311,9 +294,12 @@ class Sidebar(QWidget):
         letters = initials(self._worker)
         self.worker_avatar.setText(letters)
         self.worker_rail_button.setText(letters)
+        self.worker_name.ensurePolished()
+        self.worker_link.ensurePolished()
         metrics = QFontMetrics(self.worker_name.font())
+        room = _NAME_AND_SWITCH - self.worker_link.sizeHint().width()
         self.worker_name.setText(
-            metrics.elidedText(self._worker, Qt.ElideRight, _NAME_WIDTH)
+            metrics.elidedText(self._worker, Qt.ElideRight, room)
         )
         self.worker_name.setToolTip(self._worker)
         self.worker_rail_button.setToolTip(
@@ -322,7 +308,6 @@ class Sidebar(QWidget):
 
     def set_theme_name(self, name: str) -> None:
         self._theme_name = name
-        (self.dark_button if name == "dark" else self.light_button).setChecked(True)
         self.theme_toggle.setToolTip(
             _("Switch to Light") if name == "dark" else _("Switch to Dark")
         )
@@ -337,6 +322,8 @@ class Sidebar(QWidget):
             metrics.elidedText(server_path, Qt.ElideMiddle, _PATH_WIDTH)
         )
         self.path_label.setToolTip(server_path)
+        # Connected, the line is enough: the path is in its tooltip.
+        self.path_label.setVisible(state != "ok")
         status_tip = _("{status} · {path}", status=_(label), path=server_path)
         self.connection_box.setToolTip(status_tip)
         self.connection_icon.setToolTip(status_tip)
@@ -377,29 +364,28 @@ class Sidebar(QWidget):
             f" padding-left: {pad}px; color: {t.text_secondary}; {font_css('body')} }}"
             f"#FooterItem:hover {{ background-color: {t.hover}; }}"
             f"#FooterItem:disabled {{ color: {t.text_disabled}; }}"
-            f"#WorkerCard {{ background-color: {t.surface};"
-            f" border: 1px solid {t.border}; border-radius: 8px; }}"
+            f"#WorkerCard {{ background: transparent; border: none; }}"
             f"#WorkerCard QLabel {{ background: transparent; }}"
-            f"#WorkerAvatar {{ background-color: {t.surface_raised};"
-            f" border: 1px solid {t.border_strong}; border-radius: 16px;"
-            f" margin: 6px; color: {t.text}; {font_css('caption', bold=True)} }}"
+            f"#WorkerAvatar {{ background-color: {t.surface};"
+            f" border: 1px solid {t.border_strong}; border-radius: 14px;"
+            f" color: {t.text}; {font_css('caption', bold=True)} }}"
             f"#WorkerName {{ color: {t.text}; {font_css('body', bold=True)} }}"
-            f"#WorkerLink {{ background: transparent; border: none; padding: 0;"
-            f" min-height: 0; text-align: left; text-decoration: underline;"
-            f" color: {t.text_secondary}; {font_css('caption')} }}"
-            f"#WorkerLink:hover {{ color: {t.text}; }}"
+            f"#WorkerLink {{ background: transparent; border: 1px solid transparent;"
+            f" border-radius: 6px; padding: 0 8px; min-height: 0;"
+            f" color: {t.text_secondary}; {font_css('body')} }}"
+            f"#WorkerLink:hover {{ background-color: {t.hover}; color: {t.text}; }}"
+            f"#WorkerLink:focus {{ border: 1px solid {t.focus_ring}; }}"
             f"#WorkerRailButton {{ background-color: {t.surface};"
             f" border: 1px solid {t.border_strong}; border-radius: 16px;"
             f" margin: 6px; color: {t.text}; {font_css('caption', bold=True)} }}"
-            f"#ThemeSegment, #LanguageSegment {{ background-color: {t.surface_sunken};"
-            f" border: 1px solid {t.border}; border-radius: 8px; }}"
-            f"#ThemeSegment QToolButton, #LanguageSegment QToolButton {{"
-            f" background-color: transparent;"
+            f"#LanguageSegment {{ background: transparent; border: none; }}"
+            f"#LanguageSegment QToolButton {{ background-color: transparent;"
             f" border: 1px solid transparent; border-radius: 6px;"
             f" color: {t.text_secondary}; {font_css('caption')} }}"
-            f"#ThemeSegment QToolButton:checked, #LanguageSegment QToolButton:checked {{"
-            f" background-color: {t.surface}; border: 1px solid {t.border_subtle};"
-            f" color: {t.text}; font-weight: bold; }}"
+            f"#LanguageSegment QToolButton:checked {{ color: {t.text};"
+            f" font-weight: bold; }}"
+            f"#LanguageSegment QToolButton:hover {{ background-color: {t.hover}; }}"
+            f"#LanguageSegment QToolButton:focus {{ border: 1px solid {t.focus_ring}; }}"
             f"#UpdateButton {{ background-color: {t.accent_fill}; color: {t.on_accent};"
             f" border: none; border-radius: 6px; padding: 4px 8px;"
             f" {font_css('caption', bold=True)} }}"
@@ -410,8 +396,6 @@ class Sidebar(QWidget):
         self.mark.setPixmap(icon("scan-barcode", color=t.on_accent).pixmap(18, 18))
         self.update_button.setIcon(icon("download", color=t.on_accent))
         self.sku_button.setIcon(icon("tag"))
-        self.light_button.setIcon(icon("sun"))
-        self.dark_button.setIcon(icon("moon"))
         self.connection_icon.setIcon(icon("server"))
         self.set_theme_name(t.name)
         self._style_connection(t)

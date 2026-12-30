@@ -10,7 +10,7 @@ import pytest
 from test_packer_scanner_focus import ITEMS, STATE, _showing
 
 _OVERFLOW_JS = """JSON.stringify(Array.from(
-  document.querySelectorAll('.pm-strip, .pm-keys, .pm-rows, .pm-view-button, .nq, .ns, .near-head, .sku-row')
+  document.querySelectorAll('.pm-strip, .pm-keys, .pm-rows, .nq, .ns, .near-head, .sku-row')
 ).filter(e => e.offsetParent && e.scrollWidth > e.clientWidth + 1).map(e => e.id || e.className))"""
 
 

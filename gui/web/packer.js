@@ -359,13 +359,10 @@ function renderView() {
   els.viewMenuWorker.textContent = v.worker
     ? t("Seen from a distance, saved for {name}", { name: v.worker })
     : t("Seen from a distance");
-  let label = "";
   els.viewMenu.querySelectorAll("[data-view]").forEach(function (btn) {
     const on = btn.dataset.view === name;
     btn.setAttribute("aria-checked", String(on));
-    if (on) label = btn.textContent;
   });
-  els.root.querySelectorAll(".pm-view-name").forEach(function (node) { node.textContent = label; });
   renderNear();
   els.keyUndoText.textContent = name === "bench" ? t("Take last one out") : t("Undo last");
 }
@@ -378,7 +375,6 @@ function renderFooter() {
 }
 
 function renderBanner() {
-  // The order number itself is in the Qt bar above the page.
   const b = state.bridge.banner || {};
   const chips = b.chips || [];
   els.bannerChips.textContent = "";
@@ -388,20 +384,10 @@ function renderBanner() {
   els.bannerNotesText.textContent = b.notes || "";
   els.bannerNotes.hidden = !b.notes;
   els.bannerRepeat.hidden = !b.repeat;
-  els.banner.hidden = chips.length === 0 && !b.notes && !b.repeat;
+  els.bannerNumber.textContent = b.order ? orderLabel(b.order) : "";
+  els.banner.hidden = !b.order && chips.length === 0 && !b.notes && !b.repeat;
+  els.strip.hidden = els.banner.hidden;
   renderNear();
-}
-
-function renderProgress() {
-  const p = state.bridge.progress || {};
-  els.progressNumbers.textContent = t("{done} of {total} orders", {
-    done: p.orders_done || 0, total: p.orders_total || 0,
-  });
-  els.progressNumbers.title = t("{packed} of {items} items", {
-    packed: p.items_packed || 0, items: p.items_total || 0,
-  });
-  els.nearOrders.textContent = els.progressNumbers.textContent;
-  els.nearOrders.title = els.progressNumbers.title;
 }
 
 function renderHistory() {
@@ -722,19 +708,26 @@ function closeMenu() {
   state.bridge.setMenuOpen(false);
 }
 
+// With no button of its own the menu hangs from the Qt bar's View button, at
+// the page's top right.
 function toggleMenu(menu, btn) {
   const open = state.menu === menu;
   closeMenu();
   if (open) return;
   menu.hidden = false;
   state.menu = menu;
-  btn.setAttribute("aria-expanded", "true");
-  // Under its button, its right edge kept inside the page.
   const root = els.root.getBoundingClientRect();
-  const at = btn.getBoundingClientRect();
-  menu.style.top = (at.bottom - root.top + 4) + "px";
-  menu.style.left = Math.max(
-    Math.min(at.left - root.left, root.width - menu.offsetWidth - 8), 8) + "px";
+  let top = 4;
+  let left = root.width - menu.offsetWidth - 8;
+  if (btn) {
+    btn.setAttribute("aria-expanded", "true");
+    // Under its button, its right edge kept inside the page.
+    const at = btn.getBoundingClientRect();
+    top = at.bottom - root.top + 4;
+    left = Math.min(at.left - root.left, left);
+  }
+  menu.style.top = top + "px";
+  menu.style.left = Math.max(left, 8) + "px";
   state.bridge.setMenuOpen(true);
 }
 
@@ -742,7 +735,6 @@ function toggleMenu(menu, btn) {
 const ACTIONS = {
   select: function (btn, bridge) { bridge.selectRow(Number(btn.dataset.row)); },
   view: function (btn, bridge) { closeMenu(); bridge.setView(btn.dataset.view); },
-  viewMenu: function (btn) { toggleMenu(els.viewMenu, btn); },
   tabMenu: function (btn) { toggleMenu(els.tabMenu, btn); },
   tab: function (btn) {
     closeMenu();
@@ -803,6 +795,7 @@ const IDS = {
   feedbackReopen: "feedback-reopen",
   banner: "banner", bannerChips: "banner-chips", bannerNotes: "banner-notes",
   bannerNotesText: "banner-notes-text", bannerRepeat: "banner-repeat",
+  bannerNumber: "banner-number", strip: "strip",
   waiting: "waiting", waitLeftTitle: "wait-left-title", waitCouriers: "wait-couriers",
   waitBackBox: "wait-back-box", waitBack: "wait-back",
   waitLast: "wait-last", waitLastRow: "wait-last-row",
@@ -813,7 +806,7 @@ const IDS = {
   picked: "picked", viewMenu: "view-menu", viewMenuWorker: "view-menu-worker", tabMenu: "tab-menu",
   queueTabs: "queue-tabs", queueRows: "queue-rows", queuePickLabel: "queue-pick-label",
   nearNote: "near-note", nearNoteText: "near-note-text",
-  nearHead: "near-head", nearOrders: "near-orders", nearOrder: "near-order",
+  nearHead: "near-head", nearOrder: "near-order",
   nearNumber: "near-number", nearRepeat: "near-repeat", nearUnits: "near-units",
   nearBar: "near-bar", nearFields: "near-fields", nearTime: "near-time",
   nearScans: "near-scans", nearScansBox: "near-scans-box", nearLast: "near-last",
@@ -822,7 +815,7 @@ const IDS = {
   keyUndo: "key-undo", keyUndoText: "key-undo-text", keyConfirm: "key-confirm", keySkip: "key-skip",
   skuList: "sku-list", extras: "extras", extrasRows: "extras-rows",
   unmatched: "unmatched-rows",
-  progressNumbers: "progress-numbers", historyRows: "history-rows",
+  historyRows: "history-rows",
   stateTitle: "state-title", stateBody: "state-body", unsaved: "unsaved",
   collisions: "collisions", collisionsText: "collisions-text",
   question: "question", questionSku: "question-sku",
@@ -849,7 +842,6 @@ new QWebChannel(qt.webChannelTransport, function (channel) {
     [bridge.itemsChanged, renderItems],
     [bridge.extrasChanged, renderExtras],
     [bridge.bannerChanged, renderBanner],
-    [bridge.progressChanged, renderProgress],
     [bridge.historyChanged, renderHistory],
     [bridge.viewChanged, renderView],
     [bridge.footerChanged, renderFooter],
@@ -873,6 +865,7 @@ new QWebChannel(qt.webChannelTransport, function (channel) {
     pair[1]();
   });
   bridge.closeMenus.connect(closeMenu);
+  bridge.toggleViewMenu.connect(function () { toggleMenu(els.viewMenu); });
   // A scan is work again: a menu left open would hide its outcome.
   bridge.scanFlashed.connect(closeMenu);
   setInterval(tick, 1000);

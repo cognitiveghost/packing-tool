@@ -4,8 +4,15 @@ Never shown in these tests, so visibility is read with isHidden().
 """
 
 import pytest
+from PySide6.QtCore import Qt
 
-from gui.components.sidebar import ITEM_HEIGHT, SIDEBAR_WIDTH, Sidebar, initials
+from gui.components.sidebar import (
+    FOOT_HEIGHT,
+    ITEM_HEIGHT,
+    SIDEBAR_WIDTH,
+    Sidebar,
+    initials,
+)
 from shared import theme as shared_theme
 from shared.icons import icon
 from shared.navrail import RAIL_WIDTH
@@ -37,10 +44,10 @@ def test_it_starts_expanded_at_sidebar_width(sidebar):
     assert sidebar.width() == SIDEBAR_WIDTH
     assert not sidebar.title.isHidden()
     assert not sidebar.worker_card.isHidden()
-    assert not sidebar.theme_segment.isHidden()
+    assert not sidebar.language_segment.isHidden()
     assert not sidebar.connection_box.isHidden()
     assert sidebar.worker_rail_button.isHidden()
-    assert sidebar.theme_toggle.isHidden()
+    assert not sidebar.theme_toggle.isHidden()
     assert sidebar.connection_icon.isHidden()
 
 
@@ -50,7 +57,7 @@ def test_collapsed_is_the_56px_rail(sidebar):
     assert sidebar.width() == RAIL_WIDTH == 56
     assert sidebar.title.isHidden()
     assert sidebar.worker_card.isHidden()
-    assert sidebar.theme_segment.isHidden()
+    assert sidebar.language_segment.isHidden()
     assert sidebar.connection_box.isHidden()
     assert not sidebar.worker_rail_button.isHidden()
     assert not sidebar.theme_toggle.isHidden()
@@ -58,13 +65,13 @@ def test_collapsed_is_the_56px_rail(sidebar):
 
 
 @pytest.mark.parametrize("expanded", [True, False])
-def test_every_destination_and_sku_mapping_is_44px_tall(sidebar, expanded):
+def test_destinations_are_44px_and_the_foot_is_shorter(sidebar, expanded):
     """Floor density. shared's NavRail ships 32px items; FloorNavRail overrides
     its private _shape, so this is the test that fails if a sync renames it."""
     sidebar.set_expanded(expanded)
     for index in range(2):
         assert sidebar.rail.button(index).height() == ITEM_HEIGHT == 44
-    assert sidebar.sku_button.height() == 44
+    assert sidebar.sku_button.height() == FOOT_HEIGHT == 36
 
 
 def test_the_worker_shows_initials_and_name(sidebar):
@@ -99,6 +106,14 @@ def test_an_unknown_connection_state_fails_loudly(sidebar):
         sidebar.set_connection("offline", "x")
 
 
+def test_the_path_shows_only_when_the_server_does_not_answer(sidebar):
+    sidebar.set_connection("ok", "x")
+    assert sidebar.path_label.isHidden()
+    for state in ("checking", "down"):
+        sidebar.set_connection(state, "x")
+        assert not sidebar.path_label.isHidden()
+
+
 def test_a_long_path_is_elided_and_kept_in_the_tooltip(sidebar):
     path = r"\\warehouse-fileserver-01.corp.example\fulfilment\packer-assistant\production"
     sidebar.set_connection("ok", path)
@@ -124,9 +139,6 @@ def test_the_footer_controls_emit(sidebar, qtbot):
         sidebar.worker_link.click()
     with qtbot.waitSignal(sidebar.switchWorkerRequested, timeout=500):
         sidebar.worker_rail_button.click()
-    with qtbot.waitSignal(sidebar.themeRequested, timeout=500) as dark:
-        sidebar.dark_button.click()
-    assert dark.args == ["dark"]
     sidebar.set_connection("down", "x")
     with qtbot.waitSignal(sidebar.retryRequested, timeout=500):
         sidebar.retry_button.click()
@@ -142,7 +154,7 @@ def test_the_collapsed_connection_glyph_only_retries_when_down(sidebar, qtbot):
 
 def test_the_theme_toggle_asks_for_the_other_theme(sidebar, qtbot):
     sidebar.set_theme_name("dark")
-    assert sidebar.dark_button.isChecked()
+    assert sidebar.theme_toggle.toolTip() == "Switch to Light"
     with qtbot.waitSignal(sidebar.themeRequested, timeout=500) as blocker:
         sidebar.theme_toggle.click()
     assert blocker.args == ["light"]
@@ -158,3 +170,9 @@ def test_it_restyles_on_a_theme_switch_and_keeps_its_state(sidebar):
         assert not sidebar.retry_button.isHidden()
     finally:
         shared_theme._current = before
+
+
+def test_switch_takes_no_focus_by_click(qapp):
+    sidebar = Sidebar()
+    assert sidebar.worker_link.focusPolicy() == Qt.TabFocus
+    sidebar.deleteLater()

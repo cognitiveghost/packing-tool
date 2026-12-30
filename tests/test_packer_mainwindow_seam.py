@@ -145,8 +145,7 @@ def test_starting_a_session_clears_the_document_and_shows_the_resumed_count(wind
     window._open_packer_document()
 
     assert widget.bridge.history == []
-    assert widget.bridge.progress["orders_done"] == 1
-    assert widget.bridge.progress["orders_total"] == 3
+    assert widget.orders_label.text() == "1 of 3 orders"
 
 
 class RecordingPublisher:
@@ -217,7 +216,7 @@ def test_a_finished_orders_reset_does_not_close_the_order_opened_after_it(
     qtbot.wait(200)
 
     assert [r["sku"] for r in widget.bridge.items] == ["A"]
-    assert widget._order_label.text() == "#1002"
+    assert widget.bridge.banner["order"] == "1002"
     assert widget.scanner_input.isEnabled()
 
 

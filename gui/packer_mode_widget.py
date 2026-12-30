@@ -3,8 +3,8 @@ import os
 import time
 from typing import Any
 
-from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtCore import QEvent, Qt, QTimer, Signal
+from PySide6.QtGui import QFontMetrics, QKeySequence, QPainter, QShortcut
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import (
     QHBoxLayout,
@@ -12,11 +12,12 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPushButton,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
 
-from gui.command_bar import BAR_HEIGHT, CONTROL_HEIGHT, bar_css
+from gui.command_bar import bar_css
 from gui.packer_bridge import (
     banner_payload,
     flash_role,
@@ -32,15 +33,15 @@ from gui.theme import current_tokens
 from packing_tool.packer_logic import normalize_sku
 from packing_tool.skip_reasons import MAX_TEXT, OTHER, clean_reason, reason_options
 from packing_tool.view_prefs import DEFAULT_VIEW, VIEWS
-from shared.i18n import _
-from shared.theme import font_css, on_theme_changed
+from shared.components.bar import BAR_HEIGHT, ITEM_HEIGHT
+from shared.i18n import N_, _
+from shared.icons import icon
+from shared.theme import font_css, on_theme_changed, set_button_role
 
 logger = logging.getLogger(__name__)
 
 SCANNER_WIDTH = 280
 SIM_INPUT_WIDTH = 160
-# Mockup frame 6b. The type scale has no rung between 17 and 28pt.
-ORDER_NUMBER_PT = 24
 # After a press of a hand confirm, the next one waits: a double click or a
 # second press on a line that moved under the pointer must not pack a unit.
 HAND_LOCK_MS = 1000
@@ -48,6 +49,58 @@ HAND_LOCK_MS = 1000
 CLOSE_VIEW = "near"
 # The close-up view's "Last scans": what fits under the order's facts.
 SCAN_LOG_LENGTH = 8
+# What the bar's View button says; the menu under it is the page's own.
+VIEW_LABELS = {
+    CLOSE_VIEW: N_("Close-up"),
+    "table": N_("Table"),
+    "bench": N_("Bench to box"),
+    "tiles": N_("Tiles"),
+    "count": N_("Big count"),
+}
+
+
+class _PathLabel(QLabel):
+    """A part of the packing bar's path: plain text, elided when it must be."""
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setFont(self.font())
+        painter.setPen(self.palette().color(self.foregroundRole()))
+        metrics = QFontMetrics(self.font())
+        painter.drawText(
+            self.rect(), int(Qt.AlignVCenter | Qt.AlignLeft),
+            metrics.elidedText(self.text(), Qt.ElideRight, self.width()),
+        )
+
+    def minimumSizeHint(self):
+        hint = super().minimumSizeHint()
+        hint.setWidth(0)
+        return hint
+
+
+class _ScannerField(QLineEdit):
+    """The scanner's field, with its ready dot inside at the right end."""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.dot = QLabel(self)
+        self.dot.setObjectName("packerScannerDot")
+        self.dot.setFixedSize(10, 10)
+        self.dot.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.setTextMargins(0, 0, 20, 0)
+        self.glass = self.addAction(icon("scan-barcode"), QLineEdit.LeadingPosition)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self.dot.move(self.width() - 20, (self.height() - 10) // 2)
+
+    def changeEvent(self, event) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.EnabledChange:
+            self.setPlaceholderText(
+                _("Order number or SKU") if self.isEnabled() else _("Scanner disabled")
+            )
+            self.dot.setToolTip(_("Ready to scan") if self.isEnabled() else _("Scanner disabled"))
 
 
 class OtherReasonDialog(QInputDialog):
@@ -103,7 +156,7 @@ class PackerModeWidget(QWidget):
         map_barcode_requested (Signal[str]): Emitted with the raw barcode of an
             unmatched scan the packer chose to map.
         document_view (QWebEngineView): The order document (bridge: PackerBridge).
-        packer_bar (QWidget): The 60px command bar above the document.
+        packer_bar (QWidget): The 48px bar above the document.
         scanner_input (QLineEdit): Visible line edit that captures barcode scanner input.
     """
 
@@ -231,8 +284,8 @@ class PackerModeWidget(QWidget):
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
 
-        # ─── COMMAND BAR (artboard A1: the rail is hidden while packing, and
-        # this bar carries the order, the scanner, Skip and Exit) ────────────
+        # ─── THE BAR (design numbers 3 and 4): the path, the scanner field in
+        # the middle, then the orders count, View and Exit ────────────────────
         self.packer_bar = QWidget()
         self.packer_bar.setObjectName("PackerBar")
         # A plain QWidget subclass ignores a background rule without this.
@@ -242,39 +295,58 @@ class PackerModeWidget(QWidget):
         bar.setContentsMargins(12, 0, 12, 0)
         bar.setSpacing(8)
 
-        self._order_label = QLabel(_("No order"))
-        self._order_label.setObjectName("packerOrder")
-        self._order_label.setMinimumWidth(120)
-        bar.addWidget(self._order_label)
+        # Two sides of equal width keep the field in the middle of the window.
+        sides = []
+        for _side in range(2):
+            side = QWidget(self.packer_bar)
+            side.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+            row = QHBoxLayout(side)
+            row.setContentsMargins(0, 0, 0, 0)
+            row.setSpacing(8)
+            sides.append((side, row))
+        (left, path), (right, actions) = sides
+        bar.addWidget(left, 1)
 
-        # The scanner field: the one widget on this screen that takes keys.
-        # Fixed height, because the 2px edge below would add to the global
-        # sheet's min-height.
-        self.scanner_input = QLineEdit()
+        self.client_label = _PathLabel(left)
+        self.client_label.setObjectName("packerClient")
+        self.path_separator = QLabel("/", left)
+        self.list_label = _PathLabel(left)
+        self.list_label.setObjectName("packerList")
+        for label in (self.client_label, self.path_separator, self.list_label):
+            path.addWidget(label)
+        if self._sim_mode or os.environ.get("PACKER_DEV_SIM"):
+            path.addWidget(self._build_sim_group())
+        path.addStretch(1)
+        self.set_path("", "")
+
+        # The one widget on this screen that takes keys.
+        self.scanner_input = _ScannerField()
         self.scanner_input.setObjectName("packerScanner")
-        self.scanner_input.setFixedSize(SCANNER_WIDTH, CONTROL_HEIGHT)
+        self.scanner_input.setFixedSize(SCANNER_WIDTH, ITEM_HEIGHT)
         self.scanner_input.setPlaceholderText(_("Order number or SKU"))
         self.scanner_input.returnPressed.connect(self._on_scan)
         bar.addWidget(self.scanner_input)
 
-        self._scanner_dot = QLabel()
-        self._scanner_dot.setObjectName("packerScannerDot")
-        self._scanner_dot.setFixedSize(12, 12)
-        bar.addWidget(self._scanner_dot)
-        self._scanner_state = QLabel(_("Ready to scan"))
-        self._scanner_state.setObjectName("packerScannerState")
-        bar.addWidget(self._scanner_state)
+        bar.addWidget(right, 1)
+        actions.addStretch(1)
+        self.orders_label = QLabel(right)
+        self.orders_label.setObjectName("packerOrders")
+        actions.addWidget(self.orders_label)
+        actions.addSpacing(8)
 
-        if self._sim_mode or os.environ.get("PACKER_DEV_SIM"):
-            bar.addWidget(self._build_sim_group())
+        # It asks the page to open its own menu: the scanner keeps the keyboard.
+        self.view_button = QPushButton(right)
+        self.view_button.setLayoutDirection(Qt.RightToLeft)  # the chevron after
+        self.view_button.clicked.connect(lambda: self.bridge.toggleViewMenu.emit())
+        self.exit_button = QPushButton(_("Exit packing"), right)
+        self.exit_button.clicked.connect(self.exit_packing_mode.emit)
+        for button in (self.view_button, self.exit_button):
+            button.setFocusPolicy(Qt.NoFocus)
+            button.setFixedHeight(ITEM_HEIGHT)
+            set_button_role(button, "ghost")
+            actions.addWidget(button)
+        self.view_button.setText(_(VIEW_LABELS[DEFAULT_VIEW]))
 
-        bar.addStretch(1)
-
-        self.skip_order_button = QPushButton(_("Skip order"))
-        self.skip_order_button.setFocusPolicy(Qt.NoFocus)
-        self.skip_order_button.setEnabled(False)
-        self.skip_order_button.clicked.connect(self._on_skip_clicked)
-        bar.addWidget(self.skip_order_button)
         # The web view never has focus (ADR 0001), so Esc must reach us here.
         self._skip_escape = QShortcut(
             QKeySequence(Qt.Key.Key_Escape), self, context=Qt.ShortcutContext.WindowShortcut
@@ -293,11 +365,6 @@ class PackerModeWidget(QWidget):
             )
             shortcut.setAutoRepeat(False)  # a held key must not pack or empty a line
             shortcut.activated.connect(slot)
-
-        self.exit_button = QPushButton(_("Exit packing"))
-        self.exit_button.setFocusPolicy(Qt.NoFocus)
-        self.exit_button.clicked.connect(self.exit_packing_mode.emit)
-        bar.addWidget(self.exit_button)
 
         root.addWidget(self.packer_bar)
         root.addWidget(self.document_view, 1)
@@ -320,7 +387,7 @@ class PackerModeWidget(QWidget):
         group = QWidget()
         group.setObjectName("SimGroup")
         group.setAttribute(Qt.WA_StyledBackground, True)
-        group.setFixedHeight(BAR_HEIGHT - 16)
+        group.setFixedHeight(ITEM_HEIGHT)
         layout = QHBoxLayout(group)
         layout.setContentsMargins(8, 0, 8, 0)
         layout.setSpacing(4)
@@ -346,24 +413,25 @@ class PackerModeWidget(QWidget):
         """
         tokens = current_tokens()
         off = not self.scanner_input.isEnabled()
-        if self._order_open and not self._session_over:
-            order = (
-                f"font-size: {ORDER_NUMBER_PT}pt; font-weight: bold;"
-                f" font-family: {tokens.font_family_mono}; color: {tokens.text};"
-            )
-        else:
-            order = f"{font_css('display', bold=True)} color: {tokens.text_secondary};"
         dot = tokens.text_disabled if off else tokens.status_success_dot
-        state = tokens.text_secondary if off else tokens.status_success
+        self.scanner_input.glass.setIcon(icon("scan-barcode", color=tokens.text_secondary))
+        self.view_button.setIcon(icon("chevron-down"))
         self.setStyleSheet(
             bar_css(tokens, "QWidget#PackerBar")
-            + f" QLabel#packerOrder {{ {order} background: transparent; }}"
-            f" QLineEdit#packerScanner {{ {font_css('heading', bold=False)}"
-            f" font-family: {tokens.font_family_mono}; }}"
-            f" QLineEdit#packerScanner:enabled {{ border: 2px solid {tokens.selection_border}; }}"
-            f" QLabel#packerScannerDot {{ background: {dot}; border-radius: 6px; }}"
-            f" QLabel#packerScannerState {{ {font_css('body', bold=True)} color: {state};"
-            " background: transparent; }"
+            + f" QWidget#PackerBar QWidget {{ background-color: transparent; }}"
+            f" QWidget#PackerBar QPushButton {{ {font_css('body', bold=True)}"
+            " padding-top: 0; padding-bottom: 0; }"
+            f" QLabel#packerClient {{ {font_css('body', bold=True)} color: {tokens.text}; }}"
+            f" QLabel#packerList {{ {font_css('body')} color: {tokens.text}; }}"
+            f" QLabel#packerOrders {{ {font_css('body')} color: {tokens.text_secondary}; }}"
+            f" QWidget#PackerBar QLineEdit#packerScanner {{ {font_css('body')}"
+            f" font-family: {tokens.font_family_mono}; background-color: {tokens.surface};"
+            f" border: 2px solid {tokens.border_subtle}; border-radius: 8px;"
+            " min-height: 0; padding: 0 4px; }"
+            f" QWidget#PackerBar QLineEdit#packerScanner:enabled"
+            f" {{ border: 2px solid {tokens.selection_border}; }}"
+            f" QWidget#PackerBar QLabel#packerScannerDot {{ background-color: {dot};"
+            " border-radius: 5px; }"
             f" QWidget#SimGroup {{ border: 1px dashed {tokens.status_warning};"
             f" border-radius: {tokens.radius}px; }}"
             f" QLabel#SimGroupLabel {{ color: {tokens.status_warning};"
@@ -376,7 +444,7 @@ class PackerModeWidget(QWidget):
         Off when the session is over, another PC took the list, a question is
         open, or the widget is paused (a finished order held on screen, or the
         window about to leave Packer Mode), or a skip reason or a barcode's
-        product is being asked. Skip order follows it, and needs an order.
+        product is being asked.
         """
         off = (
             self._session_over
@@ -387,9 +455,11 @@ class PackerModeWidget(QWidget):
             or self._paused
         )
         self.scanner_input.setEnabled(not off)
-        self._scanner_state.setText(_("Scanner disabled") if off else _("Ready to scan"))
-        open_order = self._order_open and not self._held
-        self.skip_order_button.setEnabled(open_order and not off)
+        # The page's dialogs cover the view menu; the button follows them.
+        self.view_button.setEnabled(not (
+            self._session_over or self._taken_over or self._question
+            or self._skip or self._mapping
+        ))
         self._sync_escape()
         self._push_rows()  # the lines' buttons follow the scanner too
         self._restyle()
@@ -546,8 +616,18 @@ class PackerModeWidget(QWidget):
         self._near = bool(near)
         self._push_view()
 
+    def set_path(self, client: str, list_name: str) -> None:
+        """What the bar says is being packed."""
+        for label, text in ((self.client_label, client), (self.list_label, list_name)):
+            label.setText(text)
+            label.setToolTip(text)
+        self.path_separator.setVisible(bool(list_name))
+        self.client_label.setMaximumWidth(220)
+
     def _push_view(self):
-        self.bridge.set_view(CLOSE_VIEW if self._near else self._view, self._worker)
+        name = CLOSE_VIEW if self._near else self._view
+        self.view_button.setText(_(VIEW_LABELS[name]))
+        self.bridge.set_view(name, self._worker)
         self._push_queue()
 
     def _on_view_requested(self, view: str):
@@ -877,7 +957,6 @@ class PackerModeWidget(QWidget):
         self._push_order_info()
         self._push_queue()
         self.bridge.set_banner(banner_payload(order_number, metadata))
-        self._order_label.setText(order_label(order_number))
         self._push_rows()
         self._sync_scanner()
 
@@ -941,16 +1020,16 @@ class PackerModeWidget(QWidget):
         self._push_footer()
 
     def _push_progress(self):
-        """The side column's numbers: orders and items from the session, SKUs from the rows."""
+        """The bar's orders count; the session's items are in its tooltip."""
         numbers = summary_lines(self._rows)
         if self._item_counts is not None:
             numbers["items_packed"], numbers["items_total"] = self._item_counts()
-        self.bridge.set_progress(
-            {
-                "orders_done": self._orders_done,
-                "orders_total": self._orders_total,
-                **numbers,
-            }
+        self.orders_label.setText(
+            _("{done} of {total} orders", done=self._orders_done, total=self._orders_total)
+        )
+        self.orders_label.setToolTip(
+            _("{packed} of {items} items",
+              packed=numbers["items_packed"], items=numbers["items_total"])
         )
 
     def set_item_counts(self, source):
@@ -1042,7 +1121,6 @@ class PackerModeWidget(QWidget):
         self.bridge.set_question({})
         self.bridge.set_banner(banner_payload("", None))
         self.bridge.set_extras([])
-        self._order_label.setText(_("No order"))
         # The scanner is on during a hold: the reset must not eat half a scan.
         if not held:
             self.scanner_input.clear()
@@ -1066,7 +1144,6 @@ class PackerModeWidget(QWidget):
         self.bridge.set_session_end(payload)
         self._push_order_info()
         self._push_queue()
-        self._order_label.setText(_("Session complete"))
         self._sync_scanner()
 
     def resume_after_complete(self):

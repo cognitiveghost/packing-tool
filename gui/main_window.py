@@ -27,7 +27,7 @@ from datetime import datetime
 import pandas as pd
 from openpyxl.styles import PatternFill
 from PySide6.QtCore import QEventLoop, QSettings, Qt, QTimer, Signal
-from PySide6.QtGui import QCloseEvent, QKeySequence, QShortcut
+from PySide6.QtGui import QCloseEvent, QColor, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QHBoxLayout,
@@ -47,7 +47,7 @@ from gui.app_bridge import (
     start_failure,
 )
 from gui.app_pages import PAGE_BROWSER, PAGE_PACKING, AppPages
-from gui.command_bar import PAGES, CommandBar
+from gui.command_bar import PAGES, ROLE_COLOUR, ROLE_NAME, CommandBar
 from gui.components.connection_banner import ConnectionBanner
 from gui.components.sidebar import Sidebar
 from gui.packer_bridge import order_label, session_end_payload
@@ -208,7 +208,7 @@ def _fit_wrapped_body(dialog: ConfirmDialog) -> None:
     dialog.setFixedWidth(640)
     label = dialog.body_label
     label.ensurePolished()
-    margins = dialog.layout().contentsMargins()
+    margins = dialog.body.contentsMargins()
     label.setMinimumHeight(label.heightForWidth(640 - margins.left() - margins.right()))
 
 
@@ -359,6 +359,10 @@ class MainWindow(QMainWindow):
             logger.info(f"Test mode: Using dummy worker {self.current_worker_name}")
 
         self._init_ui()
+        # Nothing starts focused: the first button in the Tab order would take
+        # the scanner's keys otherwise.
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.setFocus()
 
         # Load available clients and restore last selected
         self.load_available_clients()
@@ -412,8 +416,10 @@ class MainWindow(QMainWindow):
 
         self.toolbar_end_btn = self.command_bar.end_session_button
         self.toolbar_end_btn.clicked.connect(self.end_session)
-
-        self.command_bar.open_session_button.clicked.connect(self.open_session_browser)
+        # To pack shows one client's lists only; "" for every client's.
+        self._list_filter_client = ""
+        self.command_bar.clientPicked.connect(self._on_client_picked)
+        self.command_bar.listPicked.connect(self._on_list_picked)
 
         # Packing, Sessions and Session details are one web
         # document (ADR 0003). AppPages speaks the QTabWidget calls the code
@@ -475,6 +481,9 @@ class MainWindow(QMainWindow):
             lambda info: self._handle_resume_session_from_browser(info)
         )
         self.work_list.serverUnreachable.connect(lambda: self.check_connection())
+        self.work_list.changed.connect(
+            lambda: self.command_bar.set_lists(self.work_list.lists())
+        )
 
         self.sessions.showPackingRequested.connect(
             lambda: self.session_tabs.setCurrentIndex(PAGE_PACKING)
@@ -662,6 +671,10 @@ class MainWindow(QMainWindow):
         end_shortcut.activated.connect(
             lambda: None if self._setup_showing() else self.toolbar_end_btn.click()
         )
+        search_shortcut = QShortcut(QKeySequence("Ctrl+K"), self)
+        search_shortcut.activated.connect(
+            lambda: self.command_bar.focus_search() if self._shell_showing() else None
+        )
 
         # Ctrl+2 is Packing's Products tab, so Ctrl+3 stays Sessions.
         for keys, page, tab in (
@@ -688,15 +701,48 @@ class MainWindow(QMainWindow):
                 self.session_tabs.bridge.show_tab(tab)
 
     def _filter_orders(self, text: str):
-        """The bar's Filter orders field: the document redraws the index."""
-        if self.logic is not None:
-            if text:
-                self.session_tabs.bridge.show_tab("orders")
-            self.session_tabs.bridge.set_packing(
-                packing_payload(
-                    self.logic.orders_data, self.logic.session_packing_state, text
-                )
+        """The bar's search field: the open list's orders, or, with none open,
+        the lists of To pack. The document redraws either."""
+        if self.logic is None:
+            self.work_list.set_filter(self._list_filter_client, text)
+            return
+        if text:
+            self.session_tabs.bridge.show_tab("orders")
+        self.session_tabs.bridge.set_packing(
+            packing_payload(
+                self.logic.orders_data, self.logic.session_packing_state, text
             )
+        )
+
+    def _refuse_switch(self) -> None:
+        """One list at a time: the open one has to be ended first."""
+        open_id = (
+            Path(self.current_session_path).name
+            if self.current_session_path
+            else _("A session")
+        )
+        self._toast(
+            _("{session} is open. End it before opening another.", session=open_id),
+            role="info",
+        )
+
+    def _on_client_picked(self, client_id: str) -> None:
+        """A row of the bar's client drop-down; "" is All clients."""
+        if self.logic is not None:
+            if client_id != self.current_client_id:
+                self._refuse_switch()  # AUDIT-02-6
+            return
+        if self.session_tabs.currentIndex() == PAGE_PACKING:
+            self._list_filter_client = client_id
+            self.command_bar.set_filter_client(client_id)
+            self.work_list.set_filter(client_id, self.search_input.text())
+        if client_id:
+            self.client_combo.setCurrentIndex(self.client_combo.findData(client_id))
+
+    def _on_list_picked(self, key: str) -> None:
+        """A row of the bar's list drop-down, which only an open list has."""
+        if key and self.logic is not None:
+            self._refuse_switch()
 
     def _shell_showing(self) -> bool:
         return self.stacked_widget.currentWidget() is self.session_widget
@@ -833,6 +879,7 @@ class MainWindow(QMainWindow):
         self._push_pages()
         self.session_tabs.bridge.set_covered(False)
         self.stacked_widget.setCurrentWidget(self.session_widget)
+        self.setFocus()  # Qt would pass it to the first button in the Tab order
         self.work_list.refresh()  # the rows may be as old as the setup visit
 
     def switch_worker(self) -> None:
@@ -916,6 +963,12 @@ class MainWindow(QMainWindow):
                     display_name = client_id
 
                 self.client_combo.addItem(display_name, client_id)
+                row = self.client_combo.count() - 1
+                self.client_combo.setItemData(row, names[-1][1], ROLE_NAME)
+                ui = (config or {}).get("ui_settings") or {}
+                colour = str(ui.get("custom_color") or "")
+                if QColor.isValidColorName(colour):
+                    self.client_combo.setItemData(row, colour, ROLE_COLOUR)
                 logger.debug(f"Added client: {client_id}")
 
             # The remembered client; failing that the only one; failing that
@@ -925,6 +978,7 @@ class MainWindow(QMainWindow):
             if index < 0 and len(clients) == 1:
                 index = 0
             self.client_combo.setCurrentIndex(index)
+            self.client_combo.refit()
             logger.info(f"Client at startup: {self.client_combo.currentData()}")
 
             logger.info(f"Loaded {len(clients)} clients")
@@ -1007,6 +1061,11 @@ class MainWindow(QMainWindow):
 
         self.current_client_id = client_id
         self._close_failure()
+        # A filtered To pack follows the client: the path names one, not two.
+        if self._list_filter_client and self._list_filter_client != client_id:
+            self._list_filter_client = client_id
+            self.command_bar.set_filter_client(client_id)
+            self.work_list.set_filter(client_id, "")
 
         # Save as last selected client
         self.settings.setValue("last_client", client_id)
@@ -2126,7 +2185,6 @@ class MainWindow(QMainWindow):
             self.packing_data = None
 
         self.packer_mode_button.setEnabled(False)
-        self.client_combo.setEnabled(True)
 
         self._show_session(None)
 
@@ -2159,6 +2217,10 @@ class MainWindow(QMainWindow):
         """
         state = self.logic.session_packing_state
         self.packer_mode_widget.reset_for_new_session()
+        self.packer_mode_widget.set_path(
+            self.client_combo.currentData(ROLE_NAME) or self.client_combo.currentText(),
+            self.current_packing_list or "",
+        )
         self.packer_mode_widget.update_session_progress(
             len(state.get("completed_orders", [])), len(self.logic.orders_data)
         )
@@ -2935,8 +2997,6 @@ class MainWindow(QMainWindow):
         logger.info("Enabling packing mode UI")
 
         self._push_pages()
-        self.client_combo.setEnabled(False)  # AUDIT-02-6
-
         session_id = (
             Path(self.current_session_path).name
             if self.current_session_path
@@ -2947,9 +3007,9 @@ class MainWindow(QMainWindow):
         logger.info("Packing mode UI enabled successfully")
 
     def _show_session(self, session_id, packing_list=""):
-        """The session's id in the bar, and its tooltip, set together."""
-        self.command_bar.set_session(session_id)
-        self.command_bar.session_label.setToolTip(packing_list if session_id else "")
+        """The open list in the bar, with its session's id."""
+        self.command_bar.set_lists(self.work_list.lists())
+        self.command_bar.set_session(session_id, packing_list)
 
     def open_session_browser(self):
         """Show the Sessions page.
@@ -2992,15 +3052,7 @@ class MainWindow(QMainWindow):
             logger.warning(
                 "Attempted to start/resume packing while a session is already active"
             )
-            open_id = (
-                Path(self.current_session_path).name
-                if self.current_session_path
-                else _("A session")
-            )
-            self._toast(
-                _("{session} is open. End it before opening another.", session=open_id),
-                role="info",
-            )
+            self._refuse_switch()
             return
 
         self._last_start = {

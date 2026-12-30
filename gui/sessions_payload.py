@@ -1103,11 +1103,14 @@ def work_payload(
     failed: set | None = None,
     loading: bool = False,
     server_down: bool = False,
+    query: str = "",
 ) -> dict[str, Any]:
     """The work list. `clients` is (id, name); `entries` and `hidden` (session
     ids not to show) are by client id. `loading` is true until every client has
-    answered once: until then nothing says there is nothing to pack."""
+    answered once: until then nothing says there is nothing to pack. `query`
+    keeps the rows whose client, list or session id holds it."""
     now = _now(now)
+    wanted = query.strip().casefold()
     hidden = hidden or {}
     failed = failed or set()
     groups: dict[str, list] = {key: [] for key, _label, _held in _WORK_GROUPS}
@@ -1122,6 +1125,8 @@ def work_payload(
                 continue
             at = _at(_started(entry), now)
             row = _work_row(client_id, name, entry, group, now, worker_id, server_down)
+            if wanted and wanted not in f"{name} {row['list']} {entry.get('session_id', '')}".casefold():
+                continue
             groups[group].append(((at.timestamp() if at else 0.0, name, row["list"]), row))
 
     shown = []
@@ -1145,7 +1150,8 @@ def work_payload(
         "groups": shown,
         "failed": errors,
         "loading": loading and not shown,
-        "empty": not (shown or errors or loading),
+        "empty": not (shown or errors or loading or wanted),
+        "noMatch": bool(wanted) and not (shown or loading),
         "older": _n("{n} older list is in Sessions",
-                    "{n} older lists are in Sessions", older) if older else "",
+                    "{n} older lists are in Sessions", older) if older and not wanted else "",
     }

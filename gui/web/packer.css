@@ -15,6 +15,8 @@
   --pm-band-size: 36pt;
   --pm-raw-size: 27pt;
   --pm-note-size: 17pt;
+  /* The order's number, the size the bar had it. */
+  --pm-number-size: 24pt;
   --pm-count-size: 220pt;
   --pm-tile-w: 150px;
   --pm-tile-h: 104px;
@@ -83,7 +85,7 @@
 .doc-main[data-flash="warning"] { --flash: var(--status-warning); }
 .doc-main[data-flash="danger"] { --flash: var(--status-danger-dot); }
 
-/* --- the strip: courier, note, orders left, views ------------------------ */
+/* --- the strip: the order's number, courier and note --------------------- */
 
 .pm-strip {
   flex: none;
@@ -98,6 +100,7 @@
   background: var(--surface);
 }
 .pm-order { flex: 1 1 420px; min-width: 0; display: flex; align-items: center; gap: 16px; }
+.pm-number { font-family: var(--font-family-mono); font-size: var(--pm-number-size); white-space: nowrap; }
 .pm-order-chips { display: flex; flex-wrap: wrap; column-gap: 16px; row-gap: 2px; }
 .pm-chip { font-size: var(--type-heading-size); font-weight: 700; overflow-wrap: anywhere; }
 /* Wraps, never cut: a note is an instruction. A long one scrolls, or it
@@ -112,23 +115,6 @@
   font-size: var(--pm-note-size);
   overflow-wrap: anywhere;
 }
-.pm-orders { margin-left: auto; color: var(--text-secondary); white-space: nowrap; }
-.pm-view-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 40px;
-  padding: 0 12px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--kit-radius-card);
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-weight: 700;
-  white-space: nowrap;
-}
-.pm-view-button .glyph { width: 16px; height: 16px; }
-
 /* --- the menus: views, and the close-up view's order tabs ---------------- */
 
 .pm-menu {
@@ -627,8 +613,6 @@
 .nq-courier { grid-column: 1 / -1; font-size: var(--type-caption-size); color: var(--text-secondary); overflow-wrap: anywhere; }
 
 .ns { gap: 12px; padding: 12px 20px; border-left: 1px solid var(--border); overflow-y: auto; }
-.ns-top { flex: none; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
-.ns-orders { color: var(--text-secondary); white-space: nowrap; }
 .ns-order { display: flex; flex-direction: column; gap: 6px; }
 .ns-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .ns-number { font-family: var(--font-family-mono); font-size: var(--type-display-xl-size); font-weight: 700; overflow-wrap: anywhere; }

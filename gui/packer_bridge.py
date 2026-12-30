@@ -372,7 +372,6 @@ class PackerBridge(PageBridge):
     viewChanged = Signal()
     footerChanged = Signal()
     historyChanged = Signal()
-    progressChanged = Signal()
     sessionEndChanged = Signal()
     unsavedChanged = Signal()
     collisionsChanged = Signal()
@@ -407,6 +406,7 @@ class PackerBridge(PageBridge):
     skipAnswered = Signal(str, str)
     skipCancelled = Signal()
     menuToggled = Signal(bool)
+    toggleViewMenu = Signal()  # JS-facing: the bar's View button
     closeMenus = Signal()  # JS-facing: Esc, pressed where the page cannot hear it
     openOrderRequested = Signal(str)
     barcodeSaveRequested = Signal(str, str)  # picked SKU, SKU to replace
@@ -423,7 +423,6 @@ class PackerBridge(PageBridge):
         self._view: dict = {"name": "table", "worker": ""}
         self._footer: dict = {}
         self._history: list = []
-        self._progress: dict = {}
         self._session_end: dict = {}
         self._unsaved = False
         self._collisions = ""
@@ -473,11 +472,6 @@ class PackerBridge(PageBridge):
         return self._history
 
     history = Property("QVariantList", _get_history, notify=historyChanged)
-
-    def _get_progress(self) -> dict:
-        return self._progress
-
-    progress = Property("QVariantMap", _get_progress, notify=progressChanged)
 
     def _get_session_end(self) -> dict:
         return self._session_end
@@ -679,10 +673,6 @@ class PackerBridge(PageBridge):
     def set_history(self, rows: list) -> None:
         self._history = list(rows or [])
         self.historyChanged.emit()
-
-    def set_progress(self, payload: dict) -> None:
-        self._progress = dict(payload or {})
-        self.progressChanged.emit()
 
     def flash(self, role: str) -> None:
         self.scanFlashed.emit(str(role))

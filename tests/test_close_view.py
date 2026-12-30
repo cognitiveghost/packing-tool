@@ -181,12 +181,12 @@ def test_the_view_menu_opens_and_a_press_elsewhere_closes_it(page, qtbot):  # no
     bridge.viewRequested.connect(asked.append)
     bridge.set_view("table", "Ivan")
     _until_js(qtbot, view, "document.getElementById('view-menu-worker').textContent.includes('Ivan')")
-    button = "#strip [data-action='viewMenu']"
-    _click(view, button)
+    button = bridge.toggleViewMenu.emit
+    button()
     qtbot.waitUntil(lambda: toggled == [True], timeout=5000)
     _click(view, "#keys")
     qtbot.waitUntil(lambda: toggled == [True, False], timeout=5000)
-    _click(view, button)
+    button()
     _click(view, "#view-menu [data-view='near']")
     qtbot.waitUntil(lambda: asked == ["near"], timeout=5000)
     assert _eval(qtbot, view, "document.getElementById('view-menu').hidden") is True
