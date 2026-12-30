@@ -118,6 +118,8 @@ class PackerModeWidget(QWidget):
     end_session_requested = Signal()  # P8's primary action
     reopen_requested = Signal()  # beside "already packed"
     map_barcode_requested = Signal(str)  # raw barcode from an unmatched scan
+    map_elsewhere_requested = Signal(str)  # barcode: "Another SKU…" in its dialog
+    barcode_mapping_picked = Signal(str, str, bool)  # barcode, SKU, replace
     manual_confirm_requested = Signal(str, int)  # (SKU, row) confirmed by hand, not scanned
     view_changed = Signal(str)  # the packer picked a distance view
     close_view_changed = Signal(bool)  # the packer picked, or left, Close-up
@@ -186,6 +188,8 @@ class PackerModeWidget(QWidget):
         self._question: dict = {}
         # The Skip order reason dialog, open while non-empty (see _on_skip_clicked).
         self._skip: dict = {}
+        # The Map barcode dialog, open while non-empty (see ask_barcode).
+        self._mapping: dict = {}
         self._order_number = ""
         # The reset that follows a finished order. Here, not in MainWindow:
         # showing an order and clearing the screen are what it races with.
@@ -205,6 +209,9 @@ class PackerModeWidget(QWidget):
         self.bridge.keepExtraRequested.connect(self._on_extra_confirmed)
         self.bridge.removeExtraRequested.connect(self._on_extra_removed)
         self.bridge.mapBarcodeRequested.connect(self._on_map_barcode)
+        self.bridge.barcodeSaveRequested.connect(self._on_barcode_save)
+        self.bridge.barcodeElsewhereRequested.connect(self._on_barcode_elsewhere)
+        self.bridge.barcodeCancelled.connect(self._on_barcode_cancelled)
         self.bridge.endSessionRequested.connect(self.end_session_requested.emit)
         self.bridge.reopenRequested.connect(self.reopen_requested.emit)
         self.bridge.openOrderRequested.connect(self._on_open_order)
@@ -368,14 +375,15 @@ class PackerModeWidget(QWidget):
 
         Off when the session is over, another PC took the list, a question is
         open, or the widget is paused (a finished order held on screen, or the
-        window about to leave Packer Mode), or a skip reason is being asked.
-        Skip order follows it, and needs an order.
+        window about to leave Packer Mode), or a skip reason or a barcode's
+        product is being asked. Skip order follows it, and needs an order.
         """
         off = (
             self._session_over
             or self._taken_over
             or bool(self._question)
             or bool(self._skip)
+            or bool(self._mapping)
             or self._paused
         )
         self.scanner_input.setEnabled(not off)
@@ -389,10 +397,12 @@ class PackerModeWidget(QWidget):
             self.set_focus_to_scanner()
 
     def _sync_escape(self) -> None:
-        """Esc opens the reason dialog, closes it again, and closes a menu."""
+        """Esc opens the reason dialog, closes it again, and closes a menu or
+        the Map barcode dialog."""
         open_order = self._order_open and not self._held
         self._skip_escape.setEnabled(
             bool(self._skip)
+            or bool(self._mapping)
             or self._menu_open
             or (open_order and self.scanner_input.isEnabled())
         )
@@ -516,6 +526,8 @@ class PackerModeWidget(QWidget):
     def _on_escape(self):
         if self._menu_open:
             self._close_menus()
+        elif self._mapping:
+            self._on_barcode_cancelled()
         elif self._skip:
             self._on_skip_cancelled()
         else:
@@ -637,10 +649,81 @@ class PackerModeWidget(QWidget):
             }
         )
 
-    def _drop_skip(self):
-        """Close the skip reason dialog without skipping anything."""
+    def _drop_dialogs(self):
+        """Close the skip reason and Map barcode dialogs, doing nothing."""
         self._skip = {}
         self.bridge.set_skip({})
+        self._mapping = {}
+        self.bridge.set_mapping({})
+
+    # ─── The Map barcode dialog ───────────────────────────────────────────────
+
+    def ask_barcode(self, barcode: str, client: str) -> bool:
+        """Ask which unpacked line of this order an unmatched barcode is.
+
+        The order stays on screen behind it and the scanner is off until it is
+        answered. False, with nothing opened, when no line is left to pick.
+        """
+        if not self._order_open or self._held or self._taken_over:
+            return False
+        lines: dict[str, dict] = {}
+        for row in self._rows:
+            if row["packed"] >= row["required"]:
+                continue
+            line = lines.setdefault(
+                normalize_sku(row["sku"]),
+                {"sku": row["sku"], "product": row["product"], "packed": 0, "required": 0},
+            )
+            line["packed"] += row["packed"]
+            line["required"] += row["required"]
+        if not lines:
+            return False
+        self._close_menus()
+        self._mapping = {
+            "barcode": barcode,
+            "order": order_label(self._order_number),
+            "client": client,
+            "lines": list(lines.values()),
+            "problem": "",
+            "replace": False,
+        }
+        self.bridge.set_mapping(self._mapping)
+        self._sync_scanner()
+        return True
+
+    def show_barcode_problem(self, text: str, *, replace: bool = False):
+        """The save was refused or failed: say why in the dialog, which stays.
+
+        `replace` turns the save button into Replace: the barcode already maps
+        to another SKU, and pressing it again means it.
+        """
+        if not self._mapping:
+            return
+        self._mapping = {**self._mapping, "problem": text, "replace": replace}
+        self.bridge.set_mapping(self._mapping)
+
+    def close_barcode_dialog(self):
+        """Take the Map barcode dialog down and give the scanner back."""
+        if not self._mapping:
+            return
+        self._drop_dialogs()
+        self._sync_scanner()
+
+    def _on_barcode_save(self, sku: str):
+        if any(line["sku"] == sku for line in self._mapping.get("lines", [])):
+            self.barcode_mapping_picked.emit(
+                self._mapping["barcode"], sku, self._mapping["replace"]
+            )
+
+    def _on_barcode_elsewhere(self):
+        barcode = self._mapping.get("barcode")
+        if barcode is None:
+            return
+        self.close_barcode_dialog()
+        self.map_elsewhere_requested.emit(barcode)
+
+    def _on_barcode_cancelled(self):
+        self.close_barcode_dialog()
 
     def _on_skip_clicked(self):
         """Open the skip reason dialog in the page. Nothing is skipped yet."""
@@ -665,14 +748,14 @@ class PackerModeWidget(QWidget):
             cleaned = clean_reason(code, text)
         except ValueError:
             return  # blank or unknown: the dialog stays open
-        self._drop_skip()
+        self._drop_dialogs()
         self._sync_scanner()
         self.skip_order_requested.emit(cleaned["code"], cleaned["text"])
 
     def _on_skip_cancelled(self):
         if not self._skip:
             return
-        self._drop_skip()
+        self._drop_dialogs()
         self._sync_scanner()
 
     def _on_map_sku_requested(self, sku: str):
@@ -762,7 +845,7 @@ class PackerModeWidget(QWidget):
         # A question is about a row of the order it was asked on.
         self._question = {}
         self.bridge.set_question({})
-        self._drop_skip()
+        self._drop_dialogs()
         self._order_open = True
         self._selected = -1
         self._packed_units = []
@@ -937,7 +1020,7 @@ class PackerModeWidget(QWidget):
         the only way to end the session from this screen.
         """
         self._clear_timer.stop()
-        self._drop_skip()
+        self._drop_dialogs()
         if self._session_over:
             return
         self._items = []
@@ -977,7 +1060,7 @@ class PackerModeWidget(QWidget):
             payload: gui.packer_bridge.session_end_payload()'s title and body.
         """
         self._session_over = True
-        self._drop_skip()
+        self._drop_dialogs()
         self.bridge.set_session_end(payload)
         self._push_order_info()
         self._push_queue()
@@ -1024,7 +1107,7 @@ class PackerModeWidget(QWidget):
         self._taken_over = True
         self._question = {}
         self.bridge.set_question({})
-        self._drop_skip()
+        self._drop_dialogs()
         self.bridge.set_takeover({"holder": str(holder), "list": str(list_name)})
         self._sync_scanner()
 

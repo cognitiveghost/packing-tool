@@ -119,7 +119,7 @@ Two warnings look alike, but they mean different things.
 **No match** means the barcode is not an item of this order, and the SKU mapping does not turn it into one. The banner says **Unknown SKU 0000000000000 — scan again or map it**, and the scan appears as a row marked **No match** with the text **Not a SKU or barcode this client knows**. Only the latest unmatched code is shown. **Show all** lists the others.
 
 1. Look at the product. If it is the wrong product, or a product from another order, set it aside.
-2. If it is an item of this order, but its barcode is not in the mapping, click **Map barcode…** on the row. Add the barcode in Part 2, "Map a SKU from Packer Mode". Then scan the item again.
+2. If it is an item of this order, but its barcode is not in the mapping, click **Map barcode…** on the row. A small window asks **Which product is this barcode?** and lists the lines of this order that are not packed yet. Click the product, then **Save as** its SKU. The mapping is saved for every PC and the scan counts at once. The scanner is off while the window is open.
 
 ![Packer Mode with a No match row for barcode 0000000000000 and its Map barcode button](img/en/packer-nomatch.png)
 
@@ -248,7 +248,7 @@ If the file server cannot be reached, the page shows **Couldn’t save to the fi
 Use this when a scan has no mapping. The page opens over Packer Mode, and the add is saved at once.
 
 1. On an item line with a **Map SKU** button, click it. The SKU is filled in and cannot be changed. Scan or type the product barcode, then click **Add**.
-2. On a **No match** row, click **Map barcode…**. The barcode is filled in and cannot be changed. Type the SKU, or pick it from the lines below. If the SKU is not on this order, the page says **Not on this order. Pick one of the lines below.**
+2. **Map barcode…** on a **No match** row opens a small window over the order (see Part 1, "Extra and No match"). If the barcode already maps to another SKU, the window says so, and the button changes to **Replace with** your pick. **Another SKU…** opens the SKU mapping page with the barcode filled in: type the SKU, or pick any line of this order. If the SKU is not on this order, the page says **Not on this order. Pick one of the lines below.**
 3. Click **Back to packing** to leave without a change.
 
 ![The SKU mapping page opened from Packer Mode, with the SKU 01-FACE-1002 filled in](img/en/quick-map.png)

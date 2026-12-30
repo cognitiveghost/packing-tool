@@ -78,7 +78,8 @@ def open_quick(window, qtbot, *, sku=None, barcode=None):
         bridge.mapSku(sku)
         field = "d-barcode"
     else:
-        bridge.mapBarcode(barcode)
+        bridge.mapBarcode(barcode)  # asks in the small window first
+        bridge.otherSku()  # "Another SKU…": today's page
         field = "d-sku"
     qtbot.waitUntil(lambda: on_setup(window), timeout=3000)
     view = window.setup_pages.view

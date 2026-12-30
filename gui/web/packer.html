@@ -210,6 +210,22 @@
     </section>
   </div>
 
+  <div class="scrim" id="map" hidden>
+    <section class="dialog map-dialog" role="dialog" aria-modal="true" aria-labelledby="map-title">
+      <p class="dialog-title" id="map-title" data-i18n>Which product is this barcode?</p>
+      <p class="map-code mono" id="map-code"></p>
+      <p class="map-head" id="map-head"></p>
+      <div class="map-lines" id="map-lines" role="radiogroup" aria-labelledby="map-head"></div>
+      <p class="map-note"><span id="map-more"></span> <span id="map-saved"></span></p>
+      <p class="map-problem" id="map-problem" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button class="btn ghost map-other" type="button" data-action="mapOther" data-i18n>Another SKU…</button>
+        <button class="btn secondary" type="button" data-action="mapCancel" data-i18n>Cancel</button>
+        <button class="btn primary" type="button" id="map-save" data-action="mapSave" disabled></button>
+      </div>
+    </section>
+  </div>
+
   <div class="scrim" id="takeover" hidden>
     <section class="dialog danger">
       <p class="dialog-title">

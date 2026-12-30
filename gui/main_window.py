@@ -54,7 +54,7 @@ from gui.packer_bridge import order_label, session_end_payload
 from gui.packer_mode_widget import PackerModeWidget
 from gui.sessions_page import SessionsPage
 from gui.sessions_payload import session_key
-from gui.setup_pages import SetupPages
+from gui.setup_pages import SetupPages, save_barcode
 from gui.setup_payload import order_choices, quick_payload
 from gui.theme import apply_theme, current_tokens
 from gui.work_list import WorkList
@@ -549,6 +549,8 @@ class MainWindow(QMainWindow):
         self.packer_mode_widget.map_barcode_requested.connect(
             self._on_map_barcode_from_packer
         )
+        self.packer_mode_widget.map_elsewhere_requested.connect(self._open_barcode_page)
+        self.packer_mode_widget.barcode_mapping_picked.connect(self._on_barcode_picked)
 
         # Worker selection and SKU mapping: the setup document, full window
         # (spec 2026-10-09 section 4). Lambdas, so a test that replaces a
@@ -2769,7 +2771,34 @@ class MainWindow(QMainWindow):
 
     def _on_map_barcode_from_packer(self, barcode: str):
         """Map barcode… on a No match row: the barcode is known, the SKU is one
-        of this order's lines (owner decision, spec 2026-10-09 section 2)."""
+        of this order's lines (owner decision, spec 2026-10-09 section 2).
+
+        Asked in a small window over the order; the mapping page only when no
+        unpacked line is left to offer, or through its "Another SKU…"."""
+        if not (self.logic and order_choices(self.logic.current_order_state)
+                and self.current_client_id):
+            self.packer_mode_widget.set_focus_to_scanner()
+            return
+        if not self.packer_mode_widget.ask_barcode(barcode, self.client_combo.currentText()):
+            self._open_barcode_page(barcode)
+
+    def _on_barcode_picked(self, barcode: str, sku: str, replace: bool):
+        """Save from the Map barcode window."""
+        widget = self.packer_mode_widget
+        if not (self.current_client_id and self.logic):
+            return
+        mapping, problem, clash = save_barcode(
+            self.profile_manager, self.current_client_id, barcode, sku, replace=replace
+        )
+        if problem:
+            widget.show_barcode_problem(problem, replace=clash)
+            return
+        self.logic.set_sku_map(mapping)
+        widget.close_barcode_dialog()
+        self._mapped("barcode", barcode, sku)
+
+    def _open_barcode_page(self, barcode: str):
+        """Today's quick map page, with the barcode filled in."""
         choices = order_choices(self.logic.current_order_state) if self.logic else []
         if not (choices and self.current_client_id):
             self.packer_mode_widget.set_focus_to_scanner()
@@ -2791,19 +2820,20 @@ class MainWindow(QMainWindow):
             self.logic.set_sku_map(mapping)
             logger.info(f"Quick-mapped barcode '{barcode}' → SKU '{sku}'")
 
-        def after():
-            self.packer_mode_widget.show_notification(
-                _("Mapped: {barcode} → {sku}", barcode=barcode, sku=sku), "status_success"
-            )
-            if kind == "barcode" and self.logic:
-                # It matches an item now, so its "No match" row goes with the mapping.
-                self.logic.unknown_scans = [
-                    scan for scan in self.logic.unknown_scans if scan != barcode
-                ]
-                self.packer_mode_widget.show_unknown_scans(self.logic.unknown_scans)
-                self.on_scanner_input(barcode)
+        self._leave_setup(lambda: self._mapped(kind, barcode, sku))
 
-        self._leave_setup(after)
+    def _mapped(self, kind: str, barcode: str, sku: str):
+        """Say a quick map was saved and, for a barcode, act on its scan."""
+        self.packer_mode_widget.show_notification(
+            _("Mapped: {barcode} → {sku}", barcode=barcode, sku=sku), "status_success"
+        )
+        if kind == "barcode" and self.logic:
+            # It matches an item now, so its "No match" row goes with the mapping.
+            self.logic.unknown_scans = [
+                scan for scan in self.logic.unknown_scans if scan != barcode
+            ]
+            self.packer_mode_widget.show_unknown_scans(self.logic.unknown_scans)
+            self.on_scanner_input(barcode)
 
     def _on_stray_scan(self, text: str):
         """A complete scan that reached no field of a setup page (ADR 0004).

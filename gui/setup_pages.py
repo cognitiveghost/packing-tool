@@ -38,6 +38,28 @@ def _cause(error: ProfileManagerError) -> str:
     return str(error.__cause__ or error)
 
 
+def save_barcode(profile_manager, client_id: str, barcode: str, sku: str, *, replace: bool):
+    """Map one scanned barcode to a SKU now: (whole mapping, problem, is_clash).
+
+    The Map barcode window's save. The mapping page's quick map does the same
+    against the copy it shows; this one reads the file first.
+    """
+    try:
+        editor = MappingEditor(profile_manager.load_sku_mapping(client_id, fresh=True))
+        clash = editor.clash(barcode)
+        remove: list[str] = []
+        if clash is not None and normalize_sku(clash["sku"]) != normalize_sku(sku):
+            if not replace:
+                return None, _("This barcode already maps to {sku}.", sku=clash["sku"]), True
+            if clash["barcode"] != barcode:
+                remove = [clash["barcode"]]
+        return profile_manager.update_sku_mapping(client_id, {barcode: sku}, remove), "", False
+    except ProfileManagerError as error:
+        logger.exception("Could not save the quick mapping")
+        problem = f"{_('Not saved. Try again.')} {_cause(error)}"
+        return None, problem, replace
+
+
 class SetupPages(QWidget):
     workerChosen = Signal(str, str)  # id, name; after "Opening…" has painted
     quitRequested = Signal()

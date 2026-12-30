@@ -18,6 +18,7 @@
   "Another PC": "Друг компютър",
   "Another PC has taken this list over. The last scans here were not saved.": "Друг компютър пое този списък. Последните сканирания тук не са запазени.",
   "Another PC opened this session a moment ago. Try again in a moment.": "Друг компютър отвори тази сесия преди малко. Опитайте отново след малко.",
+  "Another SKU…": "Друг SKU…",
   "Average per item": "Средно на артикул",
   "Average per order": "Средно на поръчка",
   "Average to first scan": "Средно до първото сканиране",
@@ -218,6 +219,7 @@
   "Not active yet": "Още няма активност",
   "Not on this order. Pick one of the lines below.": "Няма го в тази поръчка. Изберете един от редовете по-долу.",
   "Not packed": "Неопаковани",
+  "Not packed yet in order {order}": "Още неопаковани в поръчка {order}",
   "Not saved. Try again.": "Не е запазено. Опитайте отново.",
   "Not started": "Не е започната",
   "Not touched for {n} day": [
@@ -322,6 +324,7 @@
   "Replace": "Замени",
   "Replace it with {sku}?": "Да се замени ли с {sku}?",
   "Replace this list with the copy on the file server": "Замени този списък с копието от файловия сървър",
+  "Replace with {sku}": "Замени с {sku}",
   "Reprioritised": "Преприоритизирана",
   "Resume session": "Продължи сесията",
   "Retry": "Опитай отново",
@@ -334,6 +337,8 @@
   "Save": "Запази",
   "Save CSV": "Запази като CSV",
   "Save Excel": "Запази като Excel",
+  "Save as {sku}": "Запази като {sku}",
+  "Saved for {client} on every PC.": "Записва се за {client} на всеки компютър.",
   "Saved progress could not be read": "Запазеният напредък не можа да се прочете",
   "Saved. Every PC now uses these mappings.": "Запазено. Всички компютри вече използват тези съпоставяния.",
   "Saving session…": "Запазване на сесията…",
@@ -468,6 +473,7 @@
   "Waiting": "Чакащи",
   "Wednesday": "сряда",
   "What happened?": "Какво се случи?",
+  "Which product is this barcode?": "Кой продукт е този баркод?",
   "Worker": "Работник",
   "Worker name": "Име на работник",
   "Working · step {step} of 3": "Работи се · стъпка {step} от 3",
@@ -615,6 +621,10 @@
   "{n} mapping": [
     "{n} съпоставяне",
     "{n} съпоставяния"
+  ],
+  "{n} more line below.": [
+    "Още {n} ред надолу.",
+    "Още {n} реда надолу."
   ],
   "{n} not packed": [
     "{n} неопакована",

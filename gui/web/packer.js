@@ -501,6 +501,74 @@ function renderSkip() {
   renderSkipYes();
 }
 
+/* --- the Map barcode window ---------------------------------------------- */
+
+function renderMapping() {
+  const m = state.bridge.mapping || {};
+  els.map.hidden = !m.barcode;
+  if (!m.barcode) {
+    state.mapFor = "";
+    return;
+  }
+  // A new question starts with nothing picked; a refused save keeps the pick.
+  const fresh = state.mapFor !== m.barcode;
+  if (fresh) {
+    state.mapFor = m.barcode;
+    state.mapSku = "";
+    els.mapCode.textContent = m.barcode;
+    els.mapHead.textContent = t("Not packed yet in order {order}", { order: m.order });
+    els.mapSaved.textContent = t("Saved for {client} on every PC.", { client: m.client });
+    els.mapLines.replaceChildren(...m.lines.map(function (line) {
+      const card = el("button", "radio-card map-line");
+      card.type = "button";
+      card.dataset.action = "mapPick";
+      card.dataset.sku = line.sku;
+      card.setAttribute("role", "radio");
+      card.setAttribute("aria-checked", "false");
+      card.append(el("span", "radio-mark"), el("span", "map-line__sku", line.sku),
+        el("span", "map-line__product", line.product),
+        el("span", "map-line__qty",
+          t("{packed} of {required}", { packed: line.packed, required: line.required })));
+      return card;
+    }));
+    els.mapLines.scrollTop = 0;
+  }
+  state.mapReplace = Boolean(m.replace);
+  els.mapProblem.textContent = m.problem || "";
+  els.mapProblem.hidden = !m.problem;
+  renderMapSave();
+  countMapMore();
+}
+
+function renderMapSave() {
+  const sku = state.mapSku;
+  els.mapSave.disabled = !sku;
+  els.mapSave.textContent = !sku ? t("Save")
+    : state.mapReplace ? t("Replace with {sku}", { sku: sku })
+    : t("Save as {sku}", { sku: sku });
+}
+
+function pickMapLine(sku) {
+  state.mapSku = sku;
+  Array.from(els.mapLines.children).forEach(function (card) {
+    card.setAttribute("aria-checked", String(card.dataset.sku === sku));
+  });
+  renderMapSave();
+}
+
+// How many lines are still out of sight under the list's lower edge.
+function countMapMore() {
+  if (els.map.hidden) return;
+  const edge = els.mapLines.getBoundingClientRect().bottom;
+  const below = Array.from(els.mapLines.children).filter(function (card) {
+    const at = card.getBoundingClientRect();
+    return at.top + at.height / 2 > edge;
+  }).length;
+  els.mapMore.textContent = below
+    ? tn("{n} more line below.", "{n} more lines below.", below)
+    : "";
+}
+
 function renderTakeover() {
   const t = state.bridge.takeover || {};
   els.takeover.hidden = !t.holder;
@@ -706,6 +774,10 @@ const ACTIONS = {
     if (state.skipCode) bridge.answerSkip(state.skipCode, "");
   },
   skipCancel: function (btn, bridge) { bridge.cancelSkip(); },
+  mapPick: function (btn) { pickMapLine(btn.dataset.sku); },
+  mapSave: function (btn, bridge) { if (state.mapSku) bridge.saveBarcode(state.mapSku); },
+  mapOther: function (btn, bridge) { bridge.otherSku(); },
+  mapCancel: function (btn, bridge) { bridge.cancelBarcode(); },
 };
 
 function onActionClick(event) {
@@ -750,6 +822,8 @@ const IDS = {
   question: "question", questionSku: "question-sku",
   questionRemaining: "question-remaining", questionRest: "question-rest",
   skip: "skip", skipTitle: "skip-title", skipReasons: "skip-reasons", skipYes: "skip-yes",
+  map: "map", mapCode: "map-code", mapHead: "map-head", mapLines: "map-lines",
+  mapMore: "map-more", mapSaved: "map-saved", mapProblem: "map-problem", mapSave: "map-save",
   takeover: "takeover", takeoverHolder: "takeover-holder", takeoverList: "takeover-list",
 };
 
@@ -779,6 +853,7 @@ new QWebChannel(qt.webChannelTransport, function (channel) {
     [bridge.questionChanged, renderQuestion],
     [bridge.skipChanged, renderSkip],
     [bridge.takeoverChanged, renderTakeover],
+    [bridge.mappingChanged, renderMapping],
     [bridge.waitingChanged, renderWaiting],
     [bridge.queueChanged, renderQueue],
     [bridge.orderInfoChanged, renderOrderInfo],
@@ -802,10 +877,14 @@ new QWebChannel(qt.webChannelTransport, function (channel) {
   // One listener at the root: the row buttons, the panel's buttons and the
   // two taking-over panels are all under it.
   els.root.addEventListener("click", onActionClick);
-  // Escape closes the Skip dialog only while it is open.
+  // Escape closes the Skip and Map barcode dialogs only while they are open.
   document.addEventListener("keydown", function (event) {
-    if (event.key === "Escape" && !els.skip.hidden) state.bridge.cancelSkip();
+    if (event.key !== "Escape") return;
+    if (!els.skip.hidden) state.bridge.cancelSkip();
+    if (!els.map.hidden) state.bridge.cancelBarcode();
   });
+  els.mapLines.addEventListener("scroll", countMapMore);
+  window.addEventListener("resize", countMapMore);
 
   // After the first renders, so the first report is of a drawn page.
   reportPaints(bridge);

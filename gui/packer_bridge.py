@@ -379,6 +379,7 @@ class PackerBridge(PageBridge):
     questionChanged = Signal()
     skipChanged = Signal()
     takeoverChanged = Signal()
+    mappingChanged = Signal()
     waitingChanged = Signal()
     queueChanged = Signal()
     orderInfoChanged = Signal()
@@ -408,6 +409,9 @@ class PackerBridge(PageBridge):
     menuToggled = Signal(bool)
     closeMenus = Signal()  # JS-facing: Esc, pressed where the page cannot hear it
     openOrderRequested = Signal(str)
+    barcodeSaveRequested = Signal(str)  # the picked SKU
+    barcodeElsewhereRequested = Signal()
+    barcodeCancelled = Signal()
     reopenOrderRequested = Signal(str)
 
     def __init__(self, parent=None):
@@ -425,6 +429,7 @@ class PackerBridge(PageBridge):
         self._collisions = ""
         self._question: dict = {}
         self._skip: dict = {}
+        self._mapping: dict = {}
         self._takeover: dict = {}
         self._waiting: dict = {}
         self._queue: dict = {}
@@ -506,6 +511,14 @@ class PackerBridge(PageBridge):
     # The open Skip order dialog: {"order", "reasons": [{"code", "label"}]};
     # {} when closed.
     skip = Property("QVariantMap", _get_skip, notify=skipChanged)
+
+    def _get_mapping(self) -> dict:
+        return self._mapping
+
+    # The open Map barcode dialog: {"barcode", "order", "client", "lines":
+    # [{"sku", "product", "packed", "required"}], "problem", "replace"}; {} when
+    # closed.
+    mapping = Property("QVariantMap", _get_mapping, notify=mappingChanged)
 
     def _get_takeover(self) -> dict:
         return self._takeover
@@ -611,6 +624,18 @@ class PackerBridge(PageBridge):
         self.skipCancelled.emit()
 
     @Slot(str)
+    def saveBarcode(self, sku) -> None:
+        self.barcodeSaveRequested.emit(str(sku))
+
+    @Slot()
+    def otherSku(self) -> None:
+        self.barcodeElsewhereRequested.emit()
+
+    @Slot()
+    def cancelBarcode(self) -> None:
+        self.barcodeCancelled.emit()
+
+    @Slot(str)
     def openWaiting(self, order) -> None:
         self.openOrderRequested.emit(str(order))
 
@@ -681,6 +706,10 @@ class PackerBridge(PageBridge):
     def set_skip(self, payload: dict) -> None:
         self._skip = dict(payload or {})
         self.skipChanged.emit()
+
+    def set_mapping(self, payload: dict) -> None:
+        self._mapping = dict(payload or {})
+        self.mappingChanged.emit()
 
     def set_waiting(self, payload: dict) -> None:
         self._waiting = dict(payload or {})

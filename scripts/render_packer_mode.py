@@ -231,6 +231,13 @@ def main(argv: list[str]) -> int:
         widget.show_notification(
             "Unknown SKU 4006381333931 — scan again or map it", "status_danger")
         shoot("7b-{theme}-close-unknown")
+        widget.ask_barcode("4006381333931", "Acme Cosmetics")
+        settle()
+        js("document.querySelector(\".map-line[data-sku='CLN-200']\").click()")
+        shoot("7e-{theme}-close-map")
+        widget.show_barcode_problem("This barcode already maps to TNR-150.", replace=True)
+        shoot("7f-{theme}-close-map-clash")
+        widget.close_barcode_dialog()
         js("document.querySelector('#near-side [data-action=viewMenu]').click()")
         shoot("7c-{theme}-close-menu")
         js("document.querySelector('#near-side [data-action=viewMenu]').click()")
