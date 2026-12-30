@@ -231,6 +231,11 @@ def main(argv: list[str]) -> int:
             scan_sku(sku)
         shoot("packer-scanning")
 
+        # packer-closeup: the same order in the view for a sitting station.
+        window.packer_mode_widget.bridge.setView("near")
+        shoot("packer-closeup")
+        window.packer_mode_widget.bridge.setView("table")
+
         # packer-extra: a line already fully packed, scanned again. Removed afterwards, as a packer would.
         scan_sku(first_mapped[0])
         shoot("packer-extra")
@@ -239,6 +244,11 @@ def main(argv: list[str]) -> int:
         # packer-nomatch: a barcode that is in no list.
         scan("0000000000000")
         shoot("packer-nomatch")
+
+        # packer-map: the small window that maps that barcode to a line of this order.
+        window.packer_mode_widget.bridge.mapBarcode("0000000000000")
+        shoot("packer-map")
+        window.packer_mode_widget._drop_dialogs()
         window.logic.unknown_scans.clear()
         window.packer_mode_widget.show_unknown_scans([])
 
