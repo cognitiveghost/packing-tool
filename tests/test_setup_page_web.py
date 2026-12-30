@@ -62,6 +62,7 @@ def show_workers(page, qtbot, workers=SIX, **kwargs):
     bridge.set_workers(workers_payload(workers, now=NOW, **kwargs))
     bridge.set_page("workers")
     settle(qtbot, bridge)
+    qtbot.wait(450)  # the page takes no number key or Enter right after it opens
 
 
 def show_mapping(page, qtbot, editor=None, **kwargs):
@@ -153,9 +154,37 @@ def test_a_scan_picks_nobody(page, qtbot, scan):
     picked = record(bridge, "workerPicked")
     scanned = record(bridge, "strayScanned")
     key(view, qtbot, *scan)
-    qtbot.wait(400)
+    qtbot.wait(600)
     assert picked == []
     assert scanned == ([("".join(scan[:-1]),)] if scan[-1] == "Enter" else [])
+
+
+def enter_goes_to_the_button(view, qtbot):
+    """False when the page stops the Enter from pressing what has the focus."""
+    return eval_js(
+        qtbot, view,
+        "document.activeElement.dispatchEvent(new KeyboardEvent('keydown', "
+        "{key: 'Enter', bubbles: true, cancelable: true}))")
+
+
+def test_enter_presses_the_row_for_a_person_only(page, qtbot):
+    view, _bridge = page
+    show_workers(page, qtbot)
+    assert enter_goes_to_the_button(view, qtbot)
+    qtbot.wait(450)
+    key(view, qtbot, "ArrowDown")
+    assert enter_goes_to_the_button(view, qtbot)  # an arrow is not typing
+
+
+def test_a_late_or_second_enter_after_a_scan_presses_nothing(page, qtbot):
+    view, bridge = page
+    show_workers(page, qtbot)
+    scanned = record(bridge, "strayScanned")
+    key(view, qtbot, "4", "0", "0", "6")
+    qtbot.wait(700)  # a slow connection holds the Enter back
+    assert not enter_goes_to_the_button(view, qtbot)
+    assert not enter_goes_to_the_button(view, qtbot)  # a scanner sending two
+    qtbot.waitUntil(lambda: scanned == [("4006",)], timeout=3000)
 
 
 def test_a_held_or_unused_number_picks_nobody(page, qtbot):
@@ -163,9 +192,9 @@ def test_a_held_or_unused_number_picks_nobody(page, qtbot):
     show_workers(page, qtbot)
     picked = record(bridge, "workerPicked")
     key(view, qtbot, "3", repeat=True)
-    qtbot.wait(300)
+    qtbot.wait(600)
     key(view, qtbot, "9")  # six workers
-    qtbot.wait(300)
+    qtbot.wait(600)
     assert picked == []
 
 
@@ -182,7 +211,7 @@ def test_numbers_typed_into_a_new_name_pick_nobody(page, qtbot):
     picked = record(bridge, "workerPicked")
     click(view, qtbot, "w-new")
     key(view, qtbot, "2")
-    qtbot.wait(300)
+    qtbot.wait(600)
     assert picked == []
 
 

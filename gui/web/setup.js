@@ -20,9 +20,14 @@ const view = {
   keyPick: 0,       // the timer behind a number key
 };
 
-// A scanner types its characters a few milliseconds apart, a person does not.
-// A digit picks a worker only with this long a silence on both sides of it.
-const SCAN_GAP_MS = 150;
+// Worker selection only. A scanner types its characters close together, so a
+// digit picks a worker, and Enter presses a button, only with this long a
+// silence around it. Longer than a scanner's gaps over a slow connection.
+const PICK_WAIT_MS = 400;
+// An Enter this close after typed characters ends a scan, however late it is.
+const SCAN_ENTER_MS = 2000;
+// Moving about is not typing: an Enter right after an arrow is a person.
+const MOVE_KEYS = ["Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const ARROW = "M5 12h14M12 5l7 7-7 7";
@@ -88,6 +93,7 @@ function key(text) {
 function renderPage() {
   const page = view.bridge.page;
   view.stray = "";
+  view.lastKey = performance.now();  // a scan may be in flight
   clearTimeout(view.keyPick);
   if (page !== "workers") closeForm();
   if (page !== "mapping") {
@@ -134,7 +140,9 @@ function renderWorkers() {
   show(els.wNew, !failed && !view.creating);
   show(els.wForm, !failed && view.creating);
   // Nothing has the focus yet: the last packer gets it, so Enter picks them.
-  if (!view.creating && document.activeElement === document.body) {
+  // Retry, hidden by its own success, still counts as nothing.
+  const held = document.activeElement;
+  if (!view.creating && (held === document.body || held.closest("[hidden]"))) {
     const first = els.wList.querySelector("[data-worker]");
     if (first) first.focus();
   }
@@ -147,7 +155,7 @@ function numberKey(key) {
   view.keyPick = setTimeout(function () {
     const row = ((view.bridge.workers || {}).rows || []).find(function (r) { return r.key === key; });
     if (row && view.bridge.page === "workers" && !view.creating) view.bridge.pickWorker(row.id);
-  }, SCAN_GAP_MS);
+  }, PICK_WAIT_MS);
 }
 
 function stepWorker(by) {
@@ -585,6 +593,10 @@ function escapePressed() {
 function onKey(event) {
   const target = event.target;
   const inField = target instanceof HTMLInputElement && !target.disabled;
+  // Alt and Ctrl count too: some scanners send their characters that way.
+  const now = performance.now();
+  const gap = now - view.lastKey;
+  if (MOVE_KEYS.indexOf(event.key) < 0) view.lastKey = now;
   if ((event.ctrlKey || event.metaKey) && String(event.key).toLowerCase() === "s") {
     event.preventDefault();
     save();
@@ -610,13 +622,18 @@ function onKey(event) {
       stepWorker(event.key === "ArrowDown" ? 1 : -1);
       return;
     }
-    if (event.key.length === 1 || event.key === "Enter") {
+    if (event.key === "Enter") {
       clearTimeout(view.keyPick);
-      const now = performance.now();
-      const alone = now - view.lastKey >= SCAN_GAP_MS;
-      view.lastKey = now;
-      if (alone) {
-        view.stray = "";  // a person: what came before is not part of a scan
+      if (gap >= SCAN_ENTER_MS) view.stray = "";  // typed long ago: a person
+      // A second Enter, or one with nothing kept, must not press a button.
+      if (!view.stray && (gap < PICK_WAIT_MS || event.repeat)) {
+        event.preventDefault();
+        return;
+      }
+    } else if (event.key.length === 1) {
+      clearTimeout(view.keyPick);
+      if (gap >= PICK_WAIT_MS) {
+        view.stray = "";  // a new burst
         if (!event.repeat) numberKey(event.key);
       }
     }

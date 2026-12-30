@@ -60,6 +60,13 @@ takes up to 150 ms on the way back.
 - The owner checks all of this on Windows with a real scanner before a release: the wedge's timing cannot
   be reproduced offscreen.
 
+## Worker selection's number keys (2026-12-30)
+
+Keys 1 to 9 pick a worker, and a barcode is mostly digits, so this one page does tell a person from a
+scanner by time: a digit picks, and Enter presses a button, only after a silence. The known limit: a scan
+that stalls for more than 0.4 s right after its first digit signs that row in. The name is in the sidebar,
+and **Switch worker…** puts it right. Nothing is written by the pick.
+
 ## Alternatives considered
 
 **Tell a scan from typing by its speed.** Rejected: the app is used over RDP, where typed keys arrive in
