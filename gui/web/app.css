@@ -654,6 +654,8 @@ button.app-dorder { cursor: pointer; }
   padding-left: 30px;
 }
 .app-ditem-wide { grid-column: span 2; }
+/* A note about the order is a sentence: it wraps, it is not cut. */
+.app-ditem-wide .app-cut { white-space: normal; overflow-wrap: anywhere; }
 .app-ditem-sku { white-space: nowrap; }
 .app-ditem-name { color: var(--text-secondary); }
 /* Flags wrap onto a second line, and the row grows. */

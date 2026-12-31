@@ -190,7 +190,7 @@ def main(argv: list[str]) -> int:
         shoot("6g-{theme}")
 
         fresh(orders_done=120)
-        widget.show_session_complete(session_end_payload(120, 120, 0, 1290, 11520))
+        widget.show_session_complete(session_end_payload(120, 120, 1290, 11520))
         shoot("6h-{theme}")
         # Not a mockup frame: the 6i banner stays above the 6h panel.
         widget.set_unsaved(True)

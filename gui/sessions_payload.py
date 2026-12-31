@@ -584,6 +584,9 @@ def _packed_order(order: dict, now: datetime) -> dict:
     corrections = _count(order.get("corrections"))
     extra = _count(order.get("extra_scans_count"))
     unknown = _count(order.get("unknown_scans_count"))
+    kept = order.get("kept_extras")
+    kept = kept if isinstance(kept, dict) else {}
+    kept_units = sum(_count(n) for n in kept.values())
 
     # One row per list line: its scans share `row` (older records: the SKU).
     lines: dict[Any, dict] = {}
@@ -616,6 +619,10 @@ def _packed_order(order: dict, now: datetime) -> dict:
         items.append(_note_row(
             _n("{n} extra scan · not in this order", "{n} extra scans · not in this order", extra),
             str(extra), [_flag(_("Extra"), "warning")]))
+    for sku, units in kept.items():
+        # The SKU is part of the sentence: a row with its own SKU cell is too narrow for it.
+        items.append(_note_row(f"{sku} · " + _("Extra unit kept in the box"), f"×{_count(units)}",
+                               [_flag(_("Extra"), "warning")]))
     if unknown:
         items.append(_note_row(
             _n("{n} unknown scan · barcode not recognised",
@@ -625,6 +632,8 @@ def _packed_order(order: dict, now: datetime) -> dict:
     flags = _method_flags({scan.get("confirmation_method") for scan in scans})
     if extra:
         flags.append(_flag(_("{n} extra", n=extra), "warning"))
+    if kept_units:
+        flags.append(_flag(_n("{n} kept", "{n} kept", kept_units), "warning"))
     if corrections:
         flags.append(_flag(
             _n("{n} correction", "{n} corrections", corrections), "info"))
@@ -645,7 +654,7 @@ def _packed_order(order: dict, now: datetime) -> dict:
         # Worth a second look. From the record itself, not the flags' words:
         # a hand confirm and a correction are normal packing.
         "check": bool(
-            extra or unknown
+            extra or unknown or kept_units
             or any(scan.get("confirmation_method") == "force_confirmed" for scan in scans)
         ),
     }
@@ -669,6 +678,10 @@ def _open_order(number: str, entries: list, timing: Any) -> dict:
         flags.append(_flag(_("{n} extra", n=extra), "warning"))
     if unknown:
         flags.append(_flag(_("{n} unknown", n=unknown), "neutral"))
+    kept = timing.get("kept_extras")
+    if isinstance(kept, dict) and kept:
+        units = sum(map(_count, kept.values()))
+        flags.append(_flag(_n("{n} kept", "{n} kept", units), "warning"))
     lines = [line for line in entries if isinstance(line, dict)]
     packed = sum(_count(line.get("packed")) for line in lines)
     required = sum(_count(line.get("required")) for line in lines)
@@ -777,6 +790,19 @@ def detail_export_rows(details: dict | None) -> list[dict]:
                 "Quantity": item.get("quantity", 1),
                 "Scanned At": item.get("scanned_at", ""),
                 "Time from Start (s)": item.get("time_from_order_start_seconds", 0),
+            })
+        kept = order.get("kept_extras")
+        for sku, units in (kept.items() if isinstance(kept, dict) else []):
+            rows.append({
+                "Order Number": order.get("order_number", ""),
+                "Order Started": order.get("started_at", ""),
+                "Order Completed": order.get("completed_at", ""),
+                "Order Duration (s)": order.get("duration_seconds", 0),
+                "SKU": sku,
+                "Quantity": units,
+                "Scanned At": "",
+                "Time from Start (s)": "",
+                "Note": "Extra kept in the box",
             })
     return rows
 

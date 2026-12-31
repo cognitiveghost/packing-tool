@@ -329,9 +329,9 @@ def test_the_page_buttons_name_their_order(qtbot):
     overview = _overview(1, skipped=1)
     overview["last"] = {"order": "#2999", "courier": "DPD", "items": 2}
     bridge.set_waiting(waiting_payload(overview))
-    _until_js(qtbot, view, "document.querySelectorAll('#waiting button').length === 2")
+    _until_js(qtbot, view, "document.querySelectorAll('#waiting button:not([hidden])').length === 2")
 
-    view.page().runJavaScript("document.querySelectorAll('#waiting button').forEach(b => b.click())")
+    view.page().runJavaScript("document.querySelectorAll('#waiting button:not([hidden])').forEach(b => b.click())")
 
     qtbot.waitUntil(lambda: bool(opened and reopened))
     assert (opened, reopened) == (["#3000"], ["#2999"])

@@ -344,7 +344,7 @@ def test_all_orders_complete_signal_fires_when_all_done(loaded_logic, qapp):
     assert received == [True]
 
 
-def test_all_orders_complete_counts_skipped_orders_as_done(loaded_logic, qapp):
+def test_all_orders_complete_waits_for_skipped_orders(loaded_logic, qapp):
     received = []
     loaded_logic.all_orders_complete.connect(lambda: received.append(True))
 
@@ -354,11 +354,11 @@ def test_all_orders_complete_counts_skipped_orders_as_done(loaded_logic, qapp):
 
     loaded_logic.start_order_packing("ORDER-002")
     loaded_logic.process_sku_scan("SKU-CCC")
-    assert received == [True]
+    assert received == []
 
 
 def test_keeping_one_unit_of_a_doubled_extra_leaves_the_other(loaded_logic):
-    """Keep and Remove resolve an extra one unit at a time, the same way.
+    """Keep and Remove both resolve an extra one unit at a time.
 
     Keep used to pop the whole count, so a SKU scanned twice beyond its
     requirement vanished from the extras block on one click while Remove

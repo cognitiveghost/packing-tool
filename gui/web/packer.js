@@ -273,6 +273,7 @@ function renderWaiting() {
     row.appendChild(el("span", "wait-row__count", String(c.left)));
     return row;
   }));
+  els.waitEnd.hidden = !w.canEnd;
   els.waitBackBox.hidden = back.length === 0;
   els.waitBack.replaceChildren(...back.map(function (entry) {
     return waitRow(entry, t("Open order"), "openOrder");
@@ -797,7 +798,7 @@ const IDS = {
   bannerNotesText: "banner-notes-text", bannerRepeat: "banner-repeat",
   bannerNumber: "banner-number", strip: "strip",
   waiting: "waiting", waitLeftTitle: "wait-left-title", waitCouriers: "wait-couriers",
-  waitBackBox: "wait-back-box", waitBack: "wait-back",
+  waitBackBox: "wait-back-box", waitBack: "wait-back", waitEnd: "wait-end",
   waitLast: "wait-last", waitLastRow: "wait-last-row",
   listEmpty: "list-empty", listScroll: "list-scroll", attention: "attention",
   benchCards: "bench-cards", boxCards: "box-cards", benchLeft: "bench-left", boxCount: "box-count",
